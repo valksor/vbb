@@ -215,6 +215,7 @@ describe("customAcpAgentDefinition", () => {
     });
     expect(definition.supportsManualCompaction).toBe(true);
     expect(definition.fork).toBe("none");
+    expect(definition.icon).toBe("Toolbox");
   });
 });
 
