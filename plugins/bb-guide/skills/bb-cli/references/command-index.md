@@ -6,6 +6,17 @@ This index lists every command path that the core CLI registers, including alias
 
 - `bb status`
 
+## maintenance
+
+- `bb maintenance identity`
+- `bb maintenance status`
+- `bb maintenance acquire`
+- `bb maintenance renew`
+- `bb maintenance seal`
+- `bb maintenance transition`
+- `bb maintenance release`
+- `bb maintenance recover`
+
 ## settings
 
 - `bb settings`
@@ -148,6 +159,14 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb terminal close`
 - `bb terminal stop`
 
+## run-in-terminal
+
+- `bb run-in-terminal`
+
+Runs a shell command read from a file (or `-` for standard input) in a local
+terminal through the bb host daemon. Check `bb run-in-terminal --help` for its
+terminal-permissions (TCC) and shell-history notes.
+
 ## thread
 
 - `bb thread`
@@ -156,6 +175,9 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb thread create`
 - `bb thread new`
 - `bb thread fork`
+- `bb thread promotion`
+- `bb thread promotion inspect`
+- `bb thread promotion resolve`
 - `bb thread list`
 - `bb thread show`
 - `bb thread get`
@@ -165,6 +187,7 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb thread messages`
 - `bb thread timeline`
 - `bb thread output`
+- `bb thread background`
 - `bb thread open`
 - `bb thread pane`
 - `bb thread section`
@@ -316,6 +339,12 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb skill install-cli-skills`
 
 ## guide
+
+## spend
+
+- `bb spend`
+- `bb spend list`
+- `bb spend backfill`
 
 - `bb guide`
 

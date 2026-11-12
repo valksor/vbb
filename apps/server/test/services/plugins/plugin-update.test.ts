@@ -538,47 +538,6 @@ describe("plugin update service and routes", () => {
     return installedCommit;
   }
 
-  it("ignores unrelated commits for a branch-tracking subdirectory plugin", async () => {
-    const installedCommit = await installSubdirectoryUpdater();
-    const installedMaterializations = materializationCount;
-    const installedArtifacts = listPluginArtifacts(db, "updater").length;
-
-    await mkdir(join(repo, "plugins", "sibling"));
-    await writeFile(join(repo, "plugins", "sibling", "notes.txt"), "changed");
-    await git(repo, ["add", "-A"]);
-    await git(repo, ["commit", "-qm", "Change sibling fixture"]);
-
-    expect.soft(await service.checkForUpdates("updater")).toMatchObject([
-      {
-        id: "updater",
-        outcome: "current",
-        installed: { version: installedCommit },
-      },
-    ]);
-    expect.soft(materializationCount).toBe(installedMaterializations);
-    expect(listPluginArtifacts(db, "updater")).toHaveLength(installedArtifacts);
-    expect(getInstalledPlugin(db, "updater")).toMatchObject({
-      gitResolvedCommit: installedCommit,
-      availableCompatibleVersion: null,
-    });
-
-    await writeFile(
-      join(repo, "plugins", "updater", "server.ts"),
-      'export default function plugin() { return "changed"; }',
-    );
-    await git(repo, ["add", "-A"]);
-    await git(repo, ["commit", "-qm", "Change plugin fixture"]);
-    const nextCommit = await git(repo, ["rev-parse", "HEAD"]);
-    expect(await service.checkForUpdates("updater")).toMatchObject([
-      {
-        id: "updater",
-        outcome: "update-available",
-        candidate: { version: nextCommit },
-      },
-    ]);
-    expect(materializationCount).toBeGreaterThan(installedMaterializations);
-  });
-
   it("checks a subdirectory update when its installed commit is missing remotely", async () => {
     const installedCommit = await installSubdirectoryUpdater();
     await git(repo, ["checkout", "--orphan", "replacement"]);

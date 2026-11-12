@@ -3,7 +3,9 @@ import {
   realtimeSubscriptionTargetKey,
   type PluginReadSubscriptionTarget,
   calculateExponentialBackoffDelay,
+  isImageDataUri,
   isPluginOwnedIconPath,
+  parseImageDataUri,
   parseNamespacedGlyph,
   PLUGIN_SDK_MAJOR,
   PLUGIN_SDK_VERSION,
@@ -11,6 +13,7 @@ import {
   type ThreadQueuedMessage,
 } from "@bb/domain";
 import { createPluginEventLog, logPluginBuildWarnings } from "./plugin-log.js";
+import { createBackgroundQuiesce } from "./plugin-runtime-quiesce.fork.js";
 import type { MachineEnrollmentService } from "../machines/machine-services.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
@@ -230,6 +233,12 @@ export function readPluginProviderIcon(
   rootDir: string,
   icon: string | undefined,
 ): { bytes: Uint8Array; contentType: string; hash: string } | null {
+  if (icon !== undefined && isImageDataUri(icon)) {
+    const image = parseImageDataUri(icon);
+    return image === null
+      ? null
+      : { ...image, hash: brandingAssetHash(image.bytes) };
+  }
   if (icon === undefined || !isPluginOwnedIconPath(icon)) {
     return null;
   }
@@ -427,6 +436,12 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
     deps.serviceRestartBaseMs ?? DEFAULT_SERVICE_RESTART_BASE_MS;
 
   const loaded = new Map<string, LoadedPlugin>();
+  const backgroundQuiesce = createBackgroundQuiesce({
+    db: deps.db,
+    loaded,
+    runService,
+    stopTimeoutMs: serviceStopTimeoutMs,
+  });
   const initializedSourceBuiltinIds = new Set<string>();
   deps.pendingInteractions?.setPluginDirectory({
     isLoaded: (pluginId) => loaded.has(pluginId),
@@ -574,6 +589,8 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
   const serviceContext = new AsyncLocalStorage<ServiceInstance>();
 
   function runService(id: string, service: ServiceRuntime): void {
+    const admission = backgroundQuiesce.admit(id, service);
+    if (admission === null) return;
     const controller = new AbortController();
     service.controller = controller;
     service.state = "running";
@@ -584,11 +601,13 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
       controller,
       uncaughtError: undefined,
     };
-    const current = serviceContext.run(instance, () =>
-      runEventLoopWork(`plugin:${id} service ${service.record.name}`, () =>
-        service.record.start(controller.signal),
-      ),
-    );
+    const current = serviceContext.run(instance, async () => {
+      await backgroundQuiesce.run(admission, () =>
+        runEventLoopWork(`plugin:${id} service ${service.record.name}`, () =>
+          service.record.start(controller.signal),
+        ),
+      );
+    });
     service.current = current;
     current.then(
       () =>
@@ -717,6 +736,9 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
     service.controller = null;
     if (service.disposed) return;
     const name = service.record.name;
+    if (backgroundQuiesce.settled(service, () => runService(id, service))) {
+      return;
+    }
     if (!outcome.crashed) {
       service.state = "stopped";
       pluginLog.info(id, `service ${name} stopped`);
@@ -2396,6 +2418,8 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
     loadAll,
     loaded,
     loadOne,
+    quiesceBackgroundWork: backgroundQuiesce.quiesce,
+    resumeBackgroundWork: backgroundQuiesce.resume,
     brandingAssets,
     safeModeActivationRefusal,
     setDevBuildProblem,

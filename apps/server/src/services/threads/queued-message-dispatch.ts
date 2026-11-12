@@ -30,6 +30,10 @@ import {
   isPluginDispatchRequeuedRecently,
 } from "./dispatch-hooks.js";
 import { recordQueuedMessageDrainFailure } from "./queue-drain-failure.js";
+import {
+  isAutomaticQueuedDispatchHeld,
+  resumeQueuedWorkIfQuiesceEnded,
+} from "./queue-quiesce.fork.js";
 import { clearQueuedMessageWait } from "./queue-waits.js";
 import { defineItemSweep, type ItemSweep } from "../system/item-sweep.js";
 import {
@@ -315,6 +319,7 @@ async function executePreparedQueuedMessageDispatch(
       await dueScheduledQueueSweep(deps, wake.now).run(deps, wake.now);
       return;
     case "idle-recovery":
+      resumeQueuedWorkIfQuiesceEnded(deps);
       releaseStaleQueuedMessageDispatchClaims(deps, wake.now);
       await idleThreadQueueSweep(deps).run(deps, wake.now);
       return;
@@ -457,6 +462,7 @@ async function attemptAutomaticQueuedMessage(
     retryingFailure: boolean;
   },
 ): Promise<void> {
+  if (isAutomaticQueuedDispatchHeld(deps)) return;
   if (args.respectRequeuePacing && isDispatchRequeuedRecently(row.threadId))
     return;
   if (getQueuedThreadMessage(deps.db, row.id) === null) return;

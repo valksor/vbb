@@ -828,6 +828,7 @@ test("parses updater modes", () => {
     current: false,
     install: true,
     otherPlugins: true,
+    pause: true,
     plugins: true,
     pluginsOnly: false,
     push: true,
@@ -838,6 +839,7 @@ test("parses updater modes", () => {
     current: false,
     install: true,
     otherPlugins: true,
+    pause: true,
     plugins: true,
     pluginsOnly: true,
     push: true,
@@ -850,6 +852,7 @@ test("parses updater modes", () => {
       current: false,
       install: true,
       otherPlugins: false,
+      pause: true,
       plugins: true,
       pluginsOnly: true,
       push: true,
@@ -884,15 +887,17 @@ test("parses updater modes", () => {
       current: true,
       install: false,
       otherPlugins: true,
+      pause: true,
       plugins: false,
       pluginsOnly: false,
       push: false,
       recover: true,
     },
   );
+  assert.equal(parseLocalUpdateArgs(["--no-pause"]).pause, false);
   assert.throws(
     () => parseLocalUpdateArgs(["--wat"]),
-    /unknown argument: --wat; valid flags: --check, --current, --recover, --skip-install, --skip-plugins, --skip-other-plugins, --skip-push/u,
+    /unknown argument: --wat; valid flags: --check, --current, --recover, --no-pause, --skip-install, --skip-plugins, --skip-other-plugins, --skip-push/u,
   );
 });
 
@@ -2571,6 +2576,173 @@ test("refuses a lease it does not own and clears stale state when none is held",
     );
     assert.equal(await readUpdateState(dataDir), null);
   });
+});
+
+test("waits out a seal that times out while a busy vbb Local finishes it", async () => {
+  await withDataDir(async (dataDir) => {
+    const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
+    const timeout = () => new Error("BB maintenance request timed out");
+    const phases = ["sealing", "sealing", "sealed"];
+    let statusCalls = 0;
+    const slow = fakeClient({ phase: "sealing", operationId });
+    slow.acquire = async () => ({ barrier: [{ hostId: "local" }] });
+    slow.seal = async () => {
+      throw timeout();
+    };
+    slow.status = async () => {
+      statusCalls += 1;
+      if (statusCalls === 1) throw timeout();
+      return {
+        lease: lease(phases[Math.min(statusCalls - 2, 2)], operationId),
+        barrier: [{ hostId: "local" }, { hostId: "ncdata" }],
+      };
+    };
+    const paused = await pauseWork(
+      slow,
+      {
+        dataDir,
+        previous: "p1",
+        candidate: "c1",
+        now: new Date("2026-10-06T12:00:00.000Z"),
+      },
+      fastTiming,
+    );
+    assert.deepEqual(paused, { operationId, hostIds: ["local", "ncdata"] });
+    assert.deepEqual(slow.calls, []);
+
+    const dropped = fakeClient({ phase: "sealing", operationId });
+    dropped.acquire = async () => ({ barrier: [{ hostId: "local" }] });
+    dropped.seal = async () => {
+      throw timeout();
+    };
+    dropped.status = async () => {
+      return {
+        lease: lease("draining", operationId),
+      };
+    };
+    await assert.rejects(
+      pauseWork(
+        dropped,
+        {
+          dataDir,
+          previous: "p1",
+          candidate: "c1",
+          now: new Date("2026-10-06T12:00:00.000Z"),
+        },
+        fastTiming,
+      ),
+      /timed out/u,
+    );
+    assert.deepEqual(dropped.calls, ["release force-aborted"]);
+  });
+});
+
+const sealTimeoutOperationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
+const sealTimeoutOptions = (dataDir) => ({
+  dataDir,
+  previous: "p1",
+  candidate: "c1",
+  now: new Date("2026-10-06T12:00:00.000Z"),
+});
+
+function sealTimedOutClient(status) {
+  const client = fakeClient({
+    phase: "sealing",
+    operationId: sealTimeoutOperationId,
+  });
+  client.acquire = async () => ({ barrier: [{ hostId: "local" }] });
+  client.seal = async () => {
+    throw new Error("BB maintenance request timed out");
+  };
+  client.status = status;
+  return client;
+}
+
+test("finishes pausing when the status check after a seal timeout fails once, then reports sealed", async () => {
+  await withDataDir(async (dataDir) => {
+    let refused = false;
+    const client = sealTimedOutClient(async () => {
+      if (!refused) {
+        refused = true;
+        throw new Error("connect ECONNREFUSED");
+      }
+      return {
+        lease: lease("sealed", sealTimeoutOperationId),
+        barrier: [{ hostId: "local" }, { hostId: "ncdata" }],
+      };
+    });
+    assert.deepEqual(
+      await pauseWork(client, sealTimeoutOptions(dataDir), fastTiming),
+      { operationId: sealTimeoutOperationId, hostIds: ["local", "ncdata"] },
+    );
+    assert.deepEqual(client.calls, []);
+  });
+});
+
+test("keeps the pause and its state file when status never answers after a seal timeout", async () => {
+  await withDataDir(async (dataDir) => {
+    const client = sealTimedOutClient(async () => {
+      throw new Error("connect ECONNREFUSED");
+    });
+    await assert.rejects(
+      pauseWork(client, sealTimeoutOptions(dataDir), fastTiming),
+      /left in place/u,
+    );
+    assert.deepEqual(client.calls, []);
+    assert.notEqual(await readUpdateState(dataDir), null);
+  });
+});
+
+test("keeps the pause when status fails after the seal was still in progress", async () => {
+  await withDataDir(async (dataDir) => {
+    let polls = 0;
+    const client = sealTimedOutClient(async () => {
+      polls += 1;
+      if (polls > 1) throw new Error("connect ECONNREFUSED");
+      return { lease: lease("sealing", sealTimeoutOperationId) };
+    });
+    await assert.rejects(
+      pauseWork(client, sealTimeoutOptions(dataDir), fastTiming),
+      /left in place/u,
+    );
+    assert.deepEqual(client.calls, []);
+  });
+});
+
+test("releases the pause when an interrupt arrives after a successful status check of a seal timeout", async () => {
+  await withDataDir(async (dataDir) => {
+    // Real signal path: the default interrupted check keeps throwing until
+    // abortPause calls beginCleanup, so the release must still run.
+    const client = sealTimedOutClient(async () => {
+      requestInterrupt("SIGINT");
+      return { lease: lease("sealing", sealTimeoutOperationId) };
+    });
+    await assert.rejects(
+      pauseWork(client, sealTimeoutOptions(dataDir), fastTiming),
+      /timed out/u,
+    );
+    assert.deepEqual(client.calls, ["release force-aborted"]);
+  });
+});
+
+test("treats a release that timed out but landed as released", async () => {
+  const client = fakeClient({ phase: "releasing" });
+  let released = false;
+  client.release = async () => {
+    released = true;
+    throw new Error("BB maintenance request timed out");
+  };
+  client.status = async () => ({
+    lease: released ? null : lease("releasing", cohort.operationId),
+  });
+  assert.equal(
+    await releaseLease(
+      client,
+      { ...cohort, resolution: "completed" },
+      fastTiming,
+    ),
+    "releasing",
+  );
 });
 
 test("seals with a state file naming the cohort, and aborts cleanly when sealing fails", async () => {

@@ -68,6 +68,7 @@ export function parseLocalUpdateArgs(argv) {
     current: false,
     install: true,
     otherPlugins: true,
+    pause: true,
     plugins: true,
     pluginsOnly: false,
     push: true,
@@ -84,10 +85,11 @@ export function parseLocalUpdateArgs(argv) {
     else if (argument === "--skip-plugins") options.plugins = false;
     else if (argument === "--skip-other-plugins") options.otherPlugins = false;
     else if (argument === "--skip-push") options.push = false;
+    else if (argument === "--no-pause") options.pause = false;
     else if (argument === "--plugins-only") options.pluginsOnly = true;
     else {
       throw new Error(
-        `unknown argument: ${argument}; valid flags: --check, --current, --recover, --skip-install, --skip-plugins, --skip-other-plugins, --skip-push, --plugins-only`,
+        `unknown argument: ${argument}; valid flags: --check, --current, --recover, --no-pause, --skip-install, --skip-plugins, --skip-other-plugins, --skip-push, --plugins-only`,
       );
     }
   }
@@ -1068,6 +1070,76 @@ function isBarrierFailure(error) {
   return /HTTP 503|barrier_failed/u.test(errorMessage(error));
 }
 
+function isMaintenanceTimeout(error) {
+  return /maintenance request timed out/u.test(errorMessage(error));
+}
+
+function resolveTiming(timing) {
+  return {
+    timeoutMs: 120_000,
+    intervalMs: 1_000,
+    now: Date.now,
+    sleep: (milliseconds) => delay(milliseconds),
+    interrupted: throwIfInterrupted,
+    ...timing,
+  };
+}
+
+async function statusWithRetry(client, timing) {
+  const deadline = timing.now() + timing.timeoutMs;
+  while (true) {
+    timing.interrupted();
+    try {
+      return await client.status();
+    } catch (error) {
+      if (!isMaintenanceTimeout(error) || timing.now() >= deadline) {
+        throw error;
+      }
+    }
+    await timing.sleep(timing.intervalMs);
+  }
+}
+
+async function awaitSealOutcome(client, operationId, timing) {
+  const deadline = timing.now() + timing.timeoutMs;
+  let lastError = null;
+  let status = null;
+  while (true) {
+    try {
+      timing.interrupted();
+    } catch {
+      return lastError === null
+        ? { kind: "not-sealed" }
+        : { kind: "unknown", error: lastError };
+    }
+    try {
+      status = await client.status();
+      lastError = null;
+    } catch (error) {
+      lastError = error;
+    }
+    if (lastError === null) {
+      const lease = status.lease;
+      if (lease === null || lease.operationId !== operationId) {
+        return { kind: "not-sealed" };
+      }
+      if (lease.phase === "sealed") return { kind: "sealed", status };
+      if (lease.phase !== "sealing") return { kind: "not-sealed" };
+    }
+    if (timing.now() >= deadline) {
+      return lastError === null
+        ? { kind: "not-sealed" }
+        : { kind: "unknown", error: lastError };
+    }
+    await timing.sleep(timing.intervalMs);
+  }
+}
+
+async function leaseStillOurs(client, operationId, timing) {
+  const { lease } = await statusWithRetry(client, timing);
+  return lease !== null && lease.operationId === operationId;
+}
+
 async function missingCohortHosts(client, hostIds) {
   try {
     const connected = new Set((await client.identity()).connectedHostIds);
@@ -1116,7 +1188,13 @@ async function releaseWithRetry(
       await client.release(operationId, resolution);
       return;
     } catch (error) {
-      if (!isBarrierFailure(error)) throw error;
+      if (
+        isMaintenanceTimeout(error) &&
+        !(await leaseStillOurs(client, operationId, timing))
+      ) {
+        return;
+      }
+      if (!isBarrierFailure(error) && !isMaintenanceTimeout(error)) throw error;
       if (timing.now() >= deadline) {
         const missing = await missingCohortHosts(client, hostIds);
         throw new Error(
@@ -1136,15 +1214,8 @@ export async function releaseLease(
   { operationId, hostIds, resolution },
   timing = {},
 ) {
-  const resolved = {
-    timeoutMs: 120_000,
-    intervalMs: 1_000,
-    now: Date.now,
-    sleep: (milliseconds) => delay(milliseconds),
-    interrupted: throwIfInterrupted,
-    ...timing,
-  };
-  const { lease } = await client.status();
+  const resolved = resolveTiming(timing);
+  const { lease } = await statusWithRetry(client, resolved);
   if (lease === null) return "none";
   if (lease.operationId !== operationId) {
     throw new Error(
@@ -1161,7 +1232,17 @@ export async function releaseLease(
   const finalResolution =
     phase === "draining" || phase === "sealing" ? "force-aborted" : resolution;
   if (phase === "sealed") {
-    await client.transition(operationId, "sealed", "releasing");
+    try {
+      await client.transition(operationId, "sealed", "releasing");
+    } catch (error) {
+      if (!isMaintenanceTimeout(error)) throw error;
+      const after = await statusWithRetry(client, resolved);
+      if (after.lease?.operationId === operationId) {
+        if (after.lease.phase === "sealed") throw error;
+      } else {
+        return phase;
+      }
+    }
   }
   await releaseWithRetry(
     client,
@@ -1226,7 +1307,30 @@ export async function pauseWork(
   try {
     sealed = await client.seal(operationId, { candidate, previous });
   } catch (error) {
-    await abortPause(error, acquiredHostIds);
+    if (!isMaintenanceTimeout(error)) await abortPause(error, acquiredHostIds);
+    const outcome = await awaitSealOutcome(
+      client,
+      operationId,
+      resolveTiming(timing),
+    );
+    if (outcome.kind === "not-sealed") await abortPause(error, acquiredHostIds);
+    if (outcome.kind === "unknown") {
+      throw new Error(
+        [
+          errorMessage(error),
+          `Could not confirm whether vbb Local finished sealing (last status error: ${errorMessage(outcome.error)}); the pause was left in place.`,
+          "The saved recovery state lists only the hosts known before sealing; a host that joined during sealing is not named if it is offline.",
+          recoveryInstructions({
+            cli: installedVbbLocalCli,
+            dataDir,
+            operationId,
+            backupApp: null,
+          }),
+        ].join("\n"),
+        { cause: error },
+      );
+    }
+    sealed = outcome.status;
   }
   const sealedHostIds = sealed.barrier.map((host) => host.hostId);
   const hostIds = sealedHostIds.length > 0 ? sealedHostIds : acquiredHostIds;
@@ -1821,6 +1925,15 @@ async function prepareInstall(dataDir) {
   return client;
 }
 
+async function prepareUnpausedInstall() {
+  installSignalHandlers();
+  console.log(
+    "Quitting vbb Local without pausing threads (--no-pause); running turns stop",
+  );
+  await stopLocalApp();
+  return null;
+}
+
 const defaultInstallActions = {
   installApp: installPackagedApp,
   startLocal: startLocalApp,
@@ -2021,7 +2134,11 @@ export async function updateLocalDesktop(argv) {
     if (options.check) return;
   }
   const dataDir = resolveDataDir();
-  const client = options.install ? await prepareInstall(dataDir) : null;
+  const client = !options.install
+    ? null
+    : options.pause
+      ? await prepareInstall(dataDir)
+      : await prepareUnpausedInstall();
   const cli = !options.plugins
     ? null
     : options.install

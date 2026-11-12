@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   getThread,
   markThreadDeleted,
+  markThreadStorageDeleted,
   readThreadRunState,
   type DbConnection,
 } from "@bb/db";
@@ -10,6 +11,7 @@ import { turnScope, type Thread } from "@bb/domain";
 import { describe, expect, it, vi } from "vitest";
 import {
   finalizeStoppedThread,
+  reconcileDaemonReportedThreads,
   requestThreadStorageDeletion,
   requestThreadStopForCurrentState,
   stopThreadForCurrentState,
@@ -185,6 +187,104 @@ describe("thread stop dispatch", () => {
       expect(JSON.parse(completions[0]!.data)).toMatchObject({
         item: { status: "interrupted", taskStatus: "stopped" },
       });
+    });
+  });
+
+  it("does not resend storage deletion on reconnect once the storage is gone", async () => {
+    await withTestHarness(async (harness) => {
+      const { environment, thread: cleaned } = seedActiveThreadStopFixture({
+        harness,
+        value: 60,
+      });
+      const pending = seedThread(harness.deps, {
+        projectId: cleaned.projectId,
+        environmentId: environment.id,
+        status: "idle",
+      });
+      markThreadDeleted(harness.db, harness.hub, { threadId: cleaned.id });
+      markThreadDeleted(harness.db, harness.hub, { threadId: pending.id });
+      markThreadStorageDeleted(harness.db, { threadId: cleaned.id });
+
+      await reconcileDaemonReportedThreads(harness.deps, {
+        hostId: environment.hostId,
+        activeThreadIds: [],
+        undeliveredEventThreadIds: [],
+        sameDaemonInstance: false,
+        turnCommandThreadIds: [],
+      });
+
+      const retry = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.storage.delete" &&
+          command.threadId === pending.id,
+      );
+      expect(
+        listQueuedThreadCommands(harness, "thread.storage.delete", cleaned.id),
+      ).toEqual([]);
+      await reportQueuedCommandSuccess(harness, retry, {
+        providerCheckpointId: null,
+      });
+    });
+  });
+
+  it("caps storage deletions in flight when many threads are deleted at once", async () => {
+    await withTestHarness(async (harness) => {
+      const { environment, thread: first } = seedActiveThreadStopFixture({
+        harness,
+        value: 50,
+      });
+      const deleted = [
+        first,
+        ...Array.from({ length: 4 + 2 }, () =>
+          seedThread(harness.deps, {
+            projectId: first.projectId,
+            environmentId: environment.id,
+            status: "active",
+          }),
+        ),
+      ];
+      for (const thread of deleted) {
+        markThreadDeleted(harness.db, harness.hub, { threadId: thread.id });
+        requestThreadStorageDeletion(harness.deps, thread, environment);
+      }
+      const queuedDeletes = () =>
+        deleted.flatMap((thread) =>
+          listQueuedThreadCommands(harness, "thread.storage.delete", thread.id),
+        );
+
+      await vi.waitFor(() =>
+        expect(queuedDeletes()).toHaveLength(4),
+      );
+      await sleep(20);
+      expect(queuedDeletes()).toHaveLength(4);
+
+      const firstQueued = await waitForQueuedCommand(
+        harness,
+        ({ command }) => command.type === "thread.storage.delete",
+      );
+      await reportQueuedCommandSuccess(harness, firstQueued, {
+        providerCheckpointId: null,
+      });
+      await vi.waitFor(() =>
+        expect(queuedDeletes()).toHaveLength(4),
+      );
+      for (let settled = 1; settled < deleted.length; settled += 1) {
+        const next = await waitForQueuedCommand(
+          harness,
+          ({ command }) => command.type === "thread.storage.delete",
+        );
+        await reportQueuedCommandSuccess(harness, next, {
+          providerCheckpointId: null,
+        });
+      }
+      await vi.waitFor(() =>
+        expect(
+          deleted.filter(
+            (thread) => getThread(harness.db, thread.id)?.storageDeletedAt,
+          ),
+        ).toHaveLength(deleted.length),
+      );
     });
   });
 

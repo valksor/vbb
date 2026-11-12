@@ -1,14 +1,15 @@
 import semver from "semver";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { z } from "zod";
 import {
+  admitExecutionStart,
   getInstalledPlugin,
+  isWorkAdmissionOpen,
   listInstalledPlugins,
   listRecentPluginArtifacts,
+  markWorkAdmissionActive,
   setInstalledPluginSourceClassification,
   setInstalledPluginUpdateState,
+  settleWorkAdmission,
   type InstalledPluginRow,
   type PluginGitSelector,
 } from "@bb/db";
@@ -20,6 +21,7 @@ import {
   parsePluginSource,
   runInstallCommand,
 } from "./install-sources.js";
+import { createUnchangedSubdirectoryCheck } from "./git-subtree-mirror.js";
 import { readPluginManifest } from "./manifest.js";
 import {
   createNpmResolverRun,
@@ -61,45 +63,6 @@ import type {
 } from "./plugin-service-internal.js";
 
 const PLUGIN_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000;
-
-async function gitSubdirectoryMatches(args: {
-  url: string;
-  installedCommit: string;
-  candidateCommit: string;
-  subdirectory: string;
-}): Promise<boolean> {
-  const directory = await mkdtemp(join(tmpdir(), "bb-plugin-update-trees-"));
-  try {
-    await runInstallCommand("git", ["init", "--bare", "--quiet", directory]);
-    await runInstallCommand("git", [
-      "-C",
-      directory,
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      "--depth=1",
-      "--filter=blob:none",
-      "--",
-      args.url,
-      args.installedCommit,
-      args.candidateCommit,
-    ]);
-    const trees = await Promise.all(
-      [args.installedCommit, args.candidateCommit].map((commit) =>
-        runInstallCommand("git", [
-          "-C",
-          directory,
-          "rev-parse",
-          "--verify",
-          `${commit}:${args.subdirectory}`,
-        ]),
-      ),
-    );
-    return trees[0] === trees[1];
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}
 
 const persistedResolvedVersionSchema = pluginResolvedVersionSchema.extend({
   label: z.string().optional(),
@@ -174,6 +137,8 @@ export interface PluginUpdates {
   checkForUpdates(id?: string): Promise<PluginUpdateCheckEntry[]>;
   startPeriodicUpdateChecks(): void;
   stopPeriodicUpdateChecks(): Promise<void>;
+  quiescePeriodicUpdateChecks(): Promise<void>;
+  resumePeriodicUpdateChecks(): void;
   listUpdateResults(): PluginUpdateCheckEntry[];
   getSource(id: string): Promise<PluginSourceDetail | undefined>;
   applyUpdate(
@@ -185,6 +150,7 @@ export interface PluginUpdates {
 interface PluginUpdatesContext {
   deps: PluginServiceDeps;
   registrationMutationKey: string;
+  withArtifactLock: <T>(key: string, fn: () => Promise<T>) => Promise<T>;
   withLifecycleLock: <T>(id: string, fn: () => Promise<T>) => Promise<T>;
   withPluginOperationLock: <T>(id: string, fn: () => Promise<T>) => Promise<T>;
   notifyPluginsChanged: () => void;
@@ -209,6 +175,7 @@ export function createPluginUpdates(
   const {
     deps,
     registrationMutationKey: REGISTRATION_MUTATION_KEY,
+    withArtifactLock,
     withLifecycleLock,
     withPluginOperationLock,
     notifyPluginsChanged,
@@ -221,6 +188,10 @@ export function createPluginUpdates(
   } = context;
   const now = deps.now ?? Date.now;
   const gitCandidateProbeCache = new Map<string, GitCandidateProbeResult>();
+  const isUnchangedGitSubdirectory = createUnchangedSubdirectoryCheck({
+    deps,
+    withLock: withArtifactLock,
+  });
 
   function problemMessages(problems: CompatibilityProblem[]): string[] {
     return problems.map((problem) => problem.message);
@@ -558,13 +529,12 @@ export function createPluginUpdates(
     if (remote.outcome !== "update-available") return remote;
     if (intent.selector.kind === "range") return remote;
     if (
-      row.sourceGitSubdirectory !== null &&
-      (await gitSubdirectoryMatches({
-        url: intent.url,
-        installedCommit: args.row.gitResolvedCommit,
-        candidateCommit: remote.candidate.version,
-        subdirectory: row.sourceGitSubdirectory,
-      }).catch(() => false))
+      await isUnchangedGitSubdirectory(
+        row,
+        args.row.gitResolvedCommit,
+        intent,
+        remote,
+      )
     ) {
       return { outcome: "current", current: remote.current };
     }
@@ -602,7 +572,8 @@ export function createPluginUpdates(
       return () => clearTimeout(timer);
     });
   let cancelPeriodicCheck: (() => void) | null = null;
-  let periodicChecksStopped = true;
+  let periodicChecksRequested = false;
+  let periodicChecksQuiesced = false;
   let inFlightSweep: Promise<PluginUpdateCheckEntry[]> | null = null;
 
   function periodicCheckDelay(): number {
@@ -618,7 +589,8 @@ export function createPluginUpdates(
   }
 
   async function runPeriodicCheck(): Promise<void> {
-    if (periodicChecksStopped) return;
+    cancelPeriodicCheck = null;
+    if (!periodicChecksRequested || periodicChecksQuiesced) return;
     if (isServerMoveFrozen(deps.db)) {
       cancelPeriodicCheck = scheduleUpdateCheck(
         SERVER_MOVE_FROZEN_RETRY_MS,
@@ -626,12 +598,32 @@ export function createPluginUpdates(
       );
       return;
     }
+    const admission = admitExecutionStart(deps.db, {
+      commandType: "plugin.update-check",
+      transport: "settled",
+    });
+    if (admission.kind === "quiesced") {
+      periodicChecksQuiesced = true;
+      return;
+    }
+    if (!markWorkAdmissionActive(deps.db, admission.token)) {
+      settleWorkAdmission(deps.db, admission.token);
+      periodicChecksQuiesced = !isWorkAdmissionOpen(deps.db);
+      if (!periodicChecksQuiesced && periodicChecksRequested) {
+        cancelPeriodicCheck = scheduleUpdateCheck(
+          PLUGIN_UPDATE_CHECK_INTERVAL_MS,
+          runPeriodicCheck,
+        );
+      }
+      return;
+    }
     try {
       await updates.checkForUpdates();
     } catch (error: unknown) {
       deps.logger.warn({ err: error }, "periodic plugin update check failed");
     } finally {
-      if (!periodicChecksStopped) {
+      settleWorkAdmission(deps.db, admission.token);
+      if (periodicChecksRequested && !periodicChecksQuiesced) {
         cancelPeriodicCheck = scheduleUpdateCheck(
           PLUGIN_UPDATE_CHECK_INTERVAL_MS,
           runPeriodicCheck,
@@ -691,8 +683,12 @@ export function createPluginUpdates(
 
   const updates: PluginUpdates = {
     startPeriodicUpdateChecks() {
-      if (!periodicChecksStopped) return;
-      periodicChecksStopped = false;
+      periodicChecksRequested = true;
+      if (periodicChecksQuiesced || cancelPeriodicCheck !== null) return;
+      if (!isWorkAdmissionOpen(deps.db)) {
+        periodicChecksQuiesced = true;
+        return;
+      }
       cancelPeriodicCheck = scheduleUpdateCheck(
         periodicCheckDelay(),
         runPeriodicCheck,
@@ -700,10 +696,27 @@ export function createPluginUpdates(
     },
 
     async stopPeriodicUpdateChecks() {
-      periodicChecksStopped = true;
+      periodicChecksRequested = false;
       cancelPeriodicCheck?.();
       cancelPeriodicCheck = null;
       await inFlightSweep?.catch(() => undefined);
+    },
+
+    async quiescePeriodicUpdateChecks() {
+      periodicChecksQuiesced = true;
+      cancelPeriodicCheck?.();
+      cancelPeriodicCheck = null;
+      await inFlightSweep?.catch(() => undefined);
+    },
+
+    resumePeriodicUpdateChecks() {
+      if (!periodicChecksQuiesced) return;
+      periodicChecksQuiesced = false;
+      if (!periodicChecksRequested || cancelPeriodicCheck !== null) return;
+      cancelPeriodicCheck = scheduleUpdateCheck(
+        periodicCheckDelay(),
+        runPeriodicCheck,
+      );
     },
 
     checkForUpdates(id) {

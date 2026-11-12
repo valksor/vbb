@@ -95,6 +95,7 @@ export {
 };
 export { BbHttpError } from "./http-error.js";
 export { BbRequestTimeoutError } from "./response.js";
+export * from "./node-admin.js";
 export {
   pluginMutationResponseSchema,
   type PluginMutationResponse,

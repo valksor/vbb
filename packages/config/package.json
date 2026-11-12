@@ -157,6 +157,11 @@
       "source": "./src/desktop-runtime-ready.ts",
       "types": "./src/desktop-runtime-ready.ts",
       "default": "./src/desktop-runtime-ready.ts"
+    },
+    "./admin-socket": {
+      "source": "./src/admin-socket.ts",
+      "types": "./src/admin-socket.ts",
+      "default": "./src/admin-socket.ts"
     }
   },
   "scripts": {

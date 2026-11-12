@@ -9,6 +9,7 @@ import {
 } from "./services/system/app-update-send-hold.js";
 import { createDesktopUpdateChannel } from "./services/system/desktop-update-channel.js";
 import { serve } from "@hono/node-server";
+import { createForkMaintenance } from "./start-server.fork.js";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -181,6 +182,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
   const hub = new NotificationHub();
   const walCheckpointer = startGatedWalCheckpointer({ db, hub, logger });
   walCheckpointer.attach(db.$client);
+  const forkMaintenance = createForkMaintenance({ db, hub, logger });
   const watchInterests = new WatchInterestCoordinator({ db, hub });
   const sharedPorts = new HostSharedPortCoordinator({ db, hub });
   const lifecycleDedupers = createLifecycleDedupers();
@@ -397,6 +399,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       watchInterests,
       sharedPorts,
       walCheckpointer,
+      workQuiesce: forkMaintenance.workQuiesce,
     },
     {
       serverMove: {
@@ -477,6 +480,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     terminalSessions,
     walCheckpointer,
   };
+  forkMaintenance.attach({ pluginService, sweepDeps });
   const providerModelCatalogPrewarm =
     pendingServerMove === null
       ? installProviderModelCatalogPrewarm(sweepDeps)
@@ -503,6 +507,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     );
   }
 
+  const adminServer = await forkMaintenance.startAdminServer(serverConfig);
   const server = startHttpListener({
     fetch: app.fetch,
     serverConfig,
@@ -589,6 +594,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       });
       await closeWebSockets();
       await closeServer;
+      await adminServer.close();
       await walCheckpointer.stop();
     })();
     return shutdownPromise;
