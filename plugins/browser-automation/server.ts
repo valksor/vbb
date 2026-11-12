@@ -387,6 +387,7 @@ export default async function browserAutomationPlugin(bb: BbPluginApi) {
       record.lastUsed + idleTimeoutMs,
       hardDeadline(record.session),
     );
+    if (active.get(record.session.id) !== record) return;
     try {
       await save(record);
     } catch (error) {
