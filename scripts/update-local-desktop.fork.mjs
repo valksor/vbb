@@ -14,6 +14,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { readLettlandSeedList } from "./lettland-seed-list.fork.mjs";
+import {
+  LEGACY_BB_LOCAL_BUNDLE_ID,
+  migrateLegacyBbLocal,
+} from "./legacy-bb-local-migration.fork.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -30,11 +35,11 @@ const packagedApp = path.join(
   "desktop",
   "release",
   "mac-arm64",
-  "bb Local.app",
+  "vbb Local.app",
 );
-const installedApp = "/Applications/bb Local.app";
-const officialApp = "/Applications/bb.app";
-const localBundleId = "dev.bb.desktop.local";
+const installedApp = "/Applications/vbb Local.app";
+const legacyApp = "/Applications/bb Local.app";
+const localBundleId = "dev.vbb.desktop.local";
 export const installedBbLocalCli = path.join(
   installedApp,
   "Contents",
@@ -44,18 +49,28 @@ export const installedBbLocalCli = path.join(
   "bb-app",
   "host-daemon",
   "dist",
-  "bb",
+  "vbb",
 );
 const officialProcessPattern = "^/Applications/bb\\.app/Contents/MacOS/bb( |$)";
 const localProcessPattern =
-  "^/Applications/bb Local\\.app/Contents/MacOS/bb( |$)";
+  "^/Applications/vbb Local\\.app/Contents/MacOS/vbb( |$)";
 export const localMainProcessPattern =
-  "^/Applications/bb Local\\.app/Contents/MacOS/bb Local$";
+  "^/Applications/vbb Local\\.app/Contents/MacOS/vbb Local$";
 const localDaemonProcessPattern =
-  "^/Applications/bb Local\\.app/Contents/MacOS/bb Local /Applications/bb Local\\.app/Contents/Resources/app\\.asar\\.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle\\.mjs";
-export const externalPluginCollections = [
-  { source: "git:https://github.com/lettland/bb-plugins.git@master" },
-];
+  "^/Applications/vbb Local\\.app/Contents/MacOS/vbb Local /Applications/vbb Local\\.app/Contents/Resources/app\\.asar\\.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle\\.mjs";
+const legacyMainProcessPattern =
+  "^/Applications/bb Local\\.app/Contents/MacOS/bb Local$";
+const legacyProcessPattern =
+  "^/Applications/bb Local\\.app/Contents/MacOS/bb( |$)";
+const lettlandSeed = await readLettlandSeedList(repoRoot);
+export const seededPluginNames = new Set(lettlandSeed.names);
+export const externalPluginCollections = [{ source: lettlandSeed.source }];
+
+export function seededPluginIds(plugins) {
+  return plugins
+    .filter((plugin) => seededPluginNames.has(plugin.plugin))
+    .map((plugin) => plugin.id);
+}
 const npmScriptPolicyEnvironmentKeys = new Set([
   "npm_config_allow_scripts",
   "npm_config_ignore_scripts",
@@ -104,16 +119,15 @@ export function parseLocalUpdateArgs(argv) {
   return options;
 }
 
-export function externalPluginSyncAction(requested, desired = null) {
-  if (requested === null) return "install";
-  if (!requested.startsWith("git:")) return "reinstall";
-  const requestedRepository = collectionRepositoryKey(requested);
-  const desiredRepository =
-    desired === null ? null : collectionRepositoryKey(desired);
-  if (requestedRepository === null || desiredRepository === null) {
-    return "update";
-  }
-  return requestedRepository === desiredRepository ? "update" : "reinstall";
+export function externalPluginSyncAction(requested, desired) {
+  if (requested === null) return "missing";
+  const requestedKey = collectionSourceKey(requested);
+  const desiredKey = collectionSourceKey(desired);
+  if (requestedKey === null || desiredKey === null) return "other-source";
+  if (requestedKey === desiredKey) return "current";
+  return collectionRepositoryKey(requested) === collectionRepositoryKey(desired)
+    ? "pin"
+    : "other-source";
 }
 
 function parseGithubGitSource(source) {
@@ -341,7 +355,7 @@ export function pushArguments(remoteHead, remote, branch = forkBranch) {
 
 export function backupAppPath(now = new Date()) {
   const stamp = now.toISOString().replace(/[:.]/gu, "-");
-  return path.join(os.homedir(), ".Trash", `bb-local-backup-${stamp}.app`);
+  return path.join(os.homedir(), ".Trash", `vbb-local-backup-${stamp}.app`);
 }
 
 export function npmEnvironment(environment) {
@@ -379,47 +393,26 @@ export async function resolveBbCli(
     }
     return resolved;
   }
+  const bundledCli = (applicationName) =>
+    path.join(
+      applicationsRoot,
+      applicationName,
+      "Contents",
+      "Resources",
+      "app.asar.unpacked",
+      "node_modules",
+      "bb-app",
+      "host-daemon",
+      "dist",
+      "vbb",
+    );
   const candidates = [
     ...(environment.PATH ?? "")
       .split(path.delimiter)
       .filter((directory) => directory !== "")
-      .map((directory) => path.join(directory, "bb")),
-    path.join(
-      applicationsRoot,
-      "bb.app",
-      "Contents",
-      "Resources",
-      "app.asar.unpacked",
-      "node_modules",
-      "bb-app",
-      "host-daemon",
-      "dist",
-      "bb",
-    ),
-    path.join(
-      applicationsRoot,
-      "BB.app",
-      "Contents",
-      "Resources",
-      "app.asar.unpacked",
-      "node_modules",
-      "bb-app",
-      "host-daemon",
-      "dist",
-      "bb",
-    ),
-    path.join(
-      applicationsRoot,
-      "bb Local.app",
-      "Contents",
-      "Resources",
-      "app.asar.unpacked",
-      "node_modules",
-      "bb-app",
-      "host-daemon",
-      "dist",
-      "bb",
-    ),
+      .map((directory) => path.join(directory, "vbb")),
+    bundledCli("vbb.app"),
+    bundledCli("vbb Local.app"),
     path.join(
       packagedApp,
       "Contents",
@@ -429,17 +422,17 @@ export async function resolveBbCli(
       "bb-app",
       "host-daemon",
       "dist",
-      "bb",
+      "vbb",
     ),
-    "/opt/homebrew/bin/bb",
-    "/usr/local/bin/bb",
+    "/opt/homebrew/bin/vbb",
+    "/usr/local/bin/vbb",
   ];
   for (const candidate of candidates) {
     const resolved = await executableRealPath(candidate);
     if (resolved !== null) return resolved;
   }
   throw new Error(
-    "cannot resolve the BB CLI; set BB_CLI to its absolute executable path",
+    "cannot resolve the vbb CLI; set BB_CLI to its absolute executable path",
   );
 }
 
@@ -619,13 +612,6 @@ export async function waitForLocalServerHealth(
   }
 }
 
-async function startOfficialApp() {
-  if (matchingProcessIds(officialProcessPattern).length === 0) {
-    run("/usr/bin/open", ["-na", officialApp]);
-  }
-  await waitForLocalServerHealth("official BB app", officialProcessPattern);
-}
-
 async function stopOfficialApp() {
   if (matchingProcessIds(officialProcessPattern).length === 0) return;
   run(
@@ -650,7 +636,7 @@ async function ensureOfficialStopped(reason) {
 
 async function startLocalApp() {
   run("/usr/bin/open", ["-na", installedApp]);
-  await waitForLocalServerHealth("bb Local app", localMainProcessPattern);
+  await waitForLocalServerHealth("vbb Local app", localMainProcessPattern);
 }
 
 async function ensureLocalAppRunning() {
@@ -658,7 +644,7 @@ async function ensureLocalAppRunning() {
     await startLocalApp();
     return;
   }
-  await waitForLocalServerHealth("bb Local app", localMainProcessPattern);
+  await waitForLocalServerHealth("vbb Local app", localMainProcessPattern);
 }
 
 async function terminateProcesses(pattern, label) {
@@ -677,8 +663,30 @@ async function stopLocalApp() {
       { allowFailure: true, capture: true },
     );
   }
-  await terminateProcesses(localProcessPattern, "bb Local");
-  await terminateProcesses(localDaemonProcessPattern, "bb Local host daemon");
+  await terminateProcesses(localProcessPattern, "vbb Local");
+  await terminateProcesses(localDaemonProcessPattern, "vbb Local host daemon");
+}
+
+async function stopLegacyBbLocal() {
+  if (matchingProcessIds(legacyMainProcessPattern).length > 0) {
+    run(
+      "/usr/bin/osascript",
+      ["-e", `tell application id "${LEGACY_BB_LOCAL_BUNDLE_ID}" to quit`],
+      { allowFailure: true, capture: true },
+    );
+  }
+  await terminateProcesses(legacyProcessPattern, "bb Local");
+}
+
+async function migrateLegacyBbLocalApp(dataDir) {
+  return migrateLegacyBbLocal({
+    appBundle: legacyApp,
+    appSupportDir: path.join(os.homedir(), "Library", "Application Support"),
+    dataDir,
+    homeDir: os.homedir(),
+    quit: stopLegacyBbLocal,
+    toName: "vbb Local",
+  });
 }
 
 async function restoreBackupApp(backup) {
@@ -686,7 +694,7 @@ async function restoreBackupApp(backup) {
   let aside = null;
   if (await pathExists(installedApp)) {
     const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
-    aside = path.join(os.homedir(), ".Trash", `bb-local-failed-${stamp}.app`);
+    aside = path.join(os.homedir(), ".Trash", `vbb-local-failed-${stamp}.app`);
     await mkdir(path.dirname(aside), { recursive: true });
     await rename(installedApp, aside);
   }
@@ -780,20 +788,20 @@ function readPluginSource(cli, id) {
 
 export async function ensurePluginServerAvailable({
   readSource,
-  startOfficial = startOfficialApp,
+  startLocal = startLocalApp,
 }) {
   try {
     readSource("shared-runtime");
     return;
   } catch {
-    await startOfficial();
+    await startLocal();
   }
   try {
     readSource("shared-runtime");
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `cannot connect to the official BB server after starting it\n${detail}`,
+      `cannot connect to the vbb server after starting it\n${detail}`,
       { cause: error },
     );
   }
@@ -802,28 +810,42 @@ export async function ensurePluginServerAvailable({
 export function syncCollectionPlugin(
   plugin,
   requested,
-  { command, readSource, outcome = null, log = console.log },
+  { command, readSource, enabled = true, log = console.log },
 ) {
-  const action = externalPluginSyncAction(requested, plugin.source);
-  if (action === "update") {
-    if (outcome === "current") {
-      log(`Plugin ${plugin.id} is up to date.`);
-      return;
-    }
-    command(["plugin", "update", "--yes", plugin.id]);
+  if (!seededPluginNames.has(plugin.plugin)) {
+    log(`Plugin ${plugin.id} is not in the vbb seed list; left alone.`);
     return;
   }
-  if (action === "reinstall") {
-    command(["plugin", "remove", plugin.id]);
+  const action = externalPluginSyncAction(requested, plugin.source);
+  if (action === "missing") {
+    log(`Plugin ${plugin.id} is not installed; the vbb server seeds it.`);
+    return;
   }
-  command([
-    "plugin",
-    "install",
-    "--yes",
-    "--plugin",
-    plugin.plugin,
-    plugin.source,
-  ]);
+  if (action === "other-source") {
+    log(`Plugin ${plugin.id} is installed from another source; left alone.`);
+    return;
+  }
+  if (action === "current") {
+    log(`Plugin ${plugin.id} is up to date.`);
+    return;
+  }
+  command(["plugin", "remove", plugin.id]);
+  try {
+    command([
+      "plugin",
+      "install",
+      "--yes",
+      ...(enabled ? [] : ["--disabled"]),
+      "--plugin",
+      plugin.plugin,
+      plugin.source,
+    ]);
+  } catch (error) {
+    const installedNow = readSource(plugin.id);
+    const requestedNow =
+      typeof installedNow === "string" ? installedNow : installedNow?.requested;
+    if (requestedNow !== plugin.source) throw error;
+  }
   if (readSource(plugin.id) === null) {
     throw new Error(
       `installed collection plugin "${plugin.plugin}" is not registered as id "${plugin.id}"; its .bb/plugins.json entry name must match the plugin's derived id`,
@@ -831,12 +853,12 @@ export function syncCollectionPlugin(
   }
 }
 
-function syncExternalPlugin(cli, plugin, outcomes) {
+function syncExternalPlugin(cli, plugin, enabledById) {
   const readSource = (id) => readPluginSource(cli, id);
   syncCollectionPlugin(plugin, readSource(plugin.id), {
     command: (args) => run(cli, args, { env: { BB_CLI: cli } }),
+    enabled: enabledById.get(plugin.id) ?? true,
     readSource,
-    outcome: outcomes.get(plugin.id) ?? null,
   });
 }
 
@@ -846,7 +868,7 @@ export function parseInstalledPlugins(stdout) {
     parsed = JSON.parse(stdout);
   } catch (error) {
     throw new Error(
-      `cannot parse \`bb plugin list --json\` output: ${error instanceof Error ? error.message : String(error)}`,
+      `cannot parse \`vbb plugin list --json\` output: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
@@ -900,7 +922,7 @@ async function installPackagedApp(backup = backupAppPath()) {
       ],
       { capture: true },
     ).stdout;
-    if (identifier !== "dev.bb.desktop.local") {
+    if (identifier !== localBundleId) {
       throw new Error(
         `installed app has unexpected bundle identifier ${identifier}`,
       );
@@ -915,18 +937,20 @@ async function installPackagedApp(backup = backupAppPath()) {
 
 export async function installAndActivateLocalApp({
   install = installPackagedApp,
+  migrateLegacy = async () => {},
   startLocal = startLocalApp,
   stopOfficial = stopOfficialApp,
 } = {}) {
   await install();
   await stopOfficial();
+  await migrateLegacy();
   await startLocal();
 }
 
 export function assertNotInsideBb(environment = process.env) {
   if (environment.BB_THREAD_ID || environment.BB_TERMINAL_SESSION_ID) {
     throw new Error(
-      "run the local desktop updater from Terminal or iTerm, not from inside bb Local: it quits bb Local, which would kill the updater while work is paused",
+      "run the local desktop updater from Terminal or iTerm, not from inside vbb Local: it quits vbb Local, which would kill the updater while work is paused",
     );
   }
 }
@@ -1033,9 +1057,9 @@ export async function removeUpdateState(dataDir) {
 
 export function recoveryInstructions({ cli, dataDir, operationId, backupApp }) {
   const lines = [
-    `If this update is interrupted, operation ${operationId} keeps bb Local work paused until it is released.`,
-    "Recover with: pnpm desktop:local:update --recover (from Terminal or from inside bb Local; it stops the official bb.app, so never run it from inside that app)",
-    "Or by hand, once a fork bb Local is running (skip the transition if the phase is already releasing):",
+    `If this update is interrupted, operation ${operationId} keeps vbb Local work paused until it is released.`,
+    "Recover with: pnpm desktop:local:update --recover (from Terminal or from inside vbb Local; it stops the official bb.app, so never run it from inside that app)",
+    "Or by hand, once a fork vbb Local is running (skip the transition if the phase is already releasing):",
     `  "${cli}" maintenance --data-dir "${dataDir}" transition ${operationId} sealed releasing`,
     `  "${cli}" maintenance --data-dir "${dataDir}" release ${operationId} --resolution force-aborted`,
   ];
@@ -1053,7 +1077,7 @@ function errorMessage(error) {
 
 function cohortOfflineMessage(missing, detail) {
   return [
-    `host daemon(s) ${missing.join(", ")} did not reconnect to bb Local${detail === null ? "" : ` (${detail})`}.`,
+    `host daemon(s) ${missing.join(", ")} did not reconnect to vbb Local${detail === null ? "" : ` (${detail})`}.`,
     "Until they do the update pause cannot be released: sends get a 503 and queued messages stay idle.",
     "Reconnect that host or restart its daemon, then run: pnpm desktop:local:update --recover",
   ].join("\n");
@@ -1062,7 +1086,7 @@ function cohortOfflineMessage(missing, detail) {
 function releaseFailedMessage(error) {
   return [
     errorMessage(error),
-    "The release failed although no paused host is known to be missing; inspect it with `bb maintenance status`, then run: pnpm desktop:local:update --recover",
+    "The release failed although no paused host is known to be missing; inspect it with `vbb maintenance status`, then run: pnpm desktop:local:update --recover",
   ].join("\n");
 }
 
@@ -1367,14 +1391,14 @@ export async function recoverLeftoverLease(
     (await hasOwnerFile(operationId));
   if (!owned) {
     throw new Error(
-      `bb Local is in maintenance (operation ${operationId}, phase ${lease.phase}: ${lease.reason}) held by something other than this updater. Inspect it with "${installedBbLocalCli}" maintenance --data-dir "${dataDir}" status (see docs/linux-arm64-vps.md), resolve it, then ${during === "recover" ? "run --recover again if it was a desktop update pause" : "run the update again"}.`,
+      `vbb Local is in maintenance (operation ${operationId}, phase ${lease.phase}: ${lease.reason}) held by something other than this updater. Inspect it with "${installedBbLocalCli}" maintenance --data-dir "${dataDir}" status (see docs/linux-arm64-vps.md), resolve it, then ${during === "recover" ? "run --recover again if it was a desktop update pause" : "run the update again"}.`,
     );
   }
   const state = await readUpdateStateOrNull(dataDir);
   if (state === null || state.operationId !== operationId) {
     throw new Error(
       [
-        `bb Local is paused by operation ${operationId} (phase ${lease.phase}), but the update state file is missing or unreadable, so the paused hosts are unknown.`,
+        `vbb Local is paused by operation ${operationId} (phase ${lease.phase}), but the update state file is missing or unreadable, so the paused hosts are unknown.`,
         recoveryInstructions({
           cli: installedBbLocalCli,
           dataDir,
@@ -1501,17 +1525,17 @@ async function pathExists(target) {
 }
 
 async function prepareBbLocalServer(dataDir) {
-  await ensureOfficialStopped("bb Local must own the server port");
+  await ensureOfficialStopped("vbb Local must own the server port");
   await ensureLocalAppRunning();
   if ((await executableRealPath(installedBbLocalCli)) === null) {
-    throw new Error(`bb Local CLI is not executable: ${installedBbLocalCli}`);
+    throw new Error(`vbb Local CLI is not executable: ${installedBbLocalCli}`);
   }
   const client = createMaintenanceClient(installedBbLocalCli, dataDir);
   try {
     await client.identity();
   } catch (error) {
     throw new Error(
-      `bb Local's maintenance socket is not reachable; nothing was changed\n${errorMessage(error)}`,
+      `vbb Local's maintenance socket is not reachable; nothing was changed\n${errorMessage(error)}`,
       { cause: error },
     );
   }
@@ -1584,6 +1608,7 @@ async function buildLocalApp(upstreamRef) {
     "--test",
     "--test-concurrency=1",
     "scripts/update-local-desktop.fork.test.mjs",
+    "scripts/legacy-bb-local-migration.fork.test.mjs",
   ]);
   await runStep("pnpm", ["desktop:local:package"]);
   await runStep("pnpm", ["--filter", "@bb/desktop", "smoke:packaged"], {
@@ -1622,13 +1647,15 @@ function readTeamIdentifier(appPath) {
 
 async function syncResolvedPlugins(cli, externalPlugins) {
   console.log(
-    `Syncing ${externalPlugins.length} external plugin(s): ${externalPlugins
-      .map((plugin) => plugin.id)
-      .join(", ")}`,
+    `Syncing ${seededPluginIds(externalPlugins).length} seeded external plugin(s): ${seededPluginIds(
+      externalPlugins,
+    ).join(", ")}`,
   );
-  const outcomes = await readCollectionOutcomes(desktopPluginCommand(cli));
+  const enabledById = new Map(
+    readInstalledPlugins(cli).map((plugin) => [plugin.id, plugin.enabled]),
+  );
   for (const plugin of externalPlugins) {
-    syncExternalPlugin(cli, plugin, outcomes);
+    syncExternalPlugin(cli, plugin, enabledById);
     await checkpoint();
   }
   await removeUnlistedCollectionPlugins(
@@ -1667,45 +1694,6 @@ function readOutdatedEntries(command, timeoutMs) {
     command(["plugin", "outdated", "--json"], { capture: true, timeoutMs })
       .stdout,
   );
-}
-
-export function readPluginOutcomes(
-  command,
-  { readTimeoutMs = outdatedReadTimeoutMs, warn = console.warn } = {},
-) {
-  try {
-    const entries = readOutdatedEntries(command, readTimeoutMs);
-    if (!Array.isArray(entries)) {
-      throw new Error("plugin outdated did not return a list");
-    }
-    return new Map(
-      entries
-        .filter(
-          (entry) =>
-            entry !== null &&
-            typeof entry === "object" &&
-            typeof entry.id === "string" &&
-            typeof entry.outcome === "string",
-        )
-        .map((entry) => [entry.id, entry.outcome]),
-    );
-  } catch (error) {
-    warn(`Updating every collection plugin: ${describeError(error)}`);
-    return new Map();
-  }
-}
-
-export async function readCollectionOutcomes(
-  command,
-  { turn = checkpoint, warn = console.warn } = {},
-) {
-  const warnings = [];
-  const outcomes = readPluginOutcomes(command, {
-    warn: (line) => warnings.push(line),
-  });
-  await turn();
-  for (const line of warnings) warn(line);
-  return outcomes;
 }
 
 export async function updateOtherPlugins(
@@ -1883,7 +1871,7 @@ export async function syncPluginsOnly({
   const state = await readState();
   if (state !== null) {
     throw new Error(
-      `a desktop update (operation ${state.operationId}) is in progress or was interrupted and may have left bb Local paused; if no update is running, run pnpm desktop:local:update -- --recover first`,
+      `a desktop update (operation ${state.operationId}) is in progress or was interrupted and may have left vbb Local paused; if no update is running, run pnpm desktop:local:update -- --recover first`,
     );
   }
   const cli = await resolveCli();
@@ -1893,7 +1881,7 @@ export async function syncPluginsOnly({
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `cannot reach a BB server through ${cli}; start bb Local (or bb), or set BB_CLI to the running bb's CLI\n${detail}`,
+      `cannot reach a vbb server through ${cli}; start vbb Local, or set BB_CLI to the running vbb's CLI\n${detail}`,
       { cause: error },
     );
   }
@@ -1905,10 +1893,7 @@ export async function syncPluginsOnly({
       .join(", ")}: ${plugins.map((plugin) => plugin.id).join(", ")}`,
   );
   if (otherPlugins) {
-    await updateOthers(
-      cli,
-      plugins.map((plugin) => plugin.id),
-    );
+    await updateOthers(cli, seededPluginIds(plugins));
   }
 }
 
@@ -1941,6 +1926,7 @@ const defaultInstallActions = {
   restoreBackup: restoreBackupApp,
   ensureLocalRunning: ensureLocalAppRunning,
   ensureOfficialStopped,
+  migrateLegacy: migrateLegacyBbLocalApp,
 };
 
 const fallbackRecoveryText =
@@ -1981,13 +1967,13 @@ export async function runInstallUpdate({
         lease = await pauseWork(client, { dataDir, previous, candidate });
         setInterruptRecoveryText(recoveryText());
         console.log(
-          `Paused bb Local threads: running local turns are interrupted and retried where provider-retry applies; turns already running on remote hosts continue. Paused hosts (keep these machines awake until the pause is released): ${lease.hostIds.join(", ")}. Don't open bb.app until the update finishes.`,
+          `Paused vbb Local threads: running local turns are interrupted and retried where provider-retry applies; turns already running on remote hosts continue. Paused hosts (keep these machines awake until the pause is released): ${lease.hostIds.join(", ")}. Don't open bb.app until the update finishes.`,
         );
         console.log(recoveryText());
         return lease;
       },
       quit: async () => {
-        console.log("Quitting bb Local");
+        console.log("Quitting vbb Local");
         await actions.stopLocal();
       },
       build: async () => {
@@ -2005,6 +1991,9 @@ export async function runInstallUpdate({
           setInterruptRecoveryText(recoveryText());
         }
         await installAndActivateLocalApp({
+          migrateLegacy: async () => {
+            await actions.migrateLegacy?.(dataDir);
+          },
           install: async () => {
             await actions.installApp(backupApp ?? backupAppPath());
             swapped = true;
@@ -2020,7 +2009,7 @@ export async function runInstallUpdate({
         if (!options.plugins) return;
         if (lease !== null) {
           console.log(
-            "bb Local is open but paused until the plugin sync finishes.",
+            "vbb Local is open but paused until the plugin sync finishes.",
           );
         }
         await syncPlugins();
@@ -2180,12 +2169,12 @@ export async function updateLocalDesktop(argv) {
   }
   console.log(
     options.current
-      ? `bb Local updated from current checkout ${revision}`
-      : `bb Local updated from ${upstreamRef} and ${patches} local patch commit(s)`,
+      ? `vbb Local updated from current checkout ${revision}`
+      : `vbb Local updated from ${upstreamRef} and ${patches} local patch commit(s)`,
   );
   if (options.plugins && options.otherPlugins) {
     await updateOtherPlugins(
-      externalPlugins.map((plugin) => plugin.id),
+      seededPluginIds(externalPlugins),
       {
         command: desktopPluginCommand(cli),
         isInterrupted: interruptRequested,

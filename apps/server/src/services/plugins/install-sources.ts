@@ -29,6 +29,7 @@ import {
   PluginInstallCancelledError,
 } from "./install-cancellation.js";
 import { sliceUtf16Tail } from "@bb/text-utils";
+import { PluginFetchError } from "./plugin-fetch-error.fork.js";
 
 type ParsedGitSelector =
   | { kind: "ref"; ref: string }
@@ -668,7 +669,12 @@ export async function runInstallCommand(
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       killCommand();
-      reject(new Error(`${command} ${args[0]} timed out after ${timeoutMs}ms`));
+      reject(
+        new PluginFetchError(
+          "timeout",
+          `${command} ${args[0]} timed out after ${timeoutMs}ms`,
+        ),
+      );
     }, timeoutMs);
     timer.unref?.();
     child.on("error", (error: NodeJS.ErrnoException) => {
@@ -676,13 +682,15 @@ export async function runInstallCommand(
       cancellation?.removeEventListener("abort", cancel);
       if (error.code === "ENOENT") {
         reject(
-          new Error(
+          new PluginFetchError(
+            "spawn",
             options?.notFoundHint ?? `"${command}" was not found on PATH`,
+            error,
           ),
         );
         return;
       }
-      reject(error);
+      reject(new PluginFetchError("spawn", error.message, error));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -705,7 +713,8 @@ export async function runInstallCommand(
       }
       const tail = sliceUtf16Tail(stderr.trim(), 1000);
       reject(
-        new Error(
+        new PluginFetchError(
+          command === "npm" ? "npm-exit" : "git-exit",
           `${command} ${args[0]} failed (exit ${code ?? "signal"})${tail ? `: ${tail}` : ""}`,
         ),
       );

@@ -300,6 +300,7 @@ export interface PluginService {
   install(
     source: string,
     selection: PluginSourceSelection,
+    options?: { enabled?: boolean },
   ): Promise<InstalledPlugin>;
   installOfficialPlugin(name: string): Promise<InstalledPlugin>;
   installCatalogPlugin(args: {
@@ -1789,23 +1790,30 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
       );
     },
 
-    async install(source, selection) {
+    async install(source, selection, options = {}) {
       return withPluginOperationLock(REGISTRATION_MUTATION_KEY, async () => {
+        const { enabled } = options;
+        const context: InstallContext = {
+          provenance: { kind: "direct" },
+          ...(enabled === undefined ? {} : { enabled }),
+        };
         const parsed = parsePluginSource(source);
         if (parsed.kind === "git") {
-          return installGitSource(parsed, source, selection);
+          return installGitSource(parsed, source, selection, context);
         }
         if (parsed.kind === "path") {
-          return installPathSource(parsed.path, selection);
+          return installPathSource(parsed.path, selection, enabled);
         }
         if (selection.kind !== "root") {
           throw new Error(
             `install refused: ${selection.kind === "entry" ? "--plugin" : "--subdirectory"} applies to git: and path: sources only`,
           );
         }
-        if (parsed.kind === "builtin") return installBuiltinSource(parsed);
+        if (parsed.kind === "builtin") {
+          return installBuiltinSource(parsed, enabled);
+        }
         refuseBuiltinShadow(derivePluginId(parsed.name));
-        return installNpmSource(parsed, source);
+        return installNpmSource(parsed, source, context);
       });
     },
 

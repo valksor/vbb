@@ -87,6 +87,7 @@ import {
   retireServerProcess as retireProcessWithDeadline,
   SERVER_RETIRE_FORCE_EXIT_MS,
 } from "./services/server-move/retire.js";
+import { startLettlandSeed } from "./services/plugins/lettland-seed.fork.js";
 import {
   PluginToolCallRegistry,
   setPluginToolCallRegistry,
@@ -546,6 +547,13 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
         providerRegistry,
       }).finally(() => {
         void serverMove.handlePluginsStarted();
+        startLettlandSeed({
+          dataDir: serverConfig.BB_DATA_DIR,
+          db,
+          logger,
+          plugins: pluginService,
+          vbbVersion: serverConfig.BB_APP_VERSION,
+        });
       });
     }
     pluginCatalogService.startPeriodicRefresh();

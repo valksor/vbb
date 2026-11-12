@@ -19,6 +19,10 @@ await cp(
   ),
   resolve(output, BUNDLED_MARKETPLACE_FILENAME),
 );
+await cp(
+  resolve(root, "plugins", "lettland-seed.fork.json"),
+  resolve(output, "lettland-seed.fork.json"),
+);
 for (const { name } of BUNDLED_PLUGINS) {
   await cp(
     resolve(root, "plugins", name, ".bundled-runtime"),

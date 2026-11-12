@@ -31,10 +31,10 @@ import {
   npmEnvironment,
   parseInstalledPlugins,
   pushArguments,
-  readPluginOutcomes,
   resolveBbCli,
   resolveExternalPlugins,
   resolveRemoteNames,
+  seededPluginIds,
   syncCollectionPlugin,
   unlistedCollectionPluginIds,
   updateOtherPlugins,
@@ -918,8 +918,9 @@ function readVpsPluginSource(cli, id, execute) {
   );
 }
 
-function installVpsPluginSource(cli, source, execute) {
+function installVpsPluginSource(cli, source, execute, enabled = true) {
   const args = ["plugin", "install", "--yes"];
+  if (!enabled) args.push("--disabled");
   if (source.subdirectory !== undefined) {
     args.push("--subdirectory", source.subdirectory);
   }
@@ -930,10 +931,10 @@ function installVpsPluginSource(cli, source, execute) {
   execute(cli, args);
 }
 
-function restoreVpsPluginSource(cli, id, source, execute) {
+function restoreVpsPluginSource(cli, id, source, execute, enabled = true) {
   const current = readVpsPluginSource(cli, id, execute);
   if (current !== null) execute(cli, ["plugin", "remove", id]);
-  if (source !== null) installVpsPluginSource(cli, source, execute);
+  if (source !== null) installVpsPluginSource(cli, source, execute, enabled);
   const restored = readVpsPluginSource(cli, id, execute);
   if (JSON.stringify(restored) !== JSON.stringify(source)) {
     throw new Error(`plugin ${id} source restoration did not persist`);
@@ -942,21 +943,18 @@ function restoreVpsPluginSource(cli, id, source, execute) {
 
 export function syncVpsPlugins({ cli, plugins, collections }, execute = run) {
   const readSource = (id) => readVpsPluginSource(cli, id, execute);
-  const unlisted = unlistedCollectionPluginIds(
-    parseInstalledPlugins(
-      execute(cli, ["plugin", "list", "--json"], { capture: true }).stdout,
-    ),
-    collections,
-    plugins,
+  const installed = parseInstalledPlugins(
+    execute(cli, ["plugin", "list", "--json"], { capture: true }).stdout,
+  );
+  const unlisted = unlistedCollectionPluginIds(installed, collections, plugins);
+  const enabledById = new Map(
+    installed.map((plugin) => [plugin.id, plugin.enabled]),
   );
   const snapshots = new Map(
     [...plugins.map((plugin) => plugin.id), ...unlisted].map((id) => [
       id,
       readSource(id),
     ]),
-  );
-  const outcomes = readPluginOutcomes((args, options) =>
-    execute(cli, args, options),
   );
   const touched = [];
   try {
@@ -967,8 +965,8 @@ export function syncVpsPlugins({ cli, plugins, collections }, execute = run) {
         snapshots.get(plugin.id)?.requested ?? null,
         {
           command: (args) => execute(cli, args),
+          enabled: enabledById.get(plugin.id) ?? true,
           readSource,
-          outcome: outcomes.get(plugin.id) ?? null,
         },
       );
     }
@@ -985,7 +983,13 @@ export function syncVpsPlugins({ cli, plugins, collections }, execute = run) {
     const restorationErrors = [];
     for (const id of touched.toReversed()) {
       try {
-        restoreVpsPluginSource(cli, id, snapshots.get(id), execute);
+        restoreVpsPluginSource(
+          cli,
+          id,
+          snapshots.get(id),
+          execute,
+          enabledById.get(id) ?? true,
+        );
       } catch (restorationError) {
         restorationErrors.push(restorationError);
       }
@@ -1153,7 +1157,7 @@ export async function syncVpsPluginsOnly(
   }
   if (otherPlugins) {
     await updateOthers(
-      plugins.map((plugin) => plugin.id),
+      seededPluginIds(plugins),
       vpsOtherPluginsOptions(cli, executeWithDataDir),
     );
   }
@@ -2277,7 +2281,7 @@ export async function updateLocalVps(argv) {
   console.log(`bb local VPS activated release ${commit}`);
   if (options.plugins && options.otherPlugins && !options.bootstrap) {
     await updateOtherPlugins(
-      externalPlugins.map((plugin) => plugin.id),
+      seededPluginIds(externalPlugins),
       vpsOtherPluginsOptions(candidatePluginCli(), executeWithDataDir),
     );
   }

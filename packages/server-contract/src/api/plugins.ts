@@ -306,6 +306,7 @@ export const pluginInstallRequestSchema = z
     selection: pluginSourceSelectionSchema.default(
       ROOT_PLUGIN_SOURCE_SELECTION,
     ),
+    enabled: z.boolean().optional(),
   })
   .strict();
 

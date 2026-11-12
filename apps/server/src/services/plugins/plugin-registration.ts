@@ -411,7 +411,10 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
           activeArtifactId: args.activeArtifactId ?? null,
           rootDir: args.rootDir,
           version: manifest.version,
-          enabled: movedFrom?.enabled ?? true,
+          enabled:
+            args.enabled === undefined
+              ? (movedFrom?.enabled ?? true)
+              : (existing?.enabled ?? args.enabled),
           enabledFollowsDefault: false,
         });
         const row = getInstalledPlugin(deps.db, manifest.id);
@@ -465,6 +468,7 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
   async function installPathSource(
     path: string,
     selection: PluginSourceSelection,
+    enabled?: boolean,
   ): Promise<InstalledPlugin> {
     const checkoutDir = resolve(path);
     const subdirectory = await resolveSelectedSubdirectory({
@@ -488,6 +492,7 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
       exactResolution: { kind: "path" },
       refuseEngineMismatch: false,
       validated: false,
+      ...(enabled === undefined ? {} : { enabled }),
     });
     if (installed.sourceNotice !== null) {
       pluginLog.warn(installed.id, installed.sourceNotice);
@@ -753,6 +758,7 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
 
   async function installBuiltinSource(
     parsed: Extract<ReturnType<typeof parsePluginSource>, { kind: "builtin" }>,
+    enabled?: boolean,
   ): Promise<InstalledPlugin> {
     const bundled = findBundledPlugin(parsed.name);
     if (!bundled) {
@@ -766,6 +772,7 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
       exactResolution: { kind: "builtin" },
       refuseEngineMismatch: false,
       validated: false,
+      ...(enabled === undefined ? {} : { enabled }),
     });
   }
 

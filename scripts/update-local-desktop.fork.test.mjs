@@ -11,8 +11,9 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, test as nodeTest } from "node:test";
+import { readLettlandSeedList } from "./lettland-seed-list.fork.mjs";
 const localUpdateEnvironment = [
   "BB_LOCAL_UPSTREAM_SLUG",
   "BB_LOCAL_UPSTREAM_BRANCH",
@@ -28,7 +29,9 @@ const {
   collectionSourceKey,
   createMaintenanceClient,
   ensurePluginServerAvailable,
+  externalPluginCollections,
   externalPluginSyncAction,
+  seededPluginNames,
   installedBbLocalCli,
   interruptCheckpoint,
   interruptRequested,
@@ -58,8 +61,6 @@ const {
   npmEnvironment,
   parseLocalUpdateArgs,
   pushArguments,
-  readCollectionOutcomes,
-  readPluginOutcomes,
   resolveBbCli,
   resolveForkRemote,
   remoteSlug,
@@ -75,7 +76,7 @@ for (const [key, value] of localUpdateEnvironment) {
 
 const fixtureTestNames = new Set([
   "plugins-only update state check reads valid, absent, and unreadable state files",
-  "resolves the CLI from an installed desktop app when bb is not on PATH",
+  "resolves the CLI from an installed desktop app when vbb is not on PATH",
   "current checkout mode completes without fetch or rebase",
   "current checkout mode builds a dirty worktree and lists the changes",
   "current checkout mode keeps a Team ID signature instead of ad-hoc signing",
@@ -122,6 +123,20 @@ test("installs the local app before stopping bb and starts the replacement", asy
   });
   assert.deepEqual(events, ["install", "stop-official", "start-local"]);
 
+  const migrated = [];
+  await installAndActivateLocalApp({
+    install: async () => migrated.push("install"),
+    migrateLegacy: async () => migrated.push("migrate-legacy"),
+    startLocal: async () => migrated.push("start-local"),
+    stopOfficial: async () => migrated.push("stop-official"),
+  });
+  assert.deepEqual(migrated, [
+    "install",
+    "stop-official",
+    "migrate-legacy",
+    "start-local",
+  ]);
+
   await assert.rejects(
     installAndActivateLocalApp({
       install: async () => {
@@ -135,7 +150,7 @@ test("installs the local app before stopping bb and starts the replacement", asy
   assert.deepEqual(events, ["install", "stop-official", "start-local"]);
 });
 
-test("starts the official app when plugin synchronization has no server", async () => {
+test("starts vbb Local, not official bb, when plugin synchronization has no server", async () => {
   const events = [];
   let attempts = 0;
   await ensurePluginServerAvailable({
@@ -144,18 +159,18 @@ test("starts the official app when plugin synchronization has no server", async 
       events.push(`read-${attempts}`);
       if (attempts === 1) throw new Error("Cannot connect to BB server");
     },
-    startOfficial: async () => events.push("start-official"),
+    startLocal: async () => events.push("start-local"),
   });
-  assert.deepEqual(events, ["read-1", "start-official", "read-2"]);
+  assert.deepEqual(events, ["read-1", "start-local", "read-2"]);
 
   await assert.rejects(
     ensurePluginServerAvailable({
       readSource: () => {
         throw new Error("still unavailable");
       },
-      startOfficial: async () => {},
+      startLocal: async () => {},
     }),
-    /cannot connect to the official BB server after starting it.*still unavailable/su,
+    /cannot connect to the vbb server after starting it.*still unavailable/su,
   );
 });
 
@@ -176,7 +191,7 @@ test("syncs plugins only against a reachable server", async () => {
   assert.deepEqual(synced, [["/fake/bb", plugins]]);
 });
 
-test("plugins-only updates other plugins after the sync with the collection ids", async (t) => {
+test("plugins-only updates other plugins after the sync, skipping only the seeded ids", async (t) => {
   t.mock.method(console, "log", () => {});
   const calls = [];
   await syncPluginsOnly({
@@ -184,13 +199,17 @@ test("plugins-only updates other plugins after the sync with the collection ids"
     readState: async () => null,
     readSource: () => null,
     resolvePlugins: async () => [
-      { id: "alpha", plugin: "alpha", source: "git:x@master" },
-      { id: "beta", plugin: "beta", source: "git:x@master" },
+      { id: "devkit", plugin: "devkit", source: "git:x@master" },
+      { id: "extra", plugin: "extra", source: "git:x@master" },
+      { id: "aislop", plugin: "aislop", source: "git:x@master" },
     ],
     sync: async () => calls.push("sync"),
     updateOthers: async (cli, skipIds) => calls.push(["others", cli, skipIds]),
   });
-  assert.deepEqual(calls, ["sync", ["others", "/fake/bb", ["alpha", "beta"]]]);
+  assert.deepEqual(calls, [
+    "sync",
+    ["others", "/fake/bb", ["devkit", "aislop"]],
+  ]);
 });
 
 test("plugins-only skips the other plugin pass when otherPlugins is false", async (t) => {
@@ -664,7 +683,7 @@ test("plugins-only refuses to sync when no server answers", async () => {
     (error) => {
       assert.match(
         error.message,
-        /cannot reach a BB server through \/fake\/bb; start bb Local \(or bb\), or set BB_CLI to the running bb's CLI\nCannot connect to BB server/u,
+        /cannot reach a vbb server through \/fake\/bb; start vbb Local, or set BB_CLI to the running vbb's CLI\nCannot connect to BB server/u,
       );
       assert.equal(error.cause.message, "Cannot connect to BB server");
       return true;
@@ -714,7 +733,7 @@ test("plugins-only refuses during or after a desktop update before touching the 
       resolvePlugins: async () => calls.push("resolve"),
       sync: async () => calls.push("sync"),
     }),
-    /a desktop update \(operation op-7\) is in progress or was interrupted and may have left bb Local paused; if no update is running, run pnpm desktop:local:update -- --recover first/u,
+    /a desktop update \(operation op-7\) is in progress or was interrupted and may have left vbb Local paused; if no update is running, run pnpm desktop:local:update -- --recover first/u,
   );
   assert.deepEqual(calls, []);
 });
@@ -735,7 +754,7 @@ test("plugins-only update state check reads valid, absent, and unreadable state 
   });
 });
 
-test("plugins-only picks BB_CLI, then bb Local's CLI, then the fallback", async () => {
+test("plugins-only picks BB_CLI, then vbb Local's CLI, then the fallback", async () => {
   const resolved = [];
   const resolve = async (environment) => {
     resolved.push(environment.BB_CLI ?? null);
@@ -793,13 +812,13 @@ test("plugins-only does not sync when the manifest cannot be resolved", async ()
   assert.deepEqual(calls, []);
 });
 
-test("resolves the CLI from an installed desktop app when bb is not on PATH", async () => {
+test("resolves the CLI from an installed desktop app when vbb is not on PATH", async () => {
   const applicationsRoot = await mkdtemp(
     path.join(os.tmpdir(), "bb-local-updater-applications-"),
   );
   const cli = path.join(
     applicationsRoot,
-    "bb.app",
+    "vbb Local.app",
     "Contents",
     "Resources",
     "app.asar.unpacked",
@@ -807,7 +826,7 @@ test("resolves the CLI from an installed desktop app when bb is not on PATH", as
     "bb-app",
     "host-daemon",
     "dist",
-    "bb",
+    "vbb",
   );
   try {
     await mkdir(path.dirname(cli), { recursive: true });
@@ -1336,186 +1355,234 @@ test("respects upstream and fork branch overrides", async () => {
   }
 });
 
-test("installs, updates, or reinstalls an external plugin by current source", () => {
-  assert.equal(externalPluginSyncAction(null), "install");
-  assert.equal(
-    externalPluginSyncAction(
-      "git:https://github.com/lettland/bb-plugins.git@main",
-    ),
-    "update",
-  );
-  assert.equal(externalPluginSyncAction("builtin:auto-review"), "reinstall");
-  assert.equal(externalPluginSyncAction("path:/some/dir"), "reinstall");
-});
+const PINNED_SOURCE = externalPluginCollections[0].source;
+const OLD_PIN_SOURCE = `git:https://github.com/lettland/bb-plugins.git@${"a".repeat(40)}`;
 
-test("reinstalls a git plugin whose collection repository moved", () => {
-  assert.equal(
-    externalPluginSyncAction(
-      "git:https://github.com/k0d3r1s/bb-plugins.git@master",
-      "git:https://github.com/lettland/bb-plugins.git@master",
-    ),
-    "reinstall",
-  );
+test("classifies an installed plugin against the pinned source", () => {
+  assert.equal(externalPluginSyncAction(null, PINNED_SOURCE), "missing");
+  assert.equal(externalPluginSyncAction(PINNED_SOURCE, PINNED_SOURCE), "current");
+  assert.equal(externalPluginSyncAction(OLD_PIN_SOURCE, PINNED_SOURCE), "pin");
   assert.equal(
     externalPluginSyncAction(
       "git:https://github.com/lettland/bb-plugins.git@master",
-      "git:https://github.com/lettland/bb-plugins.git@master",
+      PINNED_SOURCE,
     ),
-    "update",
+    "pin",
   );
-  assert.equal(
-    externalPluginSyncAction(
-      "git:https://github.com/lettland/bb-plugins.git@30f91fd977ba1ce60532af27a68534464fb62516",
-      "git:https://github.com/lettland/bb-plugins.git@master",
-    ),
-    "update",
-  );
-  assert.equal(
-    externalPluginSyncAction(
-      "git:https://git.example.com/lettland/bb-plugins.git@master",
-      "git:https://github.com/lettland/bb-plugins.git@master",
-    ),
-    "update",
-  );
-});
-
-test("collection outcome read surfaces an interruption without warning", async () => {
-  const warnings = [];
-  await assert.rejects(
-    readCollectionOutcomes(
-      () => {
-        throw new Error("outdated exited 130");
-      },
-      {
-        turn: async () => {
-          throw new Error("interrupted by SIGINT");
-        },
-        warn: (line) => warnings.push(line),
-      },
-    ),
-    /interrupted by SIGINT/u,
-  );
-  assert.deepEqual(warnings, []);
-});
-
-test("collection outcome read warns once and falls back when not interrupted", async () => {
-  const warnings = [];
-  const outcomes = await readCollectionOutcomes(
-    () => {
-      throw new Error("outdated exited 1");
-    },
-    { turn: async () => {}, warn: (line) => warnings.push(line) },
-  );
-  assert.equal(outcomes.size, 0);
-  assert.deepEqual(warnings, [
-    "Updating every collection plugin: outdated exited 1",
-  ]);
+  for (const other of [
+    "builtin:auto-review",
+    "path:/some/dir",
+    "git:https://github.com/k0d3r1s/bb-plugins.git@master",
+    "git:https://git.example.com/lettland/bb-plugins.git@master",
+  ]) {
+    assert.equal(
+      externalPluginSyncAction(other, PINNED_SOURCE),
+      "other-source",
+      other,
+    );
+  }
 });
 
 const collectionTestPlugin = {
   id: "aislop",
   plugin: "aislop",
-  source: "git:https://github.com/lettland/bb-plugins.git@master",
+  source: PINNED_SOURCE,
 };
 
-function collectionSyncHarness(installedSource) {
+function collectionSyncHarness(installedSource, { failInstall = false } = {}) {
   const commands = [];
   const logs = [];
+  let source = installedSource;
   return {
     commands,
     logs,
-    options: (outcome) => ({
-      command: (args) => commands.push(args.join(" ")),
-      readSource: () => installedSource,
-      outcome,
+    options: (enabled = true) => ({
+      command: (args) => {
+        commands.push(args.join(" "));
+        if (args[1] === "remove") source = null;
+        if (args[1] === "install") {
+          if (failInstall) throw new Error("already installed");
+          source = collectionTestPlugin.source;
+        }
+      },
+      enabled,
+      readSource: () => source,
       log: (line) => logs.push(line),
     }),
+    seedInstall: () => {
+      source = collectionTestPlugin.source;
+    },
   };
 }
 
-test("skips plugin update for a collection plugin that is already current", () => {
-  const harness = collectionSyncHarness(collectionTestPlugin.source);
+test("leaves a collection plugin that already runs the pinned commit", () => {
+  const harness = collectionSyncHarness(PINNED_SOURCE);
   syncCollectionPlugin(
     collectionTestPlugin,
-    collectionTestPlugin.source,
-    harness.options("current"),
+    PINNED_SOURCE,
+    harness.options(),
   );
   assert.deepEqual(harness.commands, []);
   assert.deepEqual(harness.logs, ["Plugin aislop is up to date."]);
 });
 
-test("still updates a collection plugin unless its outcome is current", () => {
-  for (const outcome of ["update-available", "pinned", "unavailable", null]) {
-    const harness = collectionSyncHarness(collectionTestPlugin.source);
-    syncCollectionPlugin(
-      collectionTestPlugin,
-      collectionTestPlugin.source,
-      harness.options(outcome),
-    );
-    assert.deepEqual(harness.commands, ["plugin update --yes aislop"]);
-    assert.deepEqual(harness.logs, []);
-  }
+test("never installs a plugin that is not installed", () => {
+  const harness = collectionSyncHarness(null);
+  syncCollectionPlugin(collectionTestPlugin, null, harness.options());
+  assert.deepEqual(harness.commands, []);
+  assert.deepEqual(harness.logs, [
+    "Plugin aislop is not installed; the vbb server seeds it.",
+  ]);
 });
 
-test("installs and reinstalls a collection plugin regardless of its outcome", () => {
-  const install = collectionSyncHarness(collectionTestPlugin.source);
-  syncCollectionPlugin(collectionTestPlugin, null, install.options("current"));
-  assert.deepEqual(install.commands, [
-    `plugin install --yes --plugin aislop ${collectionTestPlugin.source}`,
+test("leaves plugins from another source, and plugins outside the seed list, alone", () => {
+  for (const requested of [
+    "builtin:aislop",
+    "path:/dev/aislop",
+    "git:https://github.com/k0d3r1s/bb-plugins.git@master",
+  ]) {
+    const harness = collectionSyncHarness(requested);
+    syncCollectionPlugin(collectionTestPlugin, requested, harness.options());
+    assert.deepEqual(harness.commands, [], requested);
+    assert.deepEqual(harness.logs, [
+      "Plugin aislop is installed from another source; left alone.",
+    ]);
+  }
+  const unlisted = {
+    id: "not-in-the-seed",
+    plugin: "not-in-the-seed",
+    source: PINNED_SOURCE,
+  };
+  const harness = collectionSyncHarness(OLD_PIN_SOURCE);
+  syncCollectionPlugin(unlisted, OLD_PIN_SOURCE, harness.options());
+  assert.deepEqual(harness.commands, []);
+  assert.deepEqual(harness.logs, [
+    "Plugin not-in-the-seed is not in the vbb seed list; left alone.",
   ]);
-  const reinstall = collectionSyncHarness(collectionTestPlugin.source);
+});
+
+test("moves an enabled plugin to the pinned commit and keeps it enabled", () => {
+  const harness = collectionSyncHarness(OLD_PIN_SOURCE);
   syncCollectionPlugin(
     collectionTestPlugin,
-    "builtin:aislop",
-    reinstall.options("current"),
+    OLD_PIN_SOURCE,
+    harness.options(true),
   );
-  assert.deepEqual(reinstall.commands, [
+  assert.deepEqual(harness.commands, [
     "plugin remove aislop",
-    `plugin install --yes --plugin aislop ${collectionTestPlugin.source}`,
+    `plugin install --yes --plugin aislop ${PINNED_SOURCE}`,
   ]);
 });
 
-test("reads plugin outcomes by id and ignores malformed entries", () => {
-  const timeouts = [];
-  const outcomes = readPluginOutcomes((args, options) => {
-    assert.deepEqual(args, ["plugin", "outdated", "--json"]);
-    timeouts.push(options.timeoutMs);
-    return {
-      stdout: JSON.stringify([
-        { id: "aislop", outcome: "current" },
-        { id: "pets", outcome: "update-available" },
-        { id: "broken" },
-        null,
-      ]),
-    };
-  });
-  assert.deepEqual(
-    [...outcomes],
-    [
-      ["aislop", "current"],
-      ["pets", "update-available"],
-    ],
+test("moves a disabled plugin to the pinned commit and keeps it disabled", () => {
+  const harness = collectionSyncHarness(OLD_PIN_SOURCE);
+  syncCollectionPlugin(
+    collectionTestPlugin,
+    OLD_PIN_SOURCE,
+    harness.options(false),
   );
-  assert.deepEqual(timeouts, [120_000]);
+  assert.deepEqual(harness.commands, [
+    "plugin remove aislop",
+    `plugin install --yes --disabled --plugin aislop ${PINNED_SOURCE}`,
+  ]);
 });
 
-test("warns once and returns no outcomes when plugin outdated fails", () => {
-  const warnings = [];
-  const throwing = readPluginOutcomes(
-    () => {
-      throw new Error("outdated exited 1");
+test("a seed install that wins the race leaves one install and no error", () => {
+  const harness = collectionSyncHarness(OLD_PIN_SOURCE, { failInstall: true });
+  const options = harness.options(true);
+  const command = options.command;
+  options.command = (args) => {
+    if (args[1] === "install") harness.seedInstall();
+    command(args);
+  };
+  syncCollectionPlugin(collectionTestPlugin, OLD_PIN_SOURCE, options);
+  assert.deepEqual(harness.commands, [
+    "plugin remove aislop",
+    `plugin install --yes --plugin aislop ${PINNED_SOURCE}`,
+  ]);
+  assert.equal(options.readSource(), PINNED_SOURCE);
+});
+
+test("an install failure with no pinned copy afterwards is an error", () => {
+  const harness = collectionSyncHarness(OLD_PIN_SOURCE, { failInstall: true });
+  assert.throws(
+    () =>
+      syncCollectionPlugin(
+        collectionTestPlugin,
+        OLD_PIN_SOURCE,
+        harness.options(true),
+      ),
+    /already installed/u,
+  );
+});
+
+test("accepts the object form of a plugin source when checking the race", () => {
+  const commands = [];
+  let installed = { requested: OLD_PIN_SOURCE };
+  syncCollectionPlugin(collectionTestPlugin, OLD_PIN_SOURCE, {
+    command: (args) => {
+      commands.push(args.join(" "));
+      if (args[1] === "remove") installed = null;
+      if (args[1] === "install") {
+        installed = { requested: PINNED_SOURCE };
+        throw new Error("already installed");
+      }
     },
-    { warn: (line) => warnings.push(line) },
-  );
-  const malformed = readPluginOutcomes(() => ({ stdout: "{}" }), {
-    warn: (line) => warnings.push(line),
+    readSource: () => installed,
+    log: () => {},
   });
-  assert.equal(throwing.size, 0);
-  assert.equal(malformed.size, 0);
-  assert.deepEqual(warnings, [
-    "Updating every collection plugin: outdated exited 1",
-    "Updating every collection plugin: plugin outdated did not return a list",
-  ]);
+  assert.equal(commands.length, 2);
+});
+
+test("an installed plugin that registers under another id fails the sync", () => {
+  const commands = [];
+  assert.throws(
+    () =>
+      syncCollectionPlugin(collectionTestPlugin, OLD_PIN_SOURCE, {
+        command: (args) => commands.push(args[1]),
+        readSource: () => null,
+        log: () => {},
+      }),
+    /is not registered as id "aislop"/u,
+  );
+});
+
+test("reads the seed list with the shared parser and pins the collection to its commit", async () => {
+  const seed = await readLettlandSeedList(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
+  );
+  assert.match(seed.sha, /^[0-9a-f]{40}$/u);
+  assert.equal(seed.source, `git:https://github.com/lettland/bb-plugins.git@${seed.sha}`);
+  assert.deepEqual(externalPluginCollections, [{ source: seed.source }]);
+  assert.deepEqual([...seededPluginNames], seed.names);
+});
+
+test("rejects a malformed seed list loudly", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "vbb-seed-list-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const listFile = path.join(dir, "list.json");
+  await writeFile(
+    listFile,
+    JSON.stringify({ plugins: ["Bad Name"], schemaVersion: 1, sha: "main" }),
+  );
+  await assert.rejects(readLettlandSeedList(repoRoot, listFile));
+  await writeFile(listFile, "{not json");
+  await assert.rejects(readLettlandSeedList(repoRoot, listFile));
+});
+
+test("the updater never writes the server's lettland seed state file", async () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  for (const file of [
+    "update-local-desktop.fork.mjs",
+    "update-local-vps.fork.mjs",
+    "lettland-seed-list.fork.mjs",
+    "legacy-bb-local-migration.fork.mjs",
+  ]) {
+    const source = await readFile(path.join(here, file), "utf8");
+    assert.doesNotMatch(source, /lettland-seed\.json/u, file);
+    assert.doesNotMatch(source, /writeLettlandSeedState|formatLettlandSeedStatePath/u, file);
+  }
 });
 
 test("derives the raw collection manifest URL from a git source", () => {
@@ -2036,7 +2103,7 @@ test("places unique app backups in Trash", () => {
     path.join(
       os.homedir(),
       ".Trash",
-      "bb-local-backup-2026-09-08T12-34-56-789Z.app",
+      "vbb-local-backup-2026-09-08T12-34-56-789Z.app",
     ),
   );
 });
@@ -2100,11 +2167,11 @@ const cohort = {
 test("refuses to run from inside bb", () => {
   assert.throws(
     () => assertNotInsideBb({ BB_THREAD_ID: "thr_1" }),
-    /not from inside bb Local/u,
+    /not from inside vbb Local/u,
   );
   assert.throws(
     () => assertNotInsideBb({ BB_TERMINAL_SESSION_ID: "term_1" }),
-    /not from inside bb Local/u,
+    /not from inside vbb Local/u,
   );
   assert.doesNotThrow(() => assertNotInsideBb({}));
 });
@@ -2122,10 +2189,10 @@ test("resolves the data directory like the bb CLI", () => {
   );
 });
 
-test("targets the installed bb Local CLI with an explicit data dir and no inherited secret", () => {
+test("targets the installed vbb Local CLI with an explicit data dir and no inherited secret", () => {
   assert.equal(
     installedBbLocalCli,
-    "/Applications/bb Local.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/bb",
+    "/Applications/vbb Local.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/vbb",
   );
   const invocations = [];
   const client = createMaintenanceClient(
@@ -3062,17 +3129,22 @@ test("resetting the interruption state restores the pause release notice", async
   assert.equal(code, 130);
 });
 
-test("matches only the bb Local main process when checking whether it runs", () => {
+test("matches only the vbb Local main process when checking whether it runs", () => {
   const pattern = new RegExp(localMainProcessPattern, "u");
-  assert.ok(pattern.test("/Applications/bb Local.app/Contents/MacOS/bb Local"));
+  assert.ok(
+    pattern.test("/Applications/vbb Local.app/Contents/MacOS/vbb Local"),
+  );
+  assert.ok(
+    !pattern.test("/Applications/bb Local.app/Contents/MacOS/bb Local"),
+  );
   assert.ok(
     !pattern.test(
-      "/Applications/bb Local.app/Contents/MacOS/bb Local /Applications/bb Local.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs",
+      "/Applications/vbb Local.app/Contents/MacOS/vbb Local /Applications/vbb Local.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs",
     ),
   );
   assert.ok(
     !pattern.test(
-      "/Applications/bb Local.app/Contents/MacOS/bb Local --type=x",
+      "/Applications/vbb Local.app/Contents/MacOS/vbb Local --type=x",
     ),
   );
 });

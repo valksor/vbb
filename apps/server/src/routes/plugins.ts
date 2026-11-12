@@ -766,16 +766,16 @@ export function registerPluginRoutes(
         {
           ok: false,
           error:
-            'expected { "source": string, "selection"?: { "kind": "root" } | { "kind": "subdirectory", "path": string } | { "kind": "entry", "name": string } }',
+            'expected { "source": string, "selection"?: { "kind": "root" } | { "kind": "subdirectory", "path": string } | { "kind": "entry", "name": string }, "enabled"?: boolean }',
         },
         422,
       );
     }
-    const { source, selection } = parsed.data;
+    const { source, selection, enabled } = parsed.data;
     const job = installJobs.start({
       target: { kind: "source", source, selection },
       displayName: source,
-      run: () => plugins.install(source, selection),
+      run: () => plugins.install(source, selection, { enabled }),
     });
     return respondWithInstallJob(context, installJobs, job, (error) => ({
       ok: false,

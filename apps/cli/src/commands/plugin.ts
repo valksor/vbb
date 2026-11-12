@@ -1239,6 +1239,10 @@ export function registerPluginCommands(
       "--tag-prefix <prefix>",
       "Resolve a git: semver range over <prefix>vX.Y.Z tags (monorepo tagging)",
     )
+    .option(
+      "--disabled",
+      "Install the plugin disabled, so it does not start; an already installed plugin keeps its enabled state (git:, path:, builtin:, and npm: sources)",
+    )
     .option("--yes", "Skip the confirmation prompt")
     .option(
       "--no-wait",
@@ -1254,6 +1258,7 @@ export function registerPluginCommands(
             subdirectory?: string;
             plugin?: string;
             tagPrefix?: string;
+            disabled?: boolean;
             wait: boolean;
           },
         ) => {
@@ -1278,6 +1283,11 @@ export function registerPluginCommands(
           ) {
             throw new Error(
               `"${source}" is a catalog entry; --subdirectory and --plugin apply to git: and path: repositories only.`,
+            );
+          }
+          if (intent.kind === "catalog" && opts.disabled === true) {
+            throw new Error(
+              `"${source}" is a catalog entry; --disabled applies to git:, path:, builtin:, and npm: sources only.`,
             );
           }
           let summary =
@@ -1338,6 +1348,7 @@ export function registerPluginCommands(
                     ...(opts.plugin === undefined
                       ? {}
                       : { plugin: opts.plugin }),
+                    ...(opts.disabled === true ? { enabled: false } : {}),
                   },
                 }
               : {
@@ -1387,6 +1398,11 @@ export function registerPluginCommands(
               text: () => {
                 console.log("Installed:");
                 printPlugin(plugin);
+              if (opts.disabled === true && plugin.enabled) {
+                console.log(
+                  `${plugin.id} was already installed; left enabled. Disable it with \`${BRAND_CLI} plugin disable ${plugin.id}\`.`,
+                );
+              }
               },
               failure:
                 loadError === null

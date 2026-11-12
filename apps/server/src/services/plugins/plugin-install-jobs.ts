@@ -5,6 +5,10 @@ import type {
 } from "@bb/server-contract";
 import { createJobRegistry } from "../lib/job-registry.js";
 import { runCancellableInstall } from "./install-cancellation.js";
+import {
+  isPluginFetchError,
+  type PluginFetchError,
+} from "./plugin-fetch-error.fork.js";
 
 export interface PluginInstallJobs {
   start(args: {
@@ -14,6 +18,7 @@ export interface PluginInstallJobs {
   }): PluginInstallJob;
   settled(id: string): Promise<PluginInstallJob> | undefined;
   get(id: string): PluginInstallJob | undefined;
+  fetchErrorOf(id: string): PluginFetchError | null;
   list(): PluginInstallJob[];
   cancel(id: string): PluginInstallJob | undefined;
 }
@@ -48,20 +53,37 @@ export function createPluginInstallJobs(deps: {
     notifyChanged: deps.notifyChanged,
     now: deps.now,
   });
+  const fetchErrors = new Map<string, PluginFetchError>();
+  function pruneFetchErrors(): void {
+    for (const id of fetchErrors.keys()) {
+      if (jobs.get(id) === undefined) fetchErrors.delete(id);
+    }
+  }
   return {
-    start: ({ target, displayName, run }) =>
-      jobs.start({
+    start: ({ target, displayName, run }) => {
+      pruneFetchErrors();
+      return jobs.start({
         key: targetKey(target),
         lane: "plugin-install",
         create: (id) => ({ id, target, displayName, state: "queued" }),
         run: async ({ job, set, signal }) => {
           set({ ...jobBase(job), state: "running" });
-          const plugin = await runCancellableInstall(signal, run);
-          return { ...jobBase(job), state: "succeeded", plugin };
+          try {
+            const plugin = await runCancellableInstall(signal, run);
+            return { ...jobBase(job), state: "succeeded", plugin };
+          } catch (error: unknown) {
+            if (isPluginFetchError(error)) fetchErrors.set(job.id, error);
+            throw error;
+          }
         },
-      }),
+      });
+    },
     settled: (id) => jobs.settled(id)?.then((outcome) => outcome.job),
     get: (id) => jobs.get(id),
+    fetchErrorOf: (id) => {
+      pruneFetchErrors();
+      return fetchErrors.get(id) ?? null;
+    },
     list: () => jobs.list(),
     cancel: (id) =>
       jobs.cancel(id, {
