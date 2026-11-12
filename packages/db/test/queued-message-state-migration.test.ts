@@ -21,6 +21,7 @@ import {
   dropThreadStatusChangedAtColumn,
   rewindQueuedMessageStateMigration,
 } from "./helpers/rewind.js";
+import { rewindForkMigrationSuffix } from "./helpers/rewind.fork.js";
 
 interface LegacyQueuedRow {
   id: string;
@@ -77,6 +78,7 @@ function rewoundDatabase(): { db: DbConnection; threadId: string } {
   dropForkHistoryCopyIndex(db);
   dropEnvironmentHoldColumns(db);
   dropThreadSearchOrderIndex(db);
+  rewindForkMigrationSuffix(db);
   return { db, threadId: thread.id };
 }
 

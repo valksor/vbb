@@ -58,16 +58,21 @@ class CapturingSlowQueryLogger implements SlowDbQueryLogger {
 
 function createCapturingServerLogger() {
   const warnMessages: string[] = [];
+  const warnFields: unknown[] = [];
+  const infoMessages: string[] = [];
   const logger: ServerLogger = {
     debug(): void {},
     error(): void {},
-    info(): void {},
-    warn(): void {
-      warnMessages.push("warn");
+    info(_fields: unknown, message?: string): void {
+      infoMessages.push(message ?? "");
+    },
+    warn(fields: unknown, message?: string): void {
+      warnMessages.push(message ?? "");
+      warnFields.push(fields);
     },
   };
 
-  return { logger, warnMessages };
+  return { logger, warnMessages, warnFields, infoMessages };
 }
 
 function createTempDatabasePath(): TempDatabasePath {
@@ -321,7 +326,8 @@ describe("runDatabaseMaintenanceSweep", () => {
         writerDb.exec("BEGIN IMMEDIATE");
         writerTransactionOpen = true;
         const before = getDatabaseFreelistStats(db.$client);
-        const { logger, warnMessages } = createCapturingServerLogger();
+        const { logger, warnMessages, warnFields, infoMessages } =
+          createCapturingServerLogger();
         const startedAt = performance.now();
 
         await runSweepWithCheckpointer(db, logger);
@@ -330,7 +336,12 @@ describe("runDatabaseMaintenanceSweep", () => {
         expect(elapsedMs).toBeLessThan(
           DATABASE_MAINTENANCE_BUSY_TIMEOUT_MS + SQLITE_BUSY_HEADROOM_MS,
         );
-        expect(warnMessages).toHaveLength(1);
+        expect(warnMessages).toEqual(["Incremental database vacuum failed"]);
+        expect(warnFields[0]).toMatchObject({
+          err: { code: expect.stringMatching(/^SQLITE_BUSY/u) },
+        });
+        expect(warnFields[0]).not.toHaveProperty("result");
+        expect(infoMessages).toEqual([]);
         expect(getDatabaseFreelistStats(db.$client).freelistCount).toBe(
           before.freelistCount,
         );

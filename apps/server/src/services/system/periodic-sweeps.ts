@@ -1,3 +1,4 @@
+import { FORK_PERIODIC_SWEEP_JOBS } from "./periodic-sweeps.fork.js";
 import {
   threadPruningSweep,
   THREAD_PRUNING_SWEEP_LIMITS,
@@ -845,6 +846,7 @@ export const PERIODIC_SWEEP_JOBS: readonly PeriodicSweepJob[] = [
     background: true,
     sweep: threadStorageOrphanSweep,
   },
+  ...FORK_PERIODIC_SWEEP_JOBS,
 ];
 
 async function runStartupRecoveryStep(
