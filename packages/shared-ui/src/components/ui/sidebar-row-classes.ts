@@ -23,7 +23,19 @@ export const SIDEBAR_WORKING_STATUS_COLOR_CLASS = "text-muted-foreground/50";
 export const SIDEBAR_SUCCESS_STATUS_COLOR_CLASS = "text-success-foreground";
 
 export const SIDEBAR_SUCCESS_STATUS_DOT_CLASS =
-  "size-[5px] rounded-full bg-muted-foreground/60 max-md:pointer-coarse:size-1.5";
+  "size-1.5 rounded-full bg-success max-md:pointer-coarse:size-2";
+
+export const SIDEBAR_WAITING_STATUS_COLOR_CLASS = "text-attention";
+
+export const SIDEBAR_RUNTIME_STATUS_COLOR_CLASS = "text-working";
+
+export const SIDEBAR_ACTIVITY_STATUS_COLOR_CLASSES = {
+  workflow: "text-working-workflow",
+  "background-agent": "text-working-agent",
+  "background-command": "text-working-command",
+  "plan-mode": "text-working-plan",
+  goal: "text-working-goal",
+} as const;
 
 const SIDEBAR_THREAD_ROW_BASE_PADDING_PX = 8;
 const SIDEBAR_THREAD_ROW_DEPTH_STEP_PX = 24;

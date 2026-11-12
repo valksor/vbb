@@ -65,11 +65,13 @@ import type {
   UserAttachmentImageSrcResolver,
 } from "./types.js";
 import { ConversationMessageContent } from "./ConversationMessageContent.js";
+import { DelegationOutputMessageContent } from "./DelegationOutputMessageContent.fork.js";
 import { TimelineSelectionMenu } from "./TimelineSelectionMenu.js";
 import type { MessageProseSelection } from "./SelectableMessageProse.js";
 import { TimelineReasoningDetail } from "./TimelineReasoningDetail.js";
 import { ExpandableTimelineRow } from "./ExpandableTimelineRow.js";
 import { TimelineRowBodyPlaceholder } from "./TimelineRowBodyPlaceholder.js";
+import { TimelineRowTime } from "./TimelineRowTime.js";
 import {
   usePreloadTimelineRowBody,
   useTimelineRowBodyRenderersReady,
@@ -1528,7 +1530,7 @@ function DelegationRowBody({ row }: { row: TimelineViewDelegationWorkRow }) {
             />
           ) : null}
           {row.output.trim().length > 0 ? (
-            <ConversationMessageContent
+            <DelegationOutputMessageContent
               attachments={null}
               id={row.id}
               projectId={projectId}
@@ -1757,6 +1759,7 @@ function TimelineRowView({
             })}
           >
             <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+              <TimelineRowTime timestamp={row.startedAt} />
               <Icon
                 name={activityIntentTitleGlyph(entry)}
                 className="size-3.5 shrink-0 text-muted-foreground"
@@ -1788,6 +1791,7 @@ function TimelineRowView({
         })}
       >
         <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+          <TimelineRowTime timestamp={row.startedAt} />
           <TimelineLeadingIcon
             icon={staticLeadingIcon}
             iconUrl={staticLeadingIconUrl}
@@ -1865,6 +1869,7 @@ function TimelineExpandableRowView({
           : undefined
       }
       title={title}
+      startedAt={row.startedAt}
       summaryClassName={pastRowDimClassName({
         activeLatestBundleId,
         row,

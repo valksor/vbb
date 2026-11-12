@@ -4,8 +4,9 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginSidebarThreadIndicator } from "@get-bb/plugin-sdk";
 import {
+  SIDEBAR_ACTIVITY_STATUS_COLOR_CLASSES,
+  SIDEBAR_RUNTIME_STATUS_COLOR_CLASS,
   SIDEBAR_SUCCESS_STATUS_COLOR_CLASS,
-  SIDEBAR_WORKING_STATUS_COLOR_CLASS,
 } from "@bb/shared-ui/sidebar-row-classes";
 import { ThreadStatusGlyph } from "./ThreadStatusGlyph";
 
@@ -18,6 +19,12 @@ describe("ThreadStatusGlyph", () => {
     ["unread-error", "Unread thread failed", "CircleX"],
     ["queued-failed", "Queued message failed to send", "CircleX"],
     ["waiting-for-input", "Thread needs user input", "CircleQuestion"],
+    ["waiting-for-plan-approval", "Thread needs plan approval", "FileQuestion"],
+    [
+      "waiting-for-answer",
+      "Thread is waiting for your answer",
+      "MessageQuestion",
+    ],
     ["queued-waiting", "Thread has a message waiting to send", "Clock"],
     ["working-draft", "Thread working with unsubmitted draft", "Edit"],
     ["workflow", "Workflow running", "Workflow"],
@@ -35,19 +42,23 @@ describe("ThreadStatusGlyph", () => {
     },
   );
 
-  it("shimmers named work and spins the runtime glyph unless motion is reduced", () => {
+  it("shimmers named work and keeps the runtime glyph still", () => {
     const { rerender } = render(<ThreadStatusGlyph indicator="workflow" />);
     const workflow = screen.getByLabelText("Workflow running");
     expect(Array.from(workflow.classList)).toContain("animate-shine-icon");
     expect(Array.from(workflow.classList)).toContain(
-      SIDEBAR_WORKING_STATUS_COLOR_CLASS,
+      SIDEBAR_ACTIVITY_STATUS_COLOR_CLASSES.workflow,
     );
 
     rerender(<ThreadStatusGlyph indicator="runtime" />);
     const runtime = screen.getByLabelText("Thread working");
-    expect(Array.from(runtime.classList)).toContain("animate-spin");
+    expect(
+      Array.from(runtime.classList).filter((name) =>
+        /animate-(?!none\b)/.test(name),
+      ),
+    ).toEqual([]);
     expect(Array.from(runtime.classList)).toContain(
-      "motion-reduce:animate-none",
+      SIDEBAR_RUNTIME_STATUS_COLOR_CLASS,
     );
   });
 
@@ -55,9 +66,13 @@ describe("ThreadStatusGlyph", () => {
     const { container, rerender } = render(
       <ThreadStatusGlyph indicator="unread-success" />,
     );
-    expect(screen.getByLabelText("Unread thread succeeded").tagName).toBe(
-      "SPAN",
-    );
+    const dot = screen.getByLabelText("Unread thread succeeded");
+    expect(dot.tagName).toBe("SPAN");
+    expect(dot.classList).toContain("size-1.5");
+    expect(dot.classList).toContain("bg-success");
+    expect(dot.classList).toContain("max-md:pointer-coarse:size-2");
+    expect(dot.classList).not.toContain("size-[5px]");
+    expect(dot.classList).not.toContain("bg-muted-foreground/60");
 
     rerender(<ThreadStatusGlyph indicator="none" />);
     expect(container.firstChild).toBeNull();
@@ -103,6 +118,8 @@ describe("ThreadStatusGlyph", () => {
     ["runtime", "Thread working"],
     ["unread-error", "Unread thread failed"],
     ["waiting-for-input", "Thread needs user input"],
+    ["waiting-for-plan-approval", "Thread needs plan approval"],
+    ["waiting-for-answer", "Thread is waiting for your answer"],
   ] satisfies [PluginSidebarThreadIndicator, string][])(
     "keeps %s ahead of a row status",
     (indicator, label) => {

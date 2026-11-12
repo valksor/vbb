@@ -182,11 +182,7 @@ export function ThreadStatusGlyph({
       return (
         <Icon
           name="Loading"
-          className={cn(
-            "animate-spin motion-reduce:animate-none",
-            SIDEBAR_RUNTIME_STATUS_COLOR_CLASS,
-            iconSizeClass,
-          )}
+          className={cn(SIDEBAR_RUNTIME_STATUS_COLOR_CLASS, iconSizeClass)}
           aria-label={threadIndicatorLabel(indicator) ?? undefined}
         />
       );

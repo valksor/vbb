@@ -44,6 +44,7 @@ import { ImageLightbox } from "./image-lightbox.js";
 import { getWrappedImageIndex } from "@bb/shared-ui/lib/image-preview";
 import { InlineImageGalleryContext } from "./inline-image-gallery-context.js";
 import { remarkInlineDollarMath } from "./markdown-inline-dollar-math.js";
+import { remarkSourceListNumbers } from "./markdown-source-list-numbers.js";
 import { normalizeMathFences } from "./markdown-math-fences.js";
 import { MARKDOWN_TABLE_START_OFFSET_VARIABLE } from "./markdown-table-breakout.js";
 import {
@@ -68,6 +69,10 @@ import {
 } from "./markdown-code-block.js";
 import { highlightMarkdownCode } from "./markdown-code-highlight.js";
 import "./markdown-code-highlight.css";
+import {
+  ShellCommandRunButton,
+  usePinShellCommandRunner,
+} from "./markdown-shell-command-run.fork.js";
 import { normalizeLocalFileMarkdownLinks } from "./markdown-local-file-link-normalize.js";
 import {
   buildLocalFileAnchorHref,
@@ -152,6 +157,7 @@ interface MarkdownPreviewProps {
   sourcePrefix?: string;
   imagePolicy?: MarkdownImagePolicy;
   incrementalBlocks?: boolean;
+  orderedListNumbering?: "markdown" | "source";
   tableLayout?: "breakout" | "contained";
   linkRouting?: MarkdownLinkRouting;
   threadMentions?: MarkdownThreadMentions;
@@ -469,6 +475,8 @@ const areMarkdownPreviewPropsEqual: MarkdownPreviewPropsEqual = (
   (previous.sourcePrefix ?? "") === (next.sourcePrefix ?? "") &&
   (previous.imagePolicy ?? "render") === (next.imagePolicy ?? "render") &&
   (previous.incrementalBlocks ?? false) === (next.incrementalBlocks ?? false) &&
+  (previous.orderedListNumbering ?? "markdown") ===
+    (next.orderedListNumbering ?? "markdown") &&
   previous.urlTransform === next.urlTransform &&
   (previous.tableLayout ?? "breakout") === (next.tableLayout ?? "breakout") &&
   areMarkdownThreadMentionsEqual({
@@ -781,6 +789,7 @@ function MarkdownCodeBlock({
           {language ?? ""}
         </span>
         <div className="flex items-center gap-0.5">
+          <ShellCommandRunButton code={codeText} language={language} />
           <TooltipProvider delayDuration={300}>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -842,6 +851,7 @@ function MarkdownCode({
   "data-code-fence-closed": codeFenceClosed,
   ...props
 }: MarkdownCodeRendererProps) {
+  const pinShellCommandRunner = usePinShellCommandRunner();
   const codeText =
     typeof children === "string" ? children.replace(/\n$/, "") : "";
   const language = getMarkdownCodeLanguage({ className: codeClassName });
@@ -864,7 +874,7 @@ function MarkdownCode({
         code={codeText}
         language={language}
         offset={codeFenceSourceOffset + Number(codeFenceOffset)}
-        original={original}
+        original={pinShellCommandRunner(original)}
       />
     );
   }
@@ -1023,10 +1033,26 @@ function MarkdownOrderedList({
       (child) => child.type === "element" && child.tagName === "li",
     ).length ?? Children.toArray(children).filter(isValidElement).length;
   const start = orderedListProps.start ?? 1;
-  const markerDigits = Math.max(
-    String(start).length,
-    String(start + Math.max(0, itemCount - 1)).length,
-  );
+  let sourceValueDigits = 0;
+  for (const child of node?.children ?? []) {
+    if (
+      child.type === "element" &&
+      child.tagName === "li" &&
+      typeof child.properties.value === "string"
+    ) {
+      sourceValueDigits = Math.max(
+        sourceValueDigits,
+        child.properties.value.length,
+      );
+    }
+  }
+  const markerDigits =
+    sourceValueDigits > 0
+      ? sourceValueDigits
+      : Math.max(
+          String(start).length,
+          String(start + Math.max(0, itemCount - 1)).length,
+        );
   const style: CSSProperties & { "--markdown-list-marker-digits": number } = {
     "--markdown-list-marker-digits": markerDigits,
     paddingInlineStart:
@@ -1043,8 +1069,12 @@ function MarkdownOrderedList({
   );
 }
 
-function MarkdownListItem({ children }: MarkdownListItemProps) {
-  return <li className="mb-1 text-foreground">{children}</li>;
+function MarkdownListItem({ children, value }: MarkdownListItemProps) {
+  return (
+    <li className="mb-1 text-foreground" value={value}>
+      {children}
+    </li>
+  );
 }
 
 function MarkdownBlockquote({ children }: MarkdownBlockquoteProps) {
@@ -1768,6 +1798,7 @@ function MarkdownPreviewComponent({
   sourcePrefix = "",
   imagePolicy = "render",
   incrementalBlocks = false,
+  orderedListNumbering = "markdown",
   tableLayout = "breakout",
   linkRouting,
   threadMentions,
@@ -1903,8 +1934,17 @@ function MarkdownPreviewComponent({
     if (hasMessageDirectives) {
       plugins.push(remarkDirective);
     }
+    if (orderedListNumbering === "source") {
+      plugins.push(remarkSourceListNumbers);
+    }
     return plugins;
-  }, [headingAnchors, threadMentions, promptMentions, hasMessageDirectives]);
+  }, [
+    headingAnchors,
+    threadMentions,
+    promptMentions,
+    hasMessageDirectives,
+    orderedListNumbering,
+  ]);
   const codeFenceRegistry = useCodeFenceLanguages();
   const remarkPlugins = useMemo((): MarkdownRemarkPlugins => {
     const plugins: MarkdownRemarkPlugins = [...baseRemarkPlugins];
