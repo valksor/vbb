@@ -10,7 +10,7 @@ Usage: install.sh --bootstrap-env <NAME> [--host-daemon-port <port>]
 
 Machines enroll from a private bootstrap bundle. Get the one-line command that
 carries it from Settings -> Machines -> Add a machine, or from
-`bb machine create --provider manual`. That command works through bb connect,
+`vbb machine create --provider manual`. That command works through bb connect,
 Tailscale, and any other address machines can reach.
 --adopt installs the service for a data directory that is already enrolled,
 such as the one a server move leaves behind, reading its machine ID from
@@ -102,6 +102,15 @@ fail_step() {
 
 detail() {
   log " " "$(dim "$1")"
+}
+
+service_has_vbb_marker() {
+  grep -F -e '<key>BB_PRODUCT</key><string>vbb</string>' -e 'Environment="BB_PRODUCT=vbb"' "$1" >/dev/null 2>&1
+}
+
+refuse_unmarked_service() {
+  fail_step "A machine service vbb did not write (official bb or an older build) uses this data dir ($1). Remove it there first, or use a separate data dir."
+  exit 1
 }
 
 ready_row() {
@@ -236,6 +245,7 @@ run_lifecycle() {
         process.exit(1);
       }
     ' "$service_file" || { fail_step "Machine service belongs to another installation."; exit 1; }
+    service_has_vbb_marker "$service_file" || refuse_unmarked_service "$data_dir"
   fi
   daemon_matches() {
     node -e '
@@ -552,8 +562,8 @@ else
   fi
 fi
 mkdir -p "$HOME/.local/bin"
-if [ ! -e "$HOME/.local/bin/bb" ] && [ ! -L "$HOME/.local/bin/bb" ]; then
-  shim_file=$(mktemp "$HOME/.local/bin/.bb-machine.XXXXXX")
+if [ ! -e "$HOME/.local/bin/vbb" ] && [ ! -L "$HOME/.local/bin/vbb" ]; then
+  shim_file=$(mktemp "$HOME/.local/bin/.vbb-machine.XXXXXX")
   node_path_quoted=$(printf '%s' "${node_bin%/*}" | sed "s/'/'\\''/g")
   printf '#!/bin/sh\nPATH=\047%s\047:"$PATH"\nexport PATH\n' "$node_path_quoted" > "$shim_file"
   data_dir_quoted=$(printf '%s' "$data_dir" | sed "s/'/'\\''/g")
@@ -561,7 +571,8 @@ if [ ! -e "$HOME/.local/bin/bb" ] && [ ! -L "$HOME/.local/bin/bb" ]; then
 run_machine_cli() {
   machine_dir=$1
   shift
-  for candidate in "$machine_dir/bin/bb" "$machine_dir/npm/bin/bb"; do
+  [ -f "$machine_dir/vbb-machine" ] || return
+  for candidate in "$machine_dir/bin/vbb" "$machine_dir/npm/bin/vbb"; do
     if [ -x "$candidate" ]; then exec "$candidate" "$@"; fi
   done
 }
@@ -576,12 +587,12 @@ for machine_dir in "$HOME"/.bb-machines/*; do
   run_machine_cli "$machine_dir" "$@"
 done
 if [ "${1:-}" = machine ] && [ "${2:-}" = uninstall ]; then exit 0; fi
-printf '%s\n' 'No installed bb machine CLI is available.' >&2
+printf '%s\n' 'No installed vbb machine CLI is available.' >&2
 exit 1
 BB_MACHINE_CLI
   chmod 755 "$shim_file"
-  if ! ln "$shim_file" "$HOME/.local/bin/bb" 2>/dev/null; then
-    if [ ! -e "$HOME/.local/bin/bb" ] && [ ! -L "$HOME/.local/bin/bb" ]; then
+  if ! ln "$shim_file" "$HOME/.local/bin/vbb" 2>/dev/null; then
+    if [ ! -e "$HOME/.local/bin/vbb" ] && [ ! -L "$HOME/.local/bin/vbb" ]; then
       rm -f "$shim_file"
       fail_step "Could not publish the machine CLI shim."
       exit 1
@@ -592,6 +603,7 @@ fi
 
 mkdir -p "$data_dir"
 mkdir -p "$data_dir/logs"
+: > "$data_dir/vbb-machine"
 rm -f "$data_dir/machine-suspended"
 canonical_data_dir=$(node -e '
   const fs = require("node:fs");
@@ -832,29 +844,9 @@ elif [ "$package_status" -ge 200 ] && [ "$package_status" -lt 300 ]; then
   fi
   bb_app_npm_prefix=$machine_npm_prefix
   complete_step "Installed the server's bb-app build"
-elif command -v bb-app >/dev/null 2>&1; then
-  rm -f "$host_artifact_digest_file"
-  bb_app=$(command -v bb-app)
-  if [ "$package_status" = 404 ]; then
-    warning_step "The server does not provide its bb-app package; using bb-app at $bb_app"
-  else
-    warning_step "Could not download the server's bb-app package (HTTP $package_status); using bb-app at $bb_app"
-  fi
-elif [ "$package_status" = 404 ]; then
-  require_npm
-  rm -f "$host_artifact_digest_file"
-  warning_step "The server does not provide its bb-app package"
-  active_step "Installing bb-app from the npm registry"
-  if ! npm install -g "$bb_app_allow_scripts" --prefix "$machine_npm_prefix" bb-app; then
-    rm -rf "$package_dir"
-    fail_step "Could not install bb-app for this machine. Check the npm error above, then rerun this command."
-    exit 1
-  fi
-  bb_app_npm_prefix=$machine_npm_prefix
-  complete_step "Installed bb-app from the npm registry"
 else
   rm -rf "$package_dir"
-  fail_step "Could not download the server's bb-app package from $package_url (HTTP $package_status)."
+  fail_step "Could not download the server's bb-app package from $package_url (HTTP $package_status). Check that this vbb server is reachable from this machine and serves /install/bb-app.tgz, then run the install command again."
   exit 1
 fi
 rm -rf "$package_dir"
@@ -910,8 +902,9 @@ BB_MACHINE_LAUNCHER
 fi
 
 if [ "$adopt" = no ]; then
-  bb_cli="${bb_app%/*}/bb"
-  if [ ! -x "$bb_cli" ]; then bb_cli=$(command -v bb || true); fi
+  bb_cli="${bb_app%/*}/vbb"
+  if [ ! -x "$bb_cli" ]; then bb_cli="${bb_app%/*}/bb"; fi
+  if [ ! -x "$bb_cli" ]; then bb_cli=; fi
   if [ -z "$bb_cli" ]; then
     fail_step "The installed build does not provide the machine enrollment CLI."
     exit 1
@@ -1099,6 +1092,7 @@ if [ "$platform" = darwin ]; then
         fail_step "Refusing to replace a bb launch agent with an unexpected label: $existing_service_file"
         exit 1
       fi
+      service_has_vbb_marker "$existing_service_file" || refuse_unmarked_service "$data_dir"
       launchctl bootout "gui/$(id -u)" "$existing_service_file" >/dev/null 2>&1 || true
       if launchctl print "gui/$(id -u)/$existing_service_label" >/dev/null 2>&1; then
         fail_step "Could not stop the existing bb launch agent $existing_service_label."
@@ -1111,6 +1105,11 @@ if [ "$platform" = darwin ]; then
   if [ -L "$service_file" ]; then
     fail_step "Refusing to replace a symlinked bb launch agent: $service_file"
     exit 1
+  fi
+  if [ -e "$service_file" ] && \
+     grep -F -- "<key>BB_DATA_DIR</key><string>$escaped_data_dir</string>" "$service_file" >/dev/null 2>&1 && \
+     ! service_has_vbb_marker "$service_file"; then
+    refuse_unmarked_service "$data_dir"
   fi
   cat >"$service_file" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -1133,6 +1132,7 @@ if [ "$platform" = darwin ]; then
   <dict>
     <key>BB_APP_NPM_PREFIX</key><string>$escaped_bb_app_npm_prefix</string>
     <key>BB_DATA_DIR</key><string>$escaped_data_dir</string>
+    <key>BB_PRODUCT</key><string>vbb</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -1191,8 +1191,14 @@ else
   if [ -f "$legacy_service_file" ] && \
      grep -F -- "--host-daemon-port \"$host_daemon_port\"" "$legacy_service_file" >/dev/null 2>&1 && \
      grep -F -- "Environment=\"BB_DATA_DIR=$escaped_data_dir\"" "$legacy_service_file" >/dev/null 2>&1; then
+    service_has_vbb_marker "$legacy_service_file" || refuse_unmarked_service "$data_dir"
     systemctl "$systemd_scope" disable --now "$legacy_service_name.service" >/dev/null 2>&1 || true
     rm -f "$legacy_service_file"
+  fi
+  if [ -e "$service_file" ] && \
+     grep -F -- "Environment=\"BB_DATA_DIR=$escaped_data_dir\"" "$service_file" >/dev/null 2>&1 && \
+     ! service_has_vbb_marker "$service_file"; then
+    refuse_unmarked_service "$data_dir"
   fi
   cat >"$service_file" <<EOF
 [Unit]
@@ -1204,6 +1210,7 @@ Wants=network-online.target
 ExecStart="$escaped_node_bin" "$escaped_bb_app" host-daemon --auto-update --host-daemon-port "$host_daemon_port" --server-url "$escaped_server"
 Environment="BB_APP_NPM_PREFIX=$escaped_bb_app_npm_prefix"
 Environment="BB_DATA_DIR=$escaped_data_dir"
+Environment="BB_PRODUCT=vbb"
 Restart=always
 RestartSec=2
 OOMPolicy=continue

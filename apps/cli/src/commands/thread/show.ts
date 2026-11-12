@@ -47,6 +47,7 @@ import {
   printEnvironmentInfo,
 } from "../environment-helpers.js";
 import { fetchThreadPendingTodos, printPendingTodos } from "./pending-todos.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 interface ThreadShowCommandOptions {
   self?: boolean;
@@ -235,7 +236,7 @@ function deprecatedGitFlagsNotice(args: {
   const commands: string[] = [];
   if (opts.workStatus) {
     commands.push(
-      `bb git status ${environmentId} --merge-base-branch ${args.environmentMergeBaseBranch ?? "<branch>"}${json}`,
+      `${BRAND_CLI} git status ${environmentId} --merge-base-branch ${args.environmentMergeBaseBranch ?? "<branch>"}${json}`,
     );
   }
   if (usedFlags.some((flag) => flag !== "--work-status")) {
@@ -247,11 +248,11 @@ function deprecatedGitFlagsNotice(args: {
           ? ""
           : ` --merge-base-branch ${opts.diffMergeBase ?? args.environmentMergeBaseBranch ?? "<branch>"}`;
     commands.push(
-      `bb git diff ${environmentId} --target ${target}${targetArgs}${json}`,
+      `${BRAND_CLI} git diff ${environmentId} --target ${target}${targetArgs}${json}`,
     );
   }
   return [
-    `bb thread show ${usedFlags.join(", ")} ${usedFlags.length === 1 ? "is" : "are"} deprecated and will be removed. Use:`,
+    `${BRAND_CLI} thread show ${usedFlags.join(", ")} ${usedFlags.length === 1 ? "is" : "are"} deprecated and will be removed. Use:`,
     ...commands.map((command) => `  ${command}`),
   ].join("\n");
 }

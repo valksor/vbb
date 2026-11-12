@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/config/brand";
 import type {
   SystemAppUpdateAvailable,
   SystemAppUpdateRevision,
@@ -418,8 +419,8 @@ export function createScheduledAppUpdateService(args: {
       args.logger.info(
         { autoUpdate },
         autoUpdate
-          ? "Turned on automatic bb updates"
-          : "Turned off automatic bb updates",
+          ? `Turned on automatic ${BRAND_PRODUCT} updates`
+          : `Turned off automatic ${BRAND_PRODUCT} updates`,
       );
       if (!autoUpdate && waiting !== null) {
         waiting = null;

@@ -1,3 +1,7 @@
+import { BRAND_CLI, brandCommand } from "./plugin-cli.fork.js";
+
+export { BRAND_CLI, BRAND_PRODUCT, brandCommand } from "./plugin-cli.fork.js";
+
 export const RESERVED_BB_CLI_COMMANDS: readonly string[] = [
   "browser",
   "diagnostics",
@@ -27,6 +31,6 @@ export const RESERVED_BB_CLI_COMMANDS: readonly string[] = [
 
 export function pluginCliCall(pluginId: string, name: string): string {
   if (RESERVED_BB_CLI_COMMANDS.includes(name))
-    return `bb plugin run ${pluginId}`;
-  return `bb ${name}`;
+    return brandCommand(`plugin run ${pluginId}`);
+  return `${BRAND_CLI} ${name}`;
 }

@@ -210,7 +210,7 @@ afterAll(async () => {
   );
 });
 
-describe("bb server import", () => {
+describe("vbb server import", () => {
   setupCommandOutputTestEnvironment();
 
   const createdDirs: string[] = [];
@@ -287,8 +287,8 @@ describe("bb server import", () => {
     );
     expect(output.slice(2)).toEqual([
       "Stop the original bb server before you start this one. Two servers holding the same bb connect credential take each other's tunnel.",
-      `bb connect stays off in this copy until you run bb server allow-connect --data-dir ${dataDir}.`,
-      `Then start it with npx bb-app --data-dir ${dataDir}.`,
+      `bb connect stays off in this copy until you run vbb server allow-connect --data-dir ${dataDir}.`,
+      `Then start it with npx @valksor/vbb --data-dir ${dataDir}.`,
     ]);
   });
 
@@ -342,7 +342,7 @@ describe("bb server import", () => {
     const dataDir = join(await makeDataDirParent(), "bb-data");
     await writeDataFile(
       dataDir,
-      "bb-app-runtime.json",
+      "vbb-runtime.json",
       JSON.stringify({
         entryPath: "/usr/lib/bb-app/dist/launcher.js",
         pid: process.pid,
@@ -361,7 +361,7 @@ describe("bb server import", () => {
     ).rejects.toThrow("process.exit:1");
 
     expect(collectLogPayloads(vi.mocked(console.error))[0]).toBe(
-      `Error: bb is running from ${dataDir} (pid ${String(process.pid)}). Stop it with bb-app stop or quit the desktop app, then try again.`,
+      `Error: bb is running from ${dataDir} (pid ${String(process.pid)}). Stop it with vbb stop or quit the desktop app, then try again.`,
     );
     await expect(stat(join(dataDir, "bb.db"))).rejects.toThrow();
   });
@@ -370,7 +370,7 @@ describe("bb server import", () => {
     const dataDir = join(await makeDataDirParent(), "bb-data");
     await writeDataFile(
       dataDir,
-      "bb-app-runtime.json",
+      "vbb-runtime.json",
       JSON.stringify({
         entryPath: "/usr/lib/bb-app/dist/launcher.js",
         pid: 2_147_483_646,
@@ -436,7 +436,7 @@ describe("bb server import", () => {
     ).rejects.toThrow("process.exit:1");
 
     expect(collectLogPayloads(vi.mocked(console.error))).toEqual([
-      'Error: This export came from a server with the "Server move" experiment off. Turn on the "Server move" experiment in Settings → Experiments, or run bb settings experiment serverMove true, on that server, then export again.',
+      'Error: This export came from a server with the "Server move" experiment off. Turn on the "Server move" experiment in Settings → Experiments, or run vbb settings experiment serverMove true, on that server, then export again.',
     ]);
     expect(await readdir(parent)).toEqual([]);
   });
@@ -625,7 +625,7 @@ describe("isNewerBbVersion", () => {
   });
 });
 
-describe("bb server unlock", () => {
+describe("vbb server unlock", () => {
   setupCommandOutputTestEnvironment();
 
   beforeEach(() => {
@@ -936,7 +936,7 @@ describe("bb server unlock", () => {
       "Stop the bb server on desktop first. Two servers holding the same bb connect credential take each other's tunnel.",
     ]);
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
-      `Unlocked ${dataDir}. bb on this computer starts the old server again within a few seconds; if bb isn't running, start it with npx bb-app --data-dir ${dataDir}.`,
+      `Unlocked ${dataDir}. bb on this computer starts the old server again within a few seconds; if bb isn't running, start it with npx @valksor/vbb --data-dir ${dataDir}.`,
     ]);
   });
 
@@ -1042,7 +1042,7 @@ describe("bb server unlock", () => {
     });
   });
 
-  it("keeps the lock and config untouched when config.json is not a valid bb-app config", async () => {
+  it("keeps the lock and config untouched when config.json is not a valid vbb config", async () => {
     const dataDir = await makeTempDir("bb-cli-server-lock-");
     await writeServerMovedFile(dataDir, movedLock());
     const invalid = JSON.stringify({
@@ -1060,7 +1060,7 @@ describe("bb server unlock", () => {
 
     expect(collectLogPayloads(vi.mocked(console.error)).at(-1)).toMatch(
       new RegExp(
-        `^Error: ${configPath.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")} is not a valid bb-app config\\. Fix it, then unlock again\\.`,
+        `^Error: ${configPath.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")} is not a valid vbb config\\. Fix it, then unlock again\\.`,
         "u",
       ),
     );
@@ -1079,7 +1079,7 @@ describe("bb server unlock", () => {
 
     expect(await readdir(dataDir)).toEqual([]);
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
-      `Unlocked ${dataDir}. bb on this computer starts the old server again within a few seconds; if bb isn't running, start it with npx bb-app --data-dir ${dataDir}.`,
+      `Unlocked ${dataDir}. bb on this computer starts the old server again within a few seconds; if bb isn't running, start it with npx @valksor/vbb --data-dir ${dataDir}.`,
     ]);
   });
 
@@ -1094,7 +1094,7 @@ describe("bb server unlock", () => {
   });
 });
 
-describe("bb server allow-connect", () => {
+describe("vbb server allow-connect", () => {
   setupCommandOutputTestEnvironment();
 
   function hold() {

@@ -5,6 +5,7 @@ import {
 } from "./context-env.js";
 import { getGlobalDispatcher, type Dispatcher } from "undici";
 import { cliFetch } from "./client.js";
+import { warnReservedPluginCommands } from "./plugin-cli-proxy.fork.js";
 
 export interface PluginCliContributionEntry {
   pluginId: string;
@@ -205,16 +206,15 @@ export async function fetchPluginCliContributions(
       }
       const cliCommands = parsed?.cliCommands;
       if (!Array.isArray(cliCommands)) return { outcome: "invalid" };
-      return {
-        outcome: "ok",
-        contributions: cliCommands.filter(
-          (entry): entry is PluginCliContributionEntry =>
-            typeof entry === "object" &&
-            entry !== null &&
-            typeof (entry as { pluginId?: unknown }).pluginId === "string" &&
-            typeof (entry as { name?: unknown }).name === "string",
-        ),
-      };
+      const contributions = cliCommands.filter(
+        (entry): entry is PluginCliContributionEntry =>
+          typeof entry === "object" &&
+          entry !== null &&
+          typeof (entry as { pluginId?: unknown }).pluginId === "string" &&
+          typeof (entry as { name?: unknown }).name === "string",
+      );
+      warnReservedPluginCommands(contributions);
+      return { outcome: "ok", contributions };
     } catch (error) {
       const isLastAttempt =
         attempt === CONTRIBUTIONS_TIMEOUT_MULTIPLIERS.length - 1;

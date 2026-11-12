@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import type { ReactNode } from "react";
 import { ResourceInstallControl } from "@bb/shared-ui/resource-list";
 
@@ -21,8 +22,8 @@ export function RegistrySkillInstallActions({
       <ResourceInstallControl
         accessibleLabel={
           installed
-            ? `${skillName} is installed in bb`
-            : `Install ${skillName} into bb`
+            ? `${skillName} is installed in ${BRAND_PRODUCT}`
+            : `Install ${skillName} into ${BRAND_PRODUCT}`
         }
         label={installed ? "Installed" : "Install"}
         icon={installed ? "Check" : "Download"}

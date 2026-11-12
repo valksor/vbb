@@ -19,6 +19,7 @@ import {
 import { z } from "zod";
 import { CliExitError } from "../action.js";
 import { getErrorMessage } from "./helpers.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 export const SERVER_MOVE_POLL_INTERVAL_MS = 1_000;
 export const SERVER_MOVE_RECOVERY_EXIT_CODE = 2;
@@ -191,8 +192,8 @@ export function serverMoveRecoveryGuidance(status: ServerMoveStatus): string[] {
   return [
     `bb couldn't confirm that ${name} took over${problem}.`,
     `This server stays up but read-only, and bb finishes the move on its own as soon as ${name} answers.`,
-    `If ${name} isn't running the server, run bb server move cancel --yes to abandon the move and keep the server here.`,
-    "If this server stops, run bb server unlock on this computer.",
+    `If ${name} isn't running the server, run ${BRAND_CLI} server move cancel --yes to abandon the move and keep the server here.`,
+    `If this server stops, run ${BRAND_CLI} server unlock on this computer.`,
   ];
 }
 
@@ -261,7 +262,7 @@ export async function followServerMove(
       consecutiveFailures += 1;
       if (consecutiveFailures >= MAX_CONSECUTIVE_STATUS_FAILURES) {
         throw new Error(
-          `Lost contact with the bb server before the switch (${getErrorMessage(error)}). Run bb server move status once it answers again.`,
+          `Lost contact with the bb server before the switch (${getErrorMessage(error)}). Run ${BRAND_CLI} server move status once it answers again.`,
         );
       }
       continue;
@@ -316,7 +317,7 @@ export function printServerMoveStatus(status: ServerMoveStatus): void {
   }
   if (status.cancellable) {
     console.log("");
-    console.log("Cancel it with bb server move cancel.");
+    console.log(`Cancel it with ${BRAND_CLI} server move cancel.`);
   }
 }
 

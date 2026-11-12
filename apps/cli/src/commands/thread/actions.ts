@@ -42,6 +42,7 @@ import {
   uploadClientAttachmentInputs,
 } from "./helpers.js";
 import { SEND_AT_HELP, parseSendAt } from "./send-time.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 interface ThreadUpdateCommandOptions {
   self?: boolean;
@@ -786,8 +787,8 @@ async function withRestoreEnvironmentHint(
   return new CliExitError(error.message, 1, {
     code: parsed.data.code,
     hint: thread.canRestoreEnvironment
-      ? `Its workspace was removed. Restore it with \`bb thread restore-environment ${threadId}\`, then send again.`
-      : `Its workspace was removed and its environment provider cannot restore it. Start a new thread to continue: \`bb thread spawn --project ${thread.projectId} --prompt 'Continue from @thread:${threadId}'\`.`,
+      ? `Its workspace was removed. Restore it with \`${BRAND_CLI} thread restore-environment ${threadId}\`, then send again.`
+      : `Its workspace was removed and its environment provider cannot restore it. Start a new thread to continue: \`${BRAND_CLI} thread spawn --project ${thread.projectId} --prompt 'Continue from @thread:${threadId}'\`.`,
   });
 }
 

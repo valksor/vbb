@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { AppPanelTabsPublisher } from "@/lib/app-panel-tabs";
 import { AppNavigationSurfaceProvider } from "@/lib/app-navigation-host";
 import {
@@ -261,7 +262,7 @@ function PluginDetailToolView({ detailKey }: { detailKey: string }) {
     onSuccess: (_data, deletedPlugin) => {
       const isLocal = pluginIsLocalSource(deletedPlugin);
       pluginToast.success(
-        isLocal ? "Plugin removed from bb" : "Plugin uninstalled",
+        isLocal ? `Plugin removed from ${BRAND_PRODUCT}` : "Plugin uninstalled",
         deletedPlugin,
         "catalog",
       );
@@ -448,7 +449,7 @@ function PluginDetailToolView({ detailKey }: { detailKey: string }) {
               <ConfirmDeleteDialogContent
                 title={
                   pluginIsLocalSource(deleteTarget)
-                    ? "Remove plugin from bb?"
+                    ? `Remove plugin from ${BRAND_PRODUCT}?`
                     : "Uninstall plugin?"
                 }
                 description={pluginRemovalDescription(deleteTarget)}

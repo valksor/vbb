@@ -47,6 +47,7 @@ import {
   SERVER_MOVE_RECOVERY_EXIT_CODE,
   serverMoveAbandonWarning,
 } from "./server-move.js";
+import { BRAND_CLI, BRAND_NPX } from "@bb/config/brand";
 
 interface JsonCommandOptions {
   json?: boolean;
@@ -82,18 +83,17 @@ const SERVER_EXPORT_UNENCRYPTED_WARNING =
 
 function startServerHint(dataDir: string): string {
   return isDefaultDataDir(dataDir)
-    ? "npx bb-app or the desktop app"
-    : `npx bb-app --data-dir ${dataDir}`;
+    ? `${BRAND_NPX} or the desktop app`
+    : `${BRAND_NPX} --data-dir ${dataDir}`;
 }
 
 function allowConnectCommand(dataDir: string): string {
   return isDefaultDataDir(dataDir)
-    ? "bb server allow-connect"
-    : `bb server allow-connect --data-dir ${dataDir}`;
+    ? `${BRAND_CLI} server allow-connect`
+    : `${BRAND_CLI} server allow-connect --data-dir ${dataDir}`;
 }
 
-const STOPPED_FOLLOWING_MESSAGE =
-  "Stopped following; the move continues. Run bb server move status to check on it or bb server move cancel to cancel it.";
+const STOPPED_FOLLOWING_MESSAGE = `Stopped following; the move continues. Run ${BRAND_CLI} server move status to check on it or ${BRAND_CLI} server move cancel to cancel it.`;
 
 function parseAddress(address: string | undefined): string | null {
   if (address === undefined) return null;
@@ -191,7 +191,7 @@ async function runServerMove(
 ): Promise<void> {
   if (opts.to === undefined || opts.to.trim().length === 0) {
     throw new Error(
-      "Pass --to <machine> with the ID or name of the machine that should run the server. Run bb server move status to check on a move in progress.",
+      `Pass --to <machine> with the ID or name of the machine that should run the server. Run ${BRAND_CLI} server move status to check on a move in progress.`,
     );
   }
   const serverUrl = parseAddress(opts.address);

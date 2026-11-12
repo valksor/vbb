@@ -8,6 +8,7 @@ import {
   resolveBbAppPackage,
   type BbAppArtifactCommandRunner,
 } from "../install/bb-app-artifact.js";
+import { withArtifactNamedRoot } from "./full-artifact.fork.js";
 
 const REQUIRED_PACKAGE_PATHS = [
   "dist/bb-server.js",
@@ -133,11 +134,16 @@ export function createFullBbAppArtifactService(
       throw new Error(resolved.reason);
     }
     await mkdir(cacheDir, { recursive: true });
-    const stdout = await (args.commandRunner ?? defaultCommandRunner)(
-      "npm",
-      ["pack", "--ignore-scripts", "--pack-destination", cacheDir],
-      resolved.root,
-    );
+    const stdout = await withArtifactNamedRoot({
+      cacheDir,
+      root: resolved.root,
+      run: (packRoot) =>
+        (args.commandRunner ?? defaultCommandRunner)(
+          "npm",
+          ["pack", "--ignore-scripts", "--pack-destination", cacheDir],
+          packRoot,
+        ),
+    });
     const packedName = stdout.trim().split(/\r?\n/u).at(-1);
     if (!packedName) {
       throw new Error("npm pack did not report a tarball name");

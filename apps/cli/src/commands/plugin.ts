@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Command, Option } from "commander";
+import { BRAND_CLI } from "@bb/config/brand";
 import { z } from "zod";
 import {
   derivePluginId,
@@ -192,7 +193,7 @@ async function readPluginManifest(
 
 const LEGACY_PLUGIN_SDK_LAYOUT_MESSAGE =
   "This plugin uses the legacy vendored SDK layout. Its SDK types will not be updated.\n" +
-  "Please run `bb plugin migrate` to update to the latest SDK types.";
+  `Please run \`${BRAND_CLI} plugin migrate\` to update to the latest SDK types.`;
 
 async function checkPluginSdkLayout(rootDir: string): Promise<void> {
   const layout = await resolvePluginSdkLayout(rootDir);
@@ -209,7 +210,7 @@ function warnIfSdkPinIsStale(pin: string | null): void {
   if (pin === null || !EXACT_VERSION_PATTERN.test(pin)) return;
   if (pin === PLUGIN_SDK_VERSION) return;
   console.warn(
-    `This plugin pins @get-bb/plugin-sdk ${pin}; this bb's SDK is ${PLUGIN_SDK_VERSION} — \`bb plugin types\` updates the pin.`,
+    `This plugin pins @get-bb/plugin-sdk ${pin}; this bb's SDK is ${PLUGIN_SDK_VERSION} — \`${BRAND_CLI} plugin types\` updates the pin.`,
   );
 }
 
@@ -268,7 +269,7 @@ function describePendingSdkPin(
     installImport === undefined
       ? "bb provides its runtime"
       : `${installImport.file} imports "${installImport.specifier}", which the build bundles from the plugin's own SDK install, and Git installs omit devDependencies`;
-  const fix = "(`bb plugin types` does it for you)";
+  const fix = `(\`${BRAND_CLI} plugin types\` does it for you)`;
   switch (pending.sdkRelocation) {
     case "moved":
       return pending.pin === null
@@ -468,14 +469,14 @@ async function installScaffoldDependencies(
     });
   } catch (cause) {
     console.warn(
-      `Could not run npm install — run it in the plugin directory before \`bb plugin build\`.${npmFailureDetail(cause)}`,
+      `Could not run npm install — run it in the plugin directory before \`${BRAND_CLI} plugin build\`.${npmFailureDetail(cause)}`,
     );
     return false;
   }
   const problem = await unresolvedScaffoldPackages(targetDir);
   if (problem !== null) {
     console.warn(
-      `npm install reported success but ${problem} — run \`npm install --include=dev\` in the plugin directory before \`bb plugin build\`.`,
+      `npm install reported success but ${problem} — run \`npm install --include=dev\` in the plugin directory before \`${BRAND_CLI} plugin build\`.`,
     );
     return false;
   }
@@ -875,7 +876,7 @@ function printPlugin(plugin: PluginEntry): void {
     const collisionNote = RESERVED_BB_CLI_COMMANDS.includes(
       plugin.cliCommand.name,
     )
-      ? ` (core command "bb ${plugin.cliCommand.name}" takes precedence)`
+      ? ` (core command "${BRAND_CLI} ${plugin.cliCommand.name}" takes precedence)`
       : "";
     console.log(
       `  command: ${pluginCliCall(plugin.id, plugin.cliCommand.name)} — ${plugin.cliCommand.summary}${collisionNote}`,
@@ -1241,7 +1242,7 @@ export function registerPluginCommands(
     .option("--yes", "Skip the confirmation prompt")
     .option(
       "--no-wait",
-      "Start the install in the background and print its job; follow it with `bb plugin install-jobs`",
+      `Start the install in the background and print its job; follow it with \`${BRAND_CLI} plugin install-jobs\``,
     )
     .option("--json", "Output JSON")
     .action(
@@ -1365,7 +1366,7 @@ export function registerPluginCommands(
               `Installing ${job.displayName} in the background (job ${job.id}).`,
             );
             console.log(
-              `Follow it with \`bb plugin install-jobs\`; cancel it with \`bb plugin cancel-install ${job.id}\`.`,
+              `Follow it with \`${BRAND_CLI} plugin install-jobs\`; cancel it with \`${BRAND_CLI} plugin cancel-install ${job.id}\`.`,
             );
             return;
           }
@@ -1615,7 +1616,7 @@ export function registerPluginCommands(
             if (!shouldAttempt) {
               if (result.outcome === "pinned") {
                 console.log(
-                  `${result.id}: skipped — pinned${detail ? ` (${detail})` : ""}; remove and reinstall with a tracking npm range, git branch, or git semver range to receive updates (remove deletes the plugin's settings, secrets, stored files, and schedules). A local path plugin updates with \`bb plugin reload\`; move it with \`bb plugin install path:<new directory>\`.`,
+                  `${result.id}: skipped — pinned${detail ? ` (${detail})` : ""}. To receive updates, remove and reinstall with a tracking npm range, git branch, or git semver range. Removing the plugin deletes its settings, secrets, stored files, and schedules. Update a local path plugin with \`${BRAND_CLI} plugin reload\`. Move it with \`${BRAND_CLI} plugin install path:<new directory>\`.`,
                 );
               } else if (result.outcome === "incompatible") {
                 console.log(
@@ -1653,7 +1654,7 @@ export function registerPluginCommands(
                 `Updating ${job.displayName} in the background (job ${job.id}).`,
               );
               console.log(
-                `Follow it with \`bb plugin update-jobs ${job.id}\`.`,
+                `Follow it with \`${BRAND_CLI} plugin update-jobs ${job.id}\`.`,
               );
               continue;
             }
@@ -1715,7 +1716,7 @@ export function registerPluginCommands(
         if (!installed) {
           console.log("  npm install --include=dev");
         }
-        console.log("  bb plugin install .");
+        console.log(`  ${BRAND_CLI} plugin install .`);
         await creationTelemetry;
       }),
     );
@@ -1763,8 +1764,8 @@ export function registerPluginCommands(
                 ...(sdkPinFix === null ? [] : [sdkPinFix]),
                 ...pending.shimmedTypePins.map((shim) =>
                   shim.movedFromDependencies
-                    ? `Move "${shim.name}" from dependencies to devDependencies at ${shim.to} — bb shims it at runtime and never bundles it (\`bb plugin types\` does it for you).`
-                    : `Set "${shim.name}" to ${shim.to} in devDependencies — the version this bb shims at runtime (\`bb plugin types\` does it for you).`,
+                    ? `Move "${shim.name}" from dependencies to devDependencies at ${shim.to} — bb shims it at runtime and never bundles it (\`${BRAND_CLI} plugin types\` does it for you).`
+                    : `Set "${shim.name}" to ${shim.to} in devDependencies — the version this bb shims at runtime (\`${BRAND_CLI} plugin types\` does it for you).`,
                 ),
               ].join("\n"),
               1,
@@ -1815,7 +1816,7 @@ export function registerPluginCommands(
   plugin
     .command("migrate [path]")
     .description(
-      "Switch a plugin that vendors types/ to the @get-bb/plugin-sdk npm package (default: cwd): pin the SDK where `bb plugin types` would, drop the tsconfig path map, delete the vendored declarations, and rewrite pre-rename @bb/plugin-sdk imports in the plugin's sources; prints the plan and asks first",
+      `Switch a plugin that vendors types/ to the @get-bb/plugin-sdk npm package (default: cwd): pin the SDK where \`${BRAND_CLI} plugin types\` would, drop the tsconfig path map, delete the vendored declarations, and rewrite pre-rename @bb/plugin-sdk imports in the plugin's sources; prints the plan and asks first`,
     )
     .option("--yes", "Skip the confirmation prompt")
     .action(
@@ -1858,7 +1859,7 @@ export function registerPluginCommands(
         });
         if (!samePlan(plan, confirmedPlan)) {
           throw new CliExitError(
-            "The plugin changed while awaiting confirmation — nothing was written. Re-run `bb plugin migrate` to see the current plan.",
+            `The plugin changed while awaiting confirmation — nothing was written. Re-run \`${BRAND_CLI} plugin migrate\` to see the current plan.`,
             1,
           );
         }
@@ -1934,7 +1935,7 @@ export function registerPluginCommands(
         );
         if (!entry) {
           throw new CliExitError(
-            `This directory is not installed as a plugin — run \`bb plugin install ${path ?? "."}\` first, then re-run \`bb plugin dev\`.`,
+            `This directory is not installed as a plugin — run \`${BRAND_CLI} plugin install ${path ?? "."}\` first, then re-run \`${BRAND_CLI} plugin dev\`.`,
             1,
           );
         }
@@ -2180,8 +2181,8 @@ export function registerPluginCommands(
           ) {
             throw new CliExitError(
               actionName === "set"
-                ? "Usage: bb plugin config <id> set <key> <value>"
-                : "Usage: bb plugin config <id> unset <key>",
+                ? `Usage: ${BRAND_CLI} plugin config <id> set <key> <value>`
+                : `Usage: ${BRAND_CLI} plugin config <id> unset <key>`,
               1,
             );
           }
@@ -2189,7 +2190,7 @@ export function registerPluginCommands(
           if (actionName === "set") {
             if (value === undefined) {
               throw new CliExitError(
-                "Usage: bb plugin config <id> set <key> <value>",
+                `Usage: ${BRAND_CLI} plugin config <id> set <key> <value>`,
                 1,
               );
             }
@@ -2250,7 +2251,7 @@ export function registerPluginCommands(
   plugin
     .command("run <id> [args...]")
     .description(
-      "Run a plugin's CLI command (explicit form of `bb <command> ...`)",
+      `Run a plugin's CLI command (explicit form of \`${BRAND_CLI} <command> ...\`)`,
     )
     .passThroughOptions()
     .allowUnknownOption()

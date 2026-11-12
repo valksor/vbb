@@ -17,6 +17,7 @@ import {
   printEnvironmentInfo,
 } from "./environment-helpers.js";
 import { printPendingTodos } from "./thread/pending-todos.js";
+import { BRAND_CLI, BRAND_PRODUCT } from "@bb/config/brand";
 
 interface StatusPayload {
   dataDir: string | null;
@@ -212,19 +213,19 @@ export function registerStatusCommand(
             if (attention.length > 0) {
               console.log("");
               console.log(
-                `${attention.length} plugin${attention.length === 1 ? "" : "s"} not running (${attention.map((p) => `${p.id}: ${p.status}`).join(", ")}). Run bb plugin list.`,
+                `${attention.length} plugin${attention.length === 1 ? "" : "s"} not running (${attention.map((p) => `${p.id}: ${p.status}`).join(", ")}). Run ${BRAND_CLI} plugin list.`,
               );
             }
 
             if (!context.projectId && !context.threadId) {
               console.log("");
-              console.log("Tip: run bb guide for help getting started.");
+              console.log(`Tip: run ${BRAND_CLI} guide for help getting started.`);
             }
           },
           failure:
             serverError !== null
               ? {
-                  message: `The bb server at ${getUrl()} did not answer: ${serverError}`,
+                  message: `The ${BRAND_PRODUCT} server at ${getUrl()} did not answer: ${serverError}`,
                   code: "server_unreachable",
                   hint: null,
                 }

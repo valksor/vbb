@@ -19,7 +19,15 @@ import {
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isBrandPackageName } from "@bb/config/brand";
 import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract";
+import {
+  ARTIFACT_BIN,
+  ARTIFACT_EXTRA_HOST_DAEMON_FILES,
+  ARTIFACT_LICENSE_FILES,
+  ARTIFACT_PACKAGE_NAME,
+  ARTIFACT_VBB_DIST_ENTRY,
+} from "./bb-app-artifact.fork.js";
 
 const execFileAsync = execHostFile;
 const HOST_DEPENDENCIES = [
@@ -37,6 +45,7 @@ const HOST_DAEMON_FILES = [
   "bb-plugin-host-worker.mjs",
   "bb-provider-bridge-worker.mjs",
   "daemon-bundle.mjs",
+  ...ARTIFACT_EXTRA_HOST_DAEMON_FILES,
 ] as const;
 
 export interface BbAppArtifact {
@@ -64,7 +73,7 @@ interface CreateBbAppArtifactServiceOptions {
 interface BbAppPackageJson {
   dependencies: Record<string, string>;
   engines: { node: string };
-  name: "bb-app";
+  name: string;
   os: string[];
   version: string;
 }
@@ -105,7 +114,7 @@ async function readBbAppPackageJson(
     parsed === null ||
     typeof parsed !== "object" ||
     !("name" in parsed) ||
-    parsed.name !== "bb-app" ||
+    !isBrandPackageName(parsed.name) ||
     !("version" in parsed) ||
     typeof parsed.version !== "string" ||
     !("dependencies" in parsed) ||
@@ -171,17 +180,13 @@ function hostPackageJson(packageJson: BbAppPackageJson): object {
     }),
   );
   return {
-    name: packageJson.name,
+    name: ARTIFACT_PACKAGE_NAME,
     version: packageJson.version,
     description: "bb enrolled host runtime",
     type: "module",
     os: [...new Set([...packageJson.os, "win32"])],
-    bin: {
-      bb: "dist/bb.js",
-      "bb-app": "dist/bb-app.js",
-      "bb-host-daemon": "dist/bb-host-daemon.js",
-    },
-    files: ["dist", "host-daemon", "README.md"],
+    bin: { ...ARTIFACT_BIN },
+    files: ["dist", "host-daemon", "README.md", ...ARTIFACT_LICENSE_FILES],
     engines: packageJson.engines,
     dependencies,
   };
@@ -207,7 +212,12 @@ async function materializePackagedHostPackage(
   const hostDaemonTarget = join(hostPackageRoot, "host-daemon", "dist");
   await mkdir(hostDaemonTarget, { recursive: true });
   await mkdir(distDir, { recursive: true });
-  for (const fileName of ["bb-app.js", "bb-host-daemon.js", "bb.js"]) {
+  for (const fileName of [
+    "bb-app.js",
+    "bb-host-daemon.js",
+    "bb.js",
+    ARTIFACT_VBB_DIST_ENTRY,
+  ]) {
     await copyFile(
       join(packageRoot, "dist", fileName),
       join(distDir, fileName),
@@ -221,6 +231,7 @@ async function materializePackagedHostPackage(
     );
   }
   await chmod(join(hostDaemonTarget, "bb"), 0o755);
+  await chmod(join(hostDaemonTarget, "vbb"), 0o755);
   await cp(
     join(hostDaemonSource, "bb-chunks"),
     join(hostDaemonTarget, "bb-chunks"),
@@ -238,6 +249,12 @@ async function materializePackagedHostPackage(
     ) {
       throw error;
     }
+  }
+  for (const fileName of ARTIFACT_LICENSE_FILES) {
+    await copyFile(
+      join(packageRoot, fileName),
+      join(hostPackageRoot, fileName),
+    );
   }
   await writeFile(
     join(hostPackageRoot, "package.json"),

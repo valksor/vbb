@@ -10,7 +10,7 @@ import {
 import type { CommandRegistrar } from "../helpers/command-output-harness.js";
 import { registerSettingsCommands } from "../../commands/settings.js";
 
-describe("bb settings commands", () => {
+describe("vbb settings commands", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
@@ -495,9 +495,9 @@ describe("bb settings commands", () => {
     expect(install).toHaveBeenCalledTimes(1);
     expect(remove).toHaveBeenCalledTimes(1);
     expect(collectLogLines(vi.mocked(console.log))).toEqual([
-      "The bb CLI is not installed for use outside bb. Another bb at /usr/local/bin/bb comes first on your PATH.",
-      "The bb CLI is installed at /home/me/.local/bin/bb for use outside bb.",
-      "Removed the bb CLI from your PATH.",
+      "The vbb CLI is not installed for use outside vbb. Another vbb at /usr/local/bin/bb comes first on your PATH.",
+      "The vbb CLI is installed at /home/me/.local/bin/bb for use outside vbb.",
+      "Removed the vbb CLI from your PATH.",
     ]);
   });
 

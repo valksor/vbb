@@ -1,7 +1,8 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import type { ServerAccessStatus } from "@bb/server-contract";
 import { isLocalOnlyUrl } from "@/lib/loopback-hostname";
 
-export const MACHINE_SERVER_ACCESS_TITLE = "Machines cannot reach this bb yet";
+export const MACHINE_SERVER_ACCESS_TITLE = `Machines cannot reach this ${BRAND_PRODUCT} yet`;
 
 export function machineServerAccessReady(
   access: ServerAccessStatus | undefined,
@@ -17,7 +18,7 @@ export function machineServerAccessReady(
 }
 
 export const MACHINE_SERVER_ACCESS_UNSET_REASON =
-  "Configure how machines should connect to this bb server.";
+  `Configure how machines should connect to this ${BRAND_PRODUCT} server.`;
 
 export function machineServerAccessBlockedReason(
   access: ServerAccessStatus | undefined,

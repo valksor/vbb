@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isBrandPackageName } from "@bb/config/brand";
 
 const BB_APP_VERSION_FALLBACK = "0.0.0-dev";
 const PARENT_LOOKUP_MAX_DEPTH = 8;
@@ -30,7 +31,7 @@ function isBbAppPackageJson(value: unknown): value is BbAppPackageJson {
 function readBbAppVersionAt(packageJsonPath: string): string | null {
   try {
     const parsed: unknown = JSON.parse(readFileSync(packageJsonPath, "utf8"));
-    if (!isBbAppPackageJson(parsed) || parsed.name !== "bb-app") {
+    if (!isBbAppPackageJson(parsed) || !isBrandPackageName(parsed.name)) {
       return null;
     }
     return parsed.version;

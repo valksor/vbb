@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import type { IconName } from "@bb/shared-ui/icon";
 import { getPluginConfigurationRoutePath } from "@/lib/route-paths";
 import type { PluginSettingsEntry } from "./plugin-settings-entries";
@@ -19,6 +20,7 @@ export type SettingsSearchCondition =
   | "pluginUpdates"
   | "sidebarNavigations"
   | "sourceCodeRenderers"
+  | "telemetry"
   | "threadLists";
 
 interface SettingsSearchSetting {
@@ -100,11 +102,11 @@ export const SETTINGS_SEARCH_INDEX: Record<
         keywords: ["git", "worktree", "branch name"],
       },
       {
-        title: "bb CLI",
+        title: `${BRAND_PRODUCT} CLI`,
         keywords: ["command line", "terminal", "path", "install"],
         when: "cliCommand",
       },
-      { title: "bb CLI skills", keywords: ["agents", "install"] },
+      { title: `${BRAND_PRODUCT} CLI skills`, keywords: ["agents", "install"] },
       {
         title: "Microphone",
         keywords: ["voice input", "audio", "dictation", "speech"],
@@ -116,6 +118,7 @@ export const SETTINGS_SEARCH_INDEX: Record<
       {
         title: "Share anonymous usage data",
         keywords: ["privacy", "telemetry", "analytics"],
+        when: "telemetry",
       },
       {
         title: "Show diagnostic events",

@@ -1,9 +1,10 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
+import { BRAND_RUNTIME_FILE_NAME } from "./brand.fork.js";
 import { isProcessRunning } from "./verified-process-stop.js";
 
-const BB_APP_RUNTIME_FILE_NAME = "bb-app-runtime.json";
+const BB_APP_RUNTIME_FILE_NAME = BRAND_RUNTIME_FILE_NAME;
 
 const bbAppRuntimeFileSchema = z.object({
   entryPath: z.string().min(1),

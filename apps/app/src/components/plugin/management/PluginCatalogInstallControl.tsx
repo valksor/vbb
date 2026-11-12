@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { Button } from "@bb/shared-ui/button";
 import { Icon } from "@bb/shared-ui/icon";
 import {
@@ -119,11 +120,11 @@ export function PluginCatalogInstallControl(
     ? included || props.onUninstall === undefined
     : props.disabled;
   const tooltip = included
-    ? "Included with BB"
+    ? `Included with ${BRAND_PRODUCT}`
     : installed
       ? "Installed"
       : disabled
-        ? (props.unavailableReason ?? "Unavailable for this version of BB.")
+        ? (props.unavailableReason ?? `Unavailable for this version of ${BRAND_PRODUCT}.`)
         : `Install ${displayName}`;
   const stateIcon = installed
     ? "Check"

@@ -107,7 +107,7 @@ async function startRecordedBb(fixture: Fixture): Promise<ChildProcess> {
   const child = spawn(process.execPath, [entryPath], { stdio: "ignore" });
   children.push(child);
   await writeFile(
-    join(fixture.dataDir, "bb-app-runtime.json"),
+    join(fixture.dataDir, "vbb-runtime.json"),
     JSON.stringify({
       entryPath,
       pid: child.pid,
@@ -129,7 +129,7 @@ afterAll(async () => {
   );
 });
 
-describe("bb server install-machine-service", () => {
+describe("vbb server install-machine-service", () => {
   setupCommandOutputTestEnvironment();
 
   it("stops the bb running from the data directory and installs the service for it", async ({
@@ -282,12 +282,12 @@ describe("bb server install-machine-service", () => {
       "Stop bb on this computer and install a background service that keeps it connected to desktop? [y/N] ",
     );
     expect(collectLogPayloads(vi.mocked(console.error))).toEqual([
-      "Error: The background service install failed; see the installer output above. Until it succeeds, this computer stays connected only while the bb desktop app or npx bb-app runs, so start one of them to reconnect it now.",
+      "Error: The background service install failed; see the installer output above. Until it succeeds, this computer stays connected only while the bb desktop app or npx @valksor/vbb runs, so start one of them to reconnect it now.",
     ]);
   });
 });
 
-describe("bb server unlock with a machine service", () => {
+describe("vbb server unlock with a machine service", () => {
   setupCommandOutputTestEnvironment();
 
   it("refuses while a background service runs this computer as a machine", async ({

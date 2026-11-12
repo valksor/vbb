@@ -44,6 +44,7 @@ import {
 import type { HostDaemonLogger } from "./logger.js";
 import { resolveHostPlatform } from "./host-platform.js";
 import { userExecutableProcessOptions } from "./user-executable-env.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 type WorkspaceOpenTargetListHandler = (
   query: ListWorkspaceOpenTargetsOptions,
@@ -169,7 +170,7 @@ async function resolveOpenPathInTargetArgs({
   if (sshAuthority === null) {
     throw new WorkspaceOpenTargetError({
       code: "remote_mapping_missing",
-      message: `No SSH target configured for host ${request.context.hostId} on ${serverOrigin}. Run: bb-app client ssh-target set ${serverOrigin} <ssh-target> --host-id ${request.context.hostId}`,
+      message: `No SSH target configured for host ${request.context.hostId} on ${serverOrigin}. Run: ${BRAND_CLI} client ssh-target set ${serverOrigin} <ssh-target> --host-id ${request.context.hostId}`,
     });
   }
 

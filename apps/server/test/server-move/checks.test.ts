@@ -311,7 +311,7 @@ describe("server move checks", () => {
         afterDelete.response.items.find(
           (item) => item.id === "target-has-server-data",
         )?.title,
-      ).toBe("Desktop already has bb server data");
+      ).toBe("Desktop already has vbb server data");
     }));
 
   it("requires an address other machines can reach in direct mode", () => {
@@ -480,7 +480,7 @@ describe("server move checks", () => {
         id: "managed-config-replaced",
         severity: "info",
         title:
-          "This server's bb skill settings and other configuration will replace matching settings on Desktop",
+          "This server's vbb skill settings and other configuration will replace matching settings on Desktop",
         detail: null,
       });
 

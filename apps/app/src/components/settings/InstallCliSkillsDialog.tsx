@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useMemo, useState } from "react";
 import type { Host } from "@bb/domain";
 import type { CliSkillMachineStatus } from "@bb/server-contract";
@@ -61,7 +62,7 @@ function InstallCliSkillsDialogContent({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Install bb CLI skills</DialogTitle>
+        <DialogTitle>Install {BRAND_PRODUCT} CLI skills</DialogTitle>
         <DialogDescription>
           {choosable
             ? "Choose the machines to install them onto. Each one gets the skills in ~/.agents/skills and ~/.claude/skills, replacing any copy already there."

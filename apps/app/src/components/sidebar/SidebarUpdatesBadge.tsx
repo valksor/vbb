@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAtom, useAtomValue } from "jotai";
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { Link } from "react-router-dom";
 import type { ProviderInfo } from "@bb/domain";
 import { Button } from "@bb/shared-ui/button";
@@ -417,11 +418,11 @@ function SidebarBbUpdateSection({
   onRestart: () => void;
 }) {
   return (
-    <section aria-label="bb update">
+    <section aria-label={`${BRAND_PRODUCT} update`}>
       <div className="flex items-center gap-1.5 max-md:pointer-coarse:gap-2">
         <BbLogo className={UPDATE_CARD_ICON_CLASS} />
         <span className="text-sm font-medium max-md:pointer-coarse:text-base">
-          {bb.version === null ? "bb update" : `bb ${bb.version}`}
+          {bb.version === null ? `${BRAND_PRODUCT} update` : `${BRAND_PRODUCT} ${bb.version}`}
         </span>
         {bb.currentVersion === null || bb.version === null ? null : (
           <span className="truncate font-mono text-muted-foreground">
@@ -442,7 +443,7 @@ function SidebarBbUpdateSection({
             ? "Restarting into the update…"
             : bb.installsWhenIdle
               ? "Installs itself when you're idle"
-              : "Installs when bb restarts"}
+              : `Installs when ${BRAND_PRODUCT} restarts`}
         </span>
       </div>
       {!bb.canRestart || bb.restarting ? null : (

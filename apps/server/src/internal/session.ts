@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/config/brand";
 import {
   getAppSettings,
   getExperiments,
@@ -124,7 +125,7 @@ export function registerInternalSessionRoutes(
       throw new ApiError(
         410,
         SERVER_MOVED_ERROR_CODE,
-        `This bb server moved to ${movedTo.toHostName} (${movedTo.serverUrl})`,
+        `This ${BRAND_PRODUCT} server moved to ${movedTo.toHostName} (${movedTo.serverUrl})`,
         { details: movedTo, retryable: false },
       );
     }

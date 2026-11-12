@@ -41,7 +41,7 @@ describe("resolveNewPluginTarget", () => {
   });
 });
 
-describe.sequential("bb plugin new dependency install", () => {
+describe.sequential("vbb plugin new dependency install", () => {
   const originalCwd = process.cwd();
   let workDir: string;
   let logged: string[];
@@ -245,7 +245,7 @@ describe.sequential("bb plugin new dependency install", () => {
 
     await runPluginNew(["agentmade"]);
 
-    expect(logged).toContain("  bb plugin install .");
+    expect(logged).toContain("  vbb plugin install .");
     expect(telemetryFetch).not.toHaveBeenCalled();
   });
 
@@ -267,7 +267,7 @@ describe.sequential("bb plugin new dependency install", () => {
     await runPluginNew(["stalled"]);
 
     expect(aborted).toBe(true);
-    expect(logged).toContain("  bb plugin install .");
+    expect(logged).toContain("  vbb plugin install .");
     expect(warned).toEqual([]);
   }, 10_000);
 

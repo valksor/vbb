@@ -39,7 +39,21 @@ describe("bb spend command output", () => {
     stubServerApi({ "v1.spend.rollup.$get": get });
 
     await runCommand(
-      ["spend", "list", "--by", "model", "--from", "2026-02-01", "--to", "2026-02-02", "--thread", "thr_1", "--provider", "codex", "--json"],
+      [
+        "spend",
+        "list",
+        "--by",
+        "model",
+        "--from",
+        "2026-02-01",
+        "--to",
+        "2026-02-02",
+        "--thread",
+        "thr_1",
+        "--provider",
+        "codex",
+        "--json",
+      ],
       register,
     );
 
@@ -52,15 +66,15 @@ describe("bb spend command output", () => {
         to: "2026-02-02",
       },
     });
-    expect(JSON.parse(collectLogPayloads(vi.mocked(console.log))[0] ?? "")).toEqual(
-      result,
-    );
+    expect(
+      JSON.parse(collectLogPayloads(vi.mocked(console.log))[0] ?? ""),
+    ).toEqual(result);
 
     vi.mocked(console.log).mockClear();
     await runCommand(["spend", "list"], register);
     expect(collectLogLines(vi.mocked(console.log))).toEqual([
       "No spend recorded for this window.",
-      "If the rollup is new, run `bb spend backfill` to replay the usage events still in the store.",
+      "If the rollup is new, run `vbb spend backfill` to replay the usage events still in the store.",
     ]);
   });
 

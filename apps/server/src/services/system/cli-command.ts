@@ -13,6 +13,7 @@ import {
   symlink,
 } from "node:fs/promises";
 import { dirname, join, resolve, win32 } from "node:path";
+import { BRAND_CLI, BRAND_NPX, isBrandPackageName } from "@bb/config/brand";
 import { CLI_LAUNCHER_MARKER } from "@bb/config/cli-command";
 import type {
   SystemCliCommandShadow,
@@ -21,10 +22,9 @@ import type {
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
 
-export const MACHINE_CLI_SHIM_MARKER =
-  "No installed bb machine CLI is available.";
+export const MACHINE_CLI_SHIM_MARKER = `No installed ${BRAND_CLI} machine CLI is available.`;
 const CLI_LAUNCHER_MAX_BYTES = 16_384;
-const CLI_COMMAND_NAME = "bb";
+const CLI_COMMAND_NAME = BRAND_CLI;
 const WINDOWS_USER_PATH_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 if ($env:BB_CLI_COMMAND_SET -eq '1') {
@@ -160,13 +160,15 @@ async function isBbAppPackageCommand(command: string): Promise<boolean> {
   try {
     const entryPath = await realpath(command);
     const packageJsonPath = resolve(entryPath, "..", "..", "package.json");
-    if (resolve(packageJsonPath, "..", "dist", "bb.js") !== entryPath) {
+    if (
+      resolve(packageJsonPath, "..", "dist", `${BRAND_CLI}.js`) !== entryPath
+    ) {
       return false;
     }
     const parsed = z
       .object({ name: z.string() })
       .safeParse(JSON.parse(await readFile(packageJsonPath, "utf8")));
-    return parsed.success && parsed.data.name === "bb-app";
+    return parsed.success && isBrandPackageName(parsed.data.name);
   } catch {
     return false;
   }
@@ -349,7 +351,7 @@ async function installUnix(context: CliCommandContext): Promise<void> {
     }
   }
   throw blocked(
-    `Another bb command is already installed, or no folder on your PATH is writable. Run bb's command directly at ${context.launcherPath}.`,
+    `Another ${BRAND_CLI} command is already installed, or no folder on your PATH is writable. Run the ${BRAND_CLI} command directly at ${context.launcherPath}.`,
   );
 }
 
@@ -392,7 +394,7 @@ export function createCliCommandService(
       throw new ApiError(
         409,
         "cli_command_unsupported",
-        "The bb command needs an installed bb. Start bb with npx bb-app or the desktop app.",
+        `The ${BRAND_CLI} command needs an installed ${BRAND_CLI}. Start ${BRAND_CLI} with ${BRAND_NPX} or the desktop app.`,
       );
     };
     return {

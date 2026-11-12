@@ -21,13 +21,14 @@ import {
 } from "@bb/config/machine-service";
 import { stopVerifiedProcess } from "@bb/config/verified-process-stop";
 import { readServerMovedFile } from "@bb/server-archive";
+import { BRAND_NPX, BRAND_NPX_BIN } from "@bb/config/brand";
+import { assertMachineServiceOwnedByBrand } from "@bb/config/machine-service-fork";
 
 const NODE_REQUIREMENT = "Node.js 22.19 or newer";
 const NODE_VERSION_TIMEOUT_MS = 10_000;
 const RUNTIME_STOP_TIMEOUT_MS = 15_000;
 const RUNTIME_STOP_KILL_TIMEOUT_MS = 3_000;
-const INSTALL_COMMAND =
-  "npx -y --package bb-app bb server install-machine-service";
+const INSTALL_COMMAND = `${BRAND_NPX_BIN} server install-machine-service`;
 
 export interface InstallMachineServiceArgs {
   confirm(message: string): Promise<boolean>;
@@ -192,6 +193,13 @@ export async function installMachineService(
     );
   }
   await assertMachineIdentity(dataDir);
+  const existingServiceFile = await findLocalMachineServiceFile(dataDir);
+  if (existingServiceFile !== null) {
+    await assertMachineServiceOwnedByBrand({
+      dataDir,
+      serviceFile: existingServiceFile,
+    });
+  }
   const installerPath = await resolveInstallerPath();
   await assertServiceNode();
   if (
@@ -210,7 +218,7 @@ export async function installMachineService(
     }))
   ) {
     throw new Error(
-      "The background service install failed; see the installer output above. Until it succeeds, this computer stays connected only while the bb desktop app or npx bb-app runs, so start one of them to reconnect it now.",
+      `The background service install failed; see the installer output above. Until it succeeds, this computer stays connected only while the bb desktop app or ${BRAND_NPX} runs, so start one of them to reconnect it now.`,
     );
   }
   return {

@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useAtom, type WritableAtom } from "jotai";
 import {
   AUTOMATIC_REPLACEMENT_PROVIDER,
@@ -50,7 +51,7 @@ export function ReplacementProviderSetting({
       ? null
       : {
           key: BUILT_IN_REPLACEMENT_PROVIDER,
-          title: "bb (built-in)",
+          title: `${BRAND_PRODUCT} (built-in)`,
           description: builtInDescription,
         };
   const optionFor = (slot: ReplacementProviderSlot) =>

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { isNightlyAppVersion } from "@bb/config/app-update";
+import { BRAND_DESKTOP_UPDATE_STATE_FILE_NAME } from "@bb/config/brand";
 import type { DesktopAppUpdateInfo } from "@bb/config/desktop-app-update";
 import { mutateManagedJsonFile } from "@bb/config/managed-json-file";
 import {
@@ -41,7 +42,7 @@ export function createDesktopAppUpdateService(args: {
   threadsResumeAfterRestart: () => boolean;
   sendHold: AppUpdateSendHold;
 }): AppUpdateService {
-  const path = join(args.dataDir, "bb-desktop-app-update.json");
+  const path = join(args.dataDir, BRAND_DESKTOP_UPDATE_STATE_FILE_NAME);
   let info: DesktopAppUpdateInfo | null = null;
   let updaterUnavailable = false;
   let activity: SystemAppUpdateActivity = { phase: "idle" };

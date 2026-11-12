@@ -61,6 +61,7 @@ import type {
   PluginApplyUpdateOutcome,
   PluginServiceDeps,
 } from "./plugin-service-internal.js";
+import { brandCommand } from "@bb/config/brand";
 
 const PLUGIN_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000;
 
@@ -845,7 +846,7 @@ export function createPluginUpdates(
             ok: false,
             error:
               row.sourceKind === "path"
-                ? `plugin "${id}" is a local path source with no update channel; edit it in place and run \`bb plugin reload ${id}\`, or move it with \`bb plugin install path:<new directory>\` (settings, secrets, and schedules are kept)`
+                ? `plugin "${id}" is a local path source with no update channel; edit it in place and run \`${brandCommand(`plugin reload ${id}`)}\`, or move it with \`${brandCommand("plugin install path:<new directory>")}\` (settings, secrets, and schedules are kept)`
                 : `plugin "${id}" is pinned by its source intent; remove and reinstall it with an npm range, a git branch, or a git semver range to track updates`,
           };
         }

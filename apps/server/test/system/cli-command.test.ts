@@ -93,7 +93,7 @@ describe("bb command on PATH", () => {
     "links the launcher into a PATH folder and removes it again",
     async () => {
       const fixture = createUnixFixture();
-      const link = join(fixture.localBin, "bb");
+      const link = join(fixture.localBin, "vbb");
 
       await expect(fixture.service.getStatus()).resolves.toEqual(NOT_INSTALLED);
       await expect(fixture.service.install()).resolves.toEqual({
@@ -116,7 +116,7 @@ describe("bb command on PATH", () => {
 
     await expect(fixture.service.install()).resolves.toEqual({
       ...NOT_INSTALLED,
-      installedPath: join(fixture.localBin, "bb"),
+      installedPath: join(fixture.localBin, "vbb"),
       onPath: false,
     });
   });
@@ -128,7 +128,7 @@ describe("bb command on PATH", () => {
         join(home, ".local", "bin"),
       ],
     });
-    const foreign = join(fixture.home, "tools", "bb");
+    const foreign = join(fixture.home, "tools", "vbb");
     writeExecutable(foreign, "#!/bin/sh\necho babashka\n");
 
     await expect(fixture.service.getStatus()).resolves.toEqual({
@@ -138,11 +138,11 @@ describe("bb command on PATH", () => {
     await expect(fixture.service.install()).rejects.toMatchObject({
       body: {
         code: "cli_command_blocked",
-        message: `Another bb at ${foreign} comes first on your PATH. Remove it, or run bb's command directly at ${fixture.launcherPath}.`,
+        message: `Another vbb at ${foreign} comes first on your PATH. Remove it, or run the vbb command directly at ${fixture.launcherPath}.`,
       },
       status: 409,
     });
-    expect(existsSync(join(fixture.localBin, "bb"))).toBe(false);
+    expect(existsSync(join(fixture.localBin, "vbb"))).toBe(false);
     expect(readFileSync(foreign, "utf8")).toBe("#!/bin/sh\necho babashka\n");
   });
 
@@ -151,14 +151,14 @@ describe("bb command on PATH", () => {
       pathDirectories: (home) => [join(home, "npm", "bin")],
     });
     const packageRoot = join(fixture.home, "npm", "lib", "bb-app");
-    writeExecutable(join(packageRoot, "dist", "bb.js"), "");
+    writeExecutable(join(packageRoot, "dist", "vbb.js"), "");
     writeFileSync(
       join(packageRoot, "package.json"),
-      JSON.stringify({ name: "bb-app" }),
+      JSON.stringify({ name: "@valksor/vbb" }),
     );
-    const npmBin = join(fixture.home, "npm", "bin", "bb");
+    const npmBin = join(fixture.home, "npm", "bin", "vbb");
     mkdirSync(dirname(npmBin));
-    symlinkSync(join(packageRoot, "dist", "bb.js"), npmBin);
+    symlinkSync(join(packageRoot, "dist", "vbb.js"), npmBin);
 
     await expect(fixture.service.getStatus()).resolves.toEqual({
       ...NOT_INSTALLED,
@@ -166,7 +166,7 @@ describe("bb command on PATH", () => {
     });
     await expect(fixture.service.install()).rejects.toMatchObject({
       body: {
-        message: `bb is already on your PATH at ${npmBin}, installed by npm.`,
+        message: `vbb is already on your PATH at ${npmBin}, installed by npm.`,
       },
     });
   });
@@ -175,7 +175,7 @@ describe("bb command on PATH", () => {
     "replaces the command a bb machine install added with the launcher",
     async () => {
       const fixture = createUnixFixture();
-      const machineShim = join(fixture.localBin, "bb");
+      const machineShim = join(fixture.localBin, "vbb");
       writeExecutable(
         machineShim,
         `#!/bin/sh\nprintf '%s\\n' '${MACHINE_CLI_SHIM_MARKER}' >&2\nexit 1\n`,
@@ -215,12 +215,12 @@ describe("bb command on PATH", () => {
       ],
     });
     writeExecutable(
-      join(fixture.home, ".npm", "_npx", "abc", "node_modules", ".bin", "bb"),
+      join(fixture.home, ".npm", "_npx", "abc", "node_modules", ".bin", "vbb"),
       "#!/bin/sh\n",
     );
 
     await expect(fixture.service.install()).resolves.toMatchObject({
-      installedPath: join(fixture.localBin, "bb"),
+      installedPath: join(fixture.localBin, "vbb"),
       onPath: true,
     });
   });
@@ -229,9 +229,9 @@ describe("bb command on PATH", () => {
     "repoints a link left by a bb that used another data directory",
     async () => {
       const fixture = createUnixFixture();
-      const otherLauncher = join(fixture.home, "other-data", "bin", "bb");
+      const otherLauncher = join(fixture.home, "other-data", "bin", "vbb");
       writeExecutable(otherLauncher, `#!/bin/sh\n# ${CLI_LAUNCHER_MARKER}\n`);
-      const link = join(fixture.localBin, "bb");
+      const link = join(fixture.localBin, "vbb");
       mkdirSync(fixture.localBin, { recursive: true });
       symlinkSync(otherLauncher, link);
 
@@ -251,7 +251,7 @@ describe("bb command on PATH", () => {
         message: `The bb command launcher at ${fixture.launcherPath} is missing. Restart bb, then try again.`,
       },
     });
-    expect(existsSync(join(fixture.localBin, "bb"))).toBe(false);
+    expect(existsSync(join(fixture.localBin, "vbb"))).toBe(false);
   });
 
   it("is unavailable when bb runs without a launcher, such as a source checkout", async () => {

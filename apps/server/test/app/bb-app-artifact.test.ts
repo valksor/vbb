@@ -62,10 +62,15 @@ async function writeHostPackage(root: string, readme: string): Promise<void> {
     "#!/usr/bin/env node\n",
   );
   await writeFile(join(root, "dist/bb.js"), "#!/usr/bin/env node\n");
+  await writeFile(join(root, "dist/vbb.js"), "#!/usr/bin/env node\n");
   await writeFile(join(root, "README.md"), readme);
+  await writeFile(join(root, "LICENSE"), "MIT License\n");
+  await writeFile(join(root, "THIRD_PARTY_NOTICES"), "notices\n");
   for (const fileName of [
     "bb",
     "bb.cmd",
+    "vbb",
+    "vbb.cmd",
     "bb-parcel-watcher-child.mjs",
     "bb-plugin-host-worker.mjs",
     "bb-provider-bridge-worker.mjs",

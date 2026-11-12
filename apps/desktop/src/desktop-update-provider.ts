@@ -11,8 +11,8 @@ import {
 type DesktopReleaseChannel = "latest" | "nightly";
 
 interface DesktopReleaseInfo {
-  appId: "dev.bb.desktop" | "dev.bb.desktop.local" | "dev.bb.desktop.nightly";
-  applicationName: "bb" | "bb Nightly" | "bb Local";
+  appId: "dev.vbb.desktop" | "dev.vbb.desktop.local" | "dev.vbb.desktop.nightly";
+  applicationName: "vbb" | "vbb Nightly" | "vbb Local";
   channel: DesktopReleaseChannel;
   iconFileName: "icon.png" | "icon-nightly.png";
   releaseTag: "desktop-latest" | "desktop-nightly";
@@ -27,12 +27,12 @@ export function createDesktopReleaseInfo(
   const releaseTag = nightly ? "desktop-nightly" : "desktop-latest";
 
   return {
-    appId: nightly ? "dev.bb.desktop.nightly" : "dev.bb.desktop",
-    applicationName: nightly ? "bb Nightly" : "bb",
+    appId: nightly ? "dev.vbb.desktop.nightly" : "dev.vbb.desktop",
+    applicationName: nightly ? "vbb Nightly" : "vbb",
     channel,
     iconFileName: nightly ? "icon-nightly.png" : "icon.png",
     releaseTag,
-    updateReleaseBaseUrl: `https://github.com/get-bb/bb/releases/download/${releaseTag}/`,
+    updateReleaseBaseUrl: `https://github.com/valksor/vbb/releases/download/${releaseTag}/`,
     ...(localBuild ? localDesktopReleaseInfo() : {}),
   };
 }
@@ -58,6 +58,7 @@ export const DESKTOP_RELEASE_CHANNEL = resolveBuiltDesktopReleaseChannel(
 const DESKTOP_LOCAL_BUILD = resolveDesktopLocalBuild({
   BB_DESKTOP_LOCAL_BUILD: process.env.BB_DESKTOP_LOCAL_BUILD,
 });
+const DESKTOP_SIGNED_BUILD = process.env.BB_DESKTOP_SIGNED === "1";
 export const DESKTOP_RELEASE_INFO = createDesktopReleaseInfo(
   DESKTOP_RELEASE_CHANNEL,
   DESKTOP_LOCAL_BUILD,
@@ -100,6 +101,9 @@ export function resolveDesktopUpdateSupport(
   const forkSupport = forkDesktopUpdateSupport(args.env);
   if (DESKTOP_LOCAL_BUILD || forkSupport !== null) {
     return { autoUpdate: false, versionCheck: false };
+  }
+  if (!DESKTOP_SIGNED_BUILD && args.env.BB_DESKTOP_SIGNED !== "1") {
+    return { autoUpdate: false, versionCheck: true };
   }
   if (args.platform === "macos" || args.platform === "windows") {
     return { autoUpdate: true, versionCheck: true };

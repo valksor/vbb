@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   useCallback,
   useEffect,
@@ -178,7 +179,7 @@ export function SidebarNavigationProviderMount({
           description:
             fallback === null
               ? `${slot.title} (${pluginId}) stopped working.`
-              : `${slot.title} (${pluginId}) stopped working, so bb drew ${fallback.title} instead.`,
+              : `${slot.title} (${pluginId}) stopped working, so ${BRAND_PRODUCT} drew ${fallback.title} instead.`,
         });
       }}
     />

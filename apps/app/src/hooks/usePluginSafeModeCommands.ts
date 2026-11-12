@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useAppCommandHandler } from "@/components/commands/AppCommandProvider";
 import { appToast } from "@/components/ui/app-toast";
@@ -36,7 +37,7 @@ export async function changePluginSafeMode({
           result.enabled ? "Plugin safe mode is on" : "Plugin safe mode is off",
           {
             description: result.enabled
-              ? "Only plugins included with bb are running."
+              ? `Only plugins included with ${BRAND_PRODUCT} are running.`
               : "Your enabled plugins are running again.",
           },
         );

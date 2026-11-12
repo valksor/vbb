@@ -39,6 +39,11 @@ under `<bb-data-dir>/plugins/<id>/` (SQLite database, secrets, logs).
                                  Installs run one at a time as server jobs
                                  that continue if the CLI or app disconnects;
                                  a repeat request joins the active job.
+                                 --disabled installs the plugin without
+                                 starting it (git:, path:, builtin:, and npm:
+                                 sources; not catalog entries). A plugin that
+                                 is already installed keeps its enabled
+                                 state, and the command says so.
                                  --no-wait starts the job and prints its id
   bb plugin install-jobs         List queued, running, and recently finished
                                  installs (--json for the jobs)

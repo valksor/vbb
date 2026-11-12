@@ -33,6 +33,7 @@ import { createApp } from "./server.js";
 import { PendingInteractionLifecycle } from "./services/interactions/pending-interactions.js";
 import { createMachineAuthService } from "./services/machine-auth.js";
 import { resolveBuiltinSkillsRootPath } from "./services/skills/builtin-skills-copy.js";
+import { resolveServedBuiltinSkillsRoot } from "./services/skills/builtin-skills-copy.fork.js";
 import { SkillTreeRegistry } from "./services/skills/injected-skills.js";
 import { PluginHostArtifactRegistry } from "./services/plugins/plugin-host-artifact-registry.js";
 import { createProviderNativeRootsCache } from "./services/providers/native-roots.js";
@@ -196,7 +197,10 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     isProduction && existsSync(appDistDir) ? appDistDir : undefined;
   const runtimeConfig: ServerRuntimeConfig = {
     appVersion: serverConfig.BB_APP_VERSION,
-    builtinSkillsRootPath: resolveBuiltinSkillsRootPath(),
+    builtinSkillsRootPath: await resolveServedBuiltinSkillsRoot({
+      dataDir: serverConfig.BB_DATA_DIR,
+      skillsRootPath: resolveBuiltinSkillsRootPath(),
+    }),
     marketplaceUrl: serverConfig.BB_MARKETPLACE_URL,
     customModels: [],
     dataDir: serverConfig.BB_DATA_DIR,

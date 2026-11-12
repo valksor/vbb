@@ -1,0 +1,21 @@
+{
+  "plugins": [
+    "agent-hooks",
+    "aislop",
+    "auto-review",
+    "devkit",
+    "dir-skills",
+    "github-fork",
+    "model-instructions",
+    "project-queue",
+    "provider-queue",
+    "shared-runtime",
+    "tasks-fork",
+    "thread-list-fork",
+    "triage",
+    "typesafe",
+    "wakatime"
+  ],
+  "schemaVersion": 1,
+  "sha": "b8b5f1810d543804eabbce2dbb69a26c3f590fa1"
+}

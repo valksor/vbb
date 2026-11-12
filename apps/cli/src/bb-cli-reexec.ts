@@ -1,5 +1,6 @@
 import { spawnHostProcessSync as spawnSync } from "@bb/process-utils/host-process";
 import { realpathSync } from "node:fs";
+import { isVbbCliPath } from "@bb/config/brand";
 import { resolve, win32 } from "node:path";
 
 export const BB_CLI_REEXEC_ENV = "BB_CLI_REEXEC";
@@ -54,6 +55,10 @@ export function maybeReexecViaBbCli(
 
   const currentRaw = options.currentExecutablePath ?? process.argv[1];
   if (!currentRaw) {
+    return;
+  }
+
+  if (!isVbbCliPath(targetRaw)) {
     return;
   }
 

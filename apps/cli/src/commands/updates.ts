@@ -17,6 +17,7 @@ import { createCliBbSdk } from "../client.js";
 import { outputJson, reportCommandResult } from "../command-result.js";
 import { columnWidths, printBorderlessTable } from "../table.js";
 import { confirmDestructiveAction } from "./helpers.js";
+import { BRAND_CLI, BRAND_NPX, BRAND_PRODUCT } from "@bb/config/brand";
 import {
   providerCliInstallFailure,
   resolveMachineId,
@@ -199,7 +200,7 @@ function unsupportedAppUpdateMessage(status: SystemAppUpdateStatus): string {
     case "desktop":
       return "The desktop app updates itself; use its update controls.";
     case "unmanaged":
-      return "In-app updates are off. Start bb with `npx bb-app start` or `pnpm start`, without `--no-in-app-updates`, to turn them on.";
+      return `In-app updates are off. Start ${BRAND_CLI} with \`${BRAND_NPX} start\` or \`pnpm start\`, without \`--no-in-app-updates\`, to turn them on.`;
   }
 }
 
@@ -218,7 +219,7 @@ function isWaitingForThreads(status: SystemAppUpdateStatus): boolean {
 function printScheduledUpdate(status: SystemAppUpdateStatus): void {
   console.log(describeScheduledUpdate(status));
   console.log(
-    "Run bb updates app apply --yes to update now, or bb updates app cancel to skip this version.",
+    `Run ${BRAND_CLI} updates app apply --yes to update now, or ${BRAND_CLI} updates app cancel to skip this version.`,
   );
 }
 
@@ -294,16 +295,16 @@ function appRowFromStatus(args: {
                   : UPDATE_STATE_PRESENTATION["up-to-date"].label
             : appUpdate.blocked !== null
               ? `${UPDATE_STATE_PRESENTATION["update-available"].label} (blocked: ${appUpdate.blocked.message})`
-              : `${UPDATE_STATE_PRESENTATION["update-available"].label} (run: bb updates app apply)`;
+              : `${UPDATE_STATE_PRESENTATION["update-available"].label} (run: ${BRAND_CLI} updates app apply)`;
     return [
-      "bb-app",
+      BRAND_CLI,
       target === null ? current : `${current} -> ${target}`,
       state,
     ];
   }
   if (version.installKind === "source") {
     return [
-      "bb-app",
+      BRAND_CLI,
       `source checkout ${version.currentCommit === null ? `build ${version.currentVersion}` : version.currentCommit.slice(0, 10)}`,
       "Latest unknown (update this checkout with Git; automatic update checks are off)",
     ];
@@ -320,7 +321,7 @@ function appRowFromStatus(args: {
     version.latestVersion !== version.currentVersion
       ? `${version.currentVersion} -> ${version.latestVersion}`
       : version.currentVersion;
-  return ["bb-app", appVersionLabel, appState];
+  return [BRAND_CLI, appVersionLabel, appState];
 }
 
 function printAppUpdateStatus(status: SystemAppUpdateStatus): void {
@@ -367,7 +368,7 @@ function printAppUpdateStatus(status: SystemAppUpdateStatus): void {
   }
   if (status.autoUpdate && status.availableSkipped) {
     console.log(
-      "Skipped: automatic updates wait for a newer version. bb updates app apply still installs this one.",
+      `Skipped: automatic updates wait for a newer version. ${BRAND_CLI} updates app apply still installs this one.`,
     );
   }
   if (status.blocked !== null) {
@@ -375,7 +376,7 @@ function printAppUpdateStatus(status: SystemAppUpdateStatus): void {
   } else if (isWaitingForThreads(status)) {
     printScheduledUpdate(status);
   } else if (target !== null && status.activity.phase === "idle") {
-    console.log("Run bb updates app apply to update and restart bb.");
+    console.log(`Run ${BRAND_CLI} updates app apply to update and restart bb.`);
   }
   if (status.lastResult !== null && !status.lastResult.acknowledged) {
     console.log(describeAppUpdateResult(status.lastResult));
@@ -417,7 +418,7 @@ async function waitForAppUpdate(args: {
     }
   }
   throw new CliExitError(
-    "Timed out waiting for the update to finish. Run bb updates app to check on it; if bb did not come back, check the terminal running it.",
+    `Timed out waiting for the update to finish. Run ${BRAND_CLI} updates app to check on it; if bb did not come back, check the terminal running it.`,
     1,
   );
 }
@@ -513,7 +514,7 @@ function registerAppUpdateCommands(
             );
             if (!confirmInterruptingThreads) {
               console.log(
-                "Update cancelled. Run bb updates app apply --when-idle to update once they finish.",
+                `Update cancelled. Run ${BRAND_CLI} updates app apply --when-idle to update once they finish.`,
               );
               return;
             }
@@ -525,7 +526,7 @@ function registerAppUpdateCommands(
         if (!opts.wait) {
           if (outputJson(opts, started)) return;
           console.log(
-            `Updating bb to ${status.available.version}. Run bb updates app to follow it.`,
+            `Updating bb to ${status.available.version}. Run ${BRAND_CLI} updates app to follow it.`,
           );
           return;
         }
@@ -590,7 +591,7 @@ function registerAppUpdateCommands(
           if (state !== undefined && state !== "on" && state !== "off") {
             throw new CliUsageError({
               code: "invalid_value",
-              hint: "Use bb updates app auto on or bb updates app auto off.",
+              hint: `Use ${BRAND_CLI} updates app auto on or ${BRAND_CLI} updates app auto off.`,
               message: `Expected "on" or "off", got "${state}".`,
             });
           }
@@ -719,10 +720,10 @@ export function registerUpdatesCommands(
             {
               text: [
                 hasManualUpdates
-                  ? "No updates bb can apply. Run bb updates status for manual updates."
+                  ? `No updates ${BRAND_PRODUCT} can apply. Run ${BRAND_CLI} updates status for manual updates.`
                   : uncheckedFailure === null
                     ? "Everything is up to date."
-                    : "No updates bb can apply on the machines it could check.",
+                    : `No updates ${BRAND_PRODUCT} can apply on the machines it could check.`,
               ],
               failure:
                 uncheckedFailure === null

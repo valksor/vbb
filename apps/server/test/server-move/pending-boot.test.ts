@@ -594,7 +594,7 @@ describe("interrupted server import at boot", () => {
     await writeFile(join(dataDir, "bb.db"), "partial database");
     await writeJournal(dataDir, ["plugins/npm", "bb.db"]);
     const logger = { error: vi.fn() };
-    const message = `bb server import into ${dataDir} was interrupted, so this server won't start on partial data. Run bb server import <file> --data-dir ${dataDir} again; it rolls back the interrupted import first.`;
+    const message = `vbb server import into ${dataDir} was interrupted, so this server won't start on partial data. Run vbb server import <file> --data-dir ${dataDir} again; it rolls back the interrupted import first.`;
 
     await expect(
       refuseInterruptedServerImport({ dataDir, logger }),
@@ -752,10 +752,12 @@ describe("pending server mode", () => {
 
       expect(await readJson(await pendingApp.request("/health"))).toEqual({
         ok: true,
+        product: "vbb",
         serverMove: { state: "pending", moveId: "move-1" },
       });
       expect(await readJson(await harness.app.request("/health"))).toEqual({
         ok: true,
+        product: "vbb",
       });
 
       const sessionOpen = await pendingApp.request("/internal/session/open", {
@@ -864,6 +866,7 @@ describe("pending server mode", () => {
 
       expect(await readJson(await pendingApp.request("/health"))).toEqual({
         ok: true,
+        product: "vbb",
         serverMove: { moveId: "move-1", state: "pending" },
       });
       await writeLastServerMoveFile(harness.config.dataDir, {
@@ -878,6 +881,7 @@ describe("pending server mode", () => {
       });
       expect(await readJson(await pendingApp.request("/health"))).toEqual({
         ok: true,
+        product: "vbb",
         serverMove: { moveId: "move-1", state: "activating" },
       });
 
@@ -886,6 +890,7 @@ describe("pending server mode", () => {
       });
       expect(await readJson(ready)).toEqual({
         ok: true,
+        product: "vbb",
         serverMove: { moveId: "move-1", state: "ready" },
       });
       expect(ready.headers.get("access-control-allow-origin")).toBe("*");
@@ -900,6 +905,7 @@ describe("pending server mode", () => {
       );
       expect(await readJson(await harness.app.request("/health"))).toEqual({
         ok: true,
+        product: "vbb",
       });
     }));
 });

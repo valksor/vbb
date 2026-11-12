@@ -18,7 +18,19 @@ import {
   type StartMovedResponderArgs,
 } from "./moved-responder.js";
 import { mutateManagedJsonFile } from "@bb/config/managed-json-file";
-import { runForkClientCommand } from "./launcher.fork.js";
+import {
+  LAUNCHER_COMMAND_NAMES,
+  LAUNCHER_PARSE_OPTIONS,
+} from "./launcher-commands.fork.js";
+import {
+  createLauncherDbBackupWatcher,
+  describeForeignServerFailure,
+  recordSpawnedDaemon,
+  refuseWhenPortsHeldByOthers,
+  resolveBbCliOverride,
+  runForkClientCommand,
+  type LauncherDbBackupOptions,
+} from "./launcher.fork.js";
 import { access, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve, win32 } from "node:path";
@@ -145,6 +157,7 @@ import {
   beginStep,
   endStep,
 } from "./launcher-output.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 const HOST_AUTH_FILE_NAME = "auth.json";
 const HOST_ID_FILE_NAME = "host-id";
@@ -603,7 +616,9 @@ export interface DelayMillisecondsArgs {
 }
 
 interface WaitForServerHealthArgs {
+  backup?: LauncherDbBackupOptions;
   childProcess: ChildProcess | null;
+  dataDir?: string;
   expectedLaunchId: string;
   timeoutMs?: number;
   url: string;
@@ -806,7 +821,7 @@ function warnExistingDaemonLock(lockDir: string): void {
 function warnExistingRuntimeRecord(dataDir: string): void {
   log(yellow("!"), "Another bb already runs on this data directory");
   log(" ", dim(`record: ${formatBbAppRuntimeFilePath(dataDir)}`));
-  log(" ", dim("Run `bb-app stop` to stop it."));
+  log(" ", dim(`Run \`${BRAND_CLI} stop\` to stop it.`));
   process.stdout.write("\n");
 }
 
@@ -849,29 +864,13 @@ function chooseServerUrlOption(
   return serverUrl ?? server;
 }
 
+export { LAUNCHER_COMMAND_NAMES };
+
 export function parseLauncherArgs(args: string[]): ParsedLauncherArgs {
   const parsed = parseArgs({
     allowPositionals: true,
     args,
-    options: {
-      "auto-update": { type: "boolean" },
-      bundled: { type: "boolean" },
-      "data-dir": { type: "string" },
-      "enroll-key": { type: "string" },
-      "host-daemon-port": { type: "string" },
-      "in-app-updates": { type: "boolean" },
-      "no-in-app-updates": { type: "boolean" },
-      "perf-diagnostics": { type: "boolean" },
-      "host-id": { type: "string" },
-      "join-code": { type: "string" },
-      "server-bind-host": { type: "string" },
-      "server-port": { type: "string" },
-      "server-url": { type: "string" },
-      help: { short: "h", type: "boolean" },
-      json: { type: "boolean" },
-      server: { type: "string" },
-      supervise: { type: "boolean" },
-    },
+    options: LAUNCHER_PARSE_OPTIONS,
   });
   const options: LauncherCliOptions = {
     help: readBooleanOption(parsed.values.help),
@@ -1127,7 +1126,7 @@ function readManagedConfig(
   args: ResolveManagedConfigArgs,
 ): Promise<ManagedConfig> {
   return readJsonConfigFile<ManagedConfig>({
-    label: "bb-app config",
+    label: `${BRAND_CLI} config`,
     missing: {},
     parse: (value) =>
       parseBbAppManagedConfig(value, {
@@ -1151,7 +1150,7 @@ function readManagedConfigForWrite(
   args: ResolveManagedConfigArgs,
 ): Promise<ManagedConfigForWrite> {
   return readJsonConfigFile<ManagedConfigForWrite>({
-    label: "bb-app config",
+    label: `${BRAND_CLI} config`,
     missing: {},
     parse: (parsedJson) => {
       const parsedConfig = parseBbAppManagedConfig(parsedJson, {
@@ -1174,7 +1173,7 @@ function readManagedEnvFile(
   args: ResolveManagedConfigArgs,
 ): Promise<ManagedEnvFile> {
   return readJsonConfigFile<ManagedEnvFile>({
-    label: "bb-app env",
+    label: `${BRAND_CLI} env`,
     missing: {},
     parse: (value) => bbAppManagedEnvFileSchema.parse(value),
     path: formatBbAppEnvPath(args.dataDir),
@@ -1556,21 +1555,21 @@ export function resolveBbAppCommand(args: string[]): BbAppCommand {
 }
 
 function printConfigHelp(dataDir: string): void {
-  process.stdout.write(`bb-app config
+  process.stdout.write(`${BRAND_CLI} config
 
 Usage:
-  bb-app config
-  bb-app config list
-  bb-app config refresh
-  bb-app config set <key> <value>
-  bb-app config unset <key>
+  ${BRAND_CLI} config
+  ${BRAND_CLI} config list
+  ${BRAND_CLI} config refresh
+  ${BRAND_CLI} config set <key> <value>
+  ${BRAND_CLI} config unset <key>
 
 Supported keys:
   ${supportedConfigKeysText()}
 
 Startup-only:
-  BB_LOG_LEVEL changes require a full bb-app restart with
-  bb-app stop && bb-app start, or a desktop app restart.
+  BB_LOG_LEVEL changes require a full ${BRAND_CLI} restart with
+  ${BRAND_CLI} stop && ${BRAND_CLI} start, or a desktop app restart.
 
 Config file:
   ${formatBbAppConfigPath(dataDir)}
@@ -1578,13 +1577,13 @@ Config file:
 }
 
 function printEnvHelp(dataDir: string): void {
-  process.stdout.write(`bb-app env
+  process.stdout.write(`${BRAND_CLI} env
 
 Usage:
-  bb-app env
-  bb-app env list
-  bb-app env set <key> <value>
-  bb-app env unset <key>
+  ${BRAND_CLI} env
+  ${BRAND_CLI} env list
+  ${BRAND_CLI} env set <key> <value>
+  ${BRAND_CLI} env unset <key>
 
 Startup-only server and launcher keys:
   BB_APP_SURFACE, BB_APP_URL, BB_DATA_DIR, BB_DEV_APP_PORT,
@@ -1593,9 +1592,9 @@ Startup-only server and launcher keys:
   BB_POSTHOG_API_KEY,
   BB_SERVER_BIND_HOST, BB_SERVER_PORT, BB_TELEMETRY, and BB_FF_* feature
   flags.
-  Changes require a full bb-app restart with bb-app stop && bb-app start,
+  Changes require a full ${BRAND_CLI} restart with ${BRAND_CLI} stop && ${BRAND_CLI} start,
   or a desktop app restart. BB_APP_URL can instead be changed live with
-  bb-app config.
+  ${BRAND_CLI} config.
 
 Env file:
   ${formatBbAppEnvPath(dataDir)}
@@ -1603,13 +1602,13 @@ Env file:
 }
 
 function printClientHelp(dataDir: string): void {
-  process.stdout.write(`bb-app client
+  process.stdout.write(`${BRAND_CLI} client
 
 Usage:
-  bb-app client ssh-target list [--json]
-  bb-app client ssh-target set <server-origin> <ssh-target> [--host-id <id>]
-  bb-app client ssh-target remove <server-origin> [--host-id <id>]
-  bb-app client run-command <on|off>
+  ${BRAND_CLI} client ssh-target list [--json]
+  ${BRAND_CLI} client ssh-target set <server-origin> <ssh-target> [--host-id <id>]
+  ${BRAND_CLI} client ssh-target remove <server-origin> [--host-id <id>]
+  ${BRAND_CLI} client run-command <on|off>
 
 Config file:
   ${formatClientConfigPath(dataDir)}
@@ -1629,11 +1628,11 @@ function resolveManagedConfigKey(rawKey: string): ManagedConfigKey {
   }
   if (SECRET_SHAPED_ENV_NAME_PATTERN.test(key)) {
     throw new Error(
-      `bb-app config does not store secrets. Use "bb-app env set ${key} <value>" instead.`,
+      `${BRAND_CLI} config does not store secrets. Use "${BRAND_CLI} env set ${key} <value>" instead.`,
     );
   }
   throw new Error(
-    `Unsupported bb-app config key "${rawKey}". Supported keys: ${supportedConfigKeysText()}`,
+    `Unsupported ${BRAND_CLI} config key "${rawKey}". Supported keys: ${supportedConfigKeysText()}`,
   );
 }
 
@@ -1715,17 +1714,19 @@ function formatManagedConfig(config: ManagedConfig): string {
       `customModels[${index}]=${customModel.providerId}:${customModel.model}`,
     );
   }
-  return lines.length > 0 ? `${lines.join("\n")}\n` : "No bb-app config set.\n";
+  return lines.length > 0
+    ? `${lines.join("\n")}\n`
+    : `No ${BRAND_CLI} config set.\n`;
 }
 
 function formatManagedEnv(config: ManagedEnvFile): string {
   const env = config.env;
   if (env === undefined) {
-    return "No bb-app env set.\n";
+    return `No ${BRAND_CLI} env set.\n`;
   }
   const keys = Object.keys(env).sort();
   if (keys.length === 0) {
-    return "No bb-app env set.\n";
+    return `No ${BRAND_CLI} env set.\n`;
   }
   return `${keys.map((key) => `${key}=<set>`).join("\n")}\n`;
 }
@@ -1803,12 +1804,18 @@ function removeClientSshTarget(
   const nextServers = { ...config.servers };
   if (hostId === undefined) {
     delete nextServers[serverOrigin];
-    return { runCommandEnabled: config.runCommandEnabled, servers: nextServers };
+    return {
+      runCommandEnabled: config.runCommandEnabled,
+      servers: nextServers,
+    };
   }
 
   const serverConfig = nextServers[serverOrigin];
   if (serverConfig === undefined) {
-    return { runCommandEnabled: config.runCommandEnabled, servers: nextServers };
+    return {
+      runCommandEnabled: config.runCommandEnabled,
+      servers: nextServers,
+    };
   }
   const nextHosts = { ...serverConfig.hosts };
   delete nextHosts[hostId];
@@ -1884,7 +1891,7 @@ function isStartupOnlyManagedKey(
 
 function printStartupOnlyChangeNotice(key: string): void {
   process.stdout.write(
-    `${key} is startup-only. The running process keeps its current value; a full bb-app restart is required to apply this change. Run \`bb-app stop && bb-app start\`, or restart the desktop app.\n`,
+    `${key} is startup-only. The running process keeps its current value; a full ${BRAND_CLI} restart is required to apply this change. Run \`${BRAND_CLI} stop && ${BRAND_CLI} start\`, or restart the desktop app.\n`,
   );
   if (key === "BB_SERVER_BIND_HOST") {
     process.stdout.write(
@@ -1962,14 +1969,14 @@ async function runConfigCommand(args: RunConfigCommandArgs): Promise<void> {
     );
     if (startupOnlyKeys.length > 0) {
       process.stdout.write(
-        `Startup-only settings currently configured (${startupOnlyKeys.join(", ")}) apply on the next full bb-app restart.\n`,
+        `Startup-only settings currently configured (${startupOnlyKeys.join(", ")}) apply on the next full ${BRAND_CLI} restart.\n`,
       );
     }
     return;
   }
   if (commandArgs[0] === CONFIG_UNSET_COMMAND) {
     if (commandArgs.length !== 2) {
-      throw new Error("Usage: bb-app config unset <key>");
+      throw new Error(`Usage: ${BRAND_CLI} config unset <key>`);
     }
     const key = resolveManagedConfigKey(commandArgs[1]);
     await mutateManagedConfig(args.dataDir, (current) =>
@@ -1982,7 +1989,7 @@ async function runConfigCommand(args: RunConfigCommandArgs): Promise<void> {
     return;
   }
   if (commandArgs[0] !== SET_COMMAND || commandArgs.length !== 3) {
-    throw new Error("Usage: bb-app config set <key> <value>");
+    throw new Error(`Usage: ${BRAND_CLI} config set <key> <value>`);
   }
 
   const value = commandArgs[2].trim();
@@ -2017,7 +2024,7 @@ async function runEnvCommand(args: RunEnvCommandArgs): Promise<void> {
   }
   if (commandArgs[0] === CONFIG_UNSET_COMMAND) {
     if (commandArgs.length !== 2) {
-      throw new Error("Usage: bb-app env unset <key>");
+      throw new Error(`Usage: ${BRAND_CLI} env unset <key>`);
     }
     const key = resolveManagedEnvKey(commandArgs[1]);
     await mutateManagedEnv(args.dataDir, (current) =>
@@ -2030,7 +2037,7 @@ async function runEnvCommand(args: RunEnvCommandArgs): Promise<void> {
     return;
   }
   if (commandArgs[0] !== SET_COMMAND || commandArgs.length !== 3) {
-    throw new Error("Usage: bb-app env set <key> <value>");
+    throw new Error(`Usage: ${BRAND_CLI} env set <key> <value>`);
   }
 
   const key = resolveManagedEnvKey(commandArgs[1]);
@@ -2095,14 +2102,14 @@ async function runClientCommand(args: RunClientCommandArgs): Promise<void> {
 
   if (commandArgs[0] !== CLIENT_SSH_TARGET_COMMAND) {
     throw new Error(
-      `Unsupported bb-app client command "${commandArgs[0]}". Use "run-command" or "ssh-target".`,
+      `Unsupported ${BRAND_CLI} client command "${commandArgs[0]}". Use "run-command" or "ssh-target".`,
     );
   }
 
   const subcommand = commandArgs[1];
   if (subcommand === CONFIG_LIST_COMMAND || subcommand === undefined) {
     if (commandArgs.length > 2) {
-      throw new Error("Usage: bb-app client ssh-target list [--json]");
+      throw new Error(`Usage: ${BRAND_CLI} client ssh-target list [--json]`);
     }
     process.stdout.write(
       formatClientSshTargets(
@@ -2116,7 +2123,7 @@ async function runClientCommand(args: RunClientCommandArgs): Promise<void> {
   if (subcommand === SET_COMMAND) {
     if (commandArgs.length !== 4) {
       throw new Error(
-        "Usage: bb-app client ssh-target set <server-origin> <ssh-target> [--host-id <id>]",
+        `Usage: ${BRAND_CLI} client ssh-target set <server-origin> <ssh-target> [--host-id <id>]`,
       );
     }
     const serverOrigin = commandArgs[2];
@@ -2140,7 +2147,7 @@ async function runClientCommand(args: RunClientCommandArgs): Promise<void> {
   if (subcommand === REMOVE_COMMAND) {
     if (commandArgs.length !== 3) {
       throw new Error(
-        "Usage: bb-app client ssh-target remove <server-origin> [--host-id <id>]",
+        `Usage: ${BRAND_CLI} client ssh-target remove <server-origin> [--host-id <id>]`,
       );
     }
     await mutateClientConfig(args.dataDir, (current) =>
@@ -2153,7 +2160,7 @@ async function runClientCommand(args: RunClientCommandArgs): Promise<void> {
   }
 
   throw new Error(
-    `Unsupported bb-app client ssh-target command "${subcommand}". Use list, set, or remove.`,
+    `Unsupported ${BRAND_CLI} client ssh-target command "${subcommand}". Use list, set, or remove.`,
   );
 }
 
@@ -2382,13 +2389,22 @@ export async function waitForServerHealth(
   args: WaitForServerHealthArgs,
 ): Promise<void> {
   const timeoutMs = args.timeoutMs ?? HEALTH_CHECK_TIMEOUT_MS;
-  const deadline = Date.now() + timeoutMs;
+  let deadline = Date.now() + timeoutMs;
+  const backupWatcher = createLauncherDbBackupWatcher(args);
   let foreignServerAnswered = false;
   const describeFailure = (reason: string): string =>
     foreignServerAnswered
-      ? `${reason}: another server is already answering at ${args.url}`
+      ? describeForeignServerFailure(reason, args.url)
       : reason;
-  while (Date.now() <= deadline) {
+  for (;;) {
+    if (Date.now() > deadline) {
+      const extension = backupWatcher?.() ?? null;
+      if (extension === null) {
+        break;
+      }
+      deadline =
+        Date.now() + (extension === "finished" ? timeoutMs : extension);
+    }
     if (args.childProcess && hasProcessExited(args.childProcess)) {
       throw new Error(
         describeFailure("Process exited before becoming healthy"),
@@ -2691,7 +2707,7 @@ function resolveHostDaemonCommand(
     return { kind: "join" };
   }
   throw new Error(
-    `bb-app host-daemon accepts no subcommand except ${HOST_DAEMON_JOIN_COMMAND}`,
+    `${BRAND_CLI} host-daemon accepts no subcommand except ${HOST_DAEMON_JOIN_COMMAND}`,
   );
 }
 
@@ -2769,7 +2785,7 @@ export async function runBundledCliCommand(
   const cliOverride =
     args.env[CLI_REEXEC_ENV_NAME] === "1"
       ? null
-      : (toOptionalString(args.env.BB_CLI) ?? null);
+      : resolveBbCliOverride(toOptionalString(args.env.BB_CLI));
   const launch = resolveBundledCliLaunch({
     args: args.args,
     bundledCliPath: join(args.context.daemonBundleDir, "bb"),
@@ -2827,7 +2843,7 @@ async function assertConfiguredServerBindHost(
       error instanceof Error
     ) {
       throw new Error(
-        `Invalid bb-app env at ${args.runtime.context.envFile}: ${error.message}`,
+        `Invalid ${BRAND_CLI} env at ${args.runtime.context.envFile}: ${error.message}`,
       );
     }
     throw error;
@@ -2932,7 +2948,7 @@ async function runHostDaemonOnly(args: RunHostDaemonOnlyArgs): Promise<void> {
     );
     process.stdout.write("\n");
     log(" ", dim("Run this command to request enrollment and start daemon:"));
-    log(" ", dim(`  bb-app host-daemon join --server-url ${serverUrl}`));
+    log(" ", dim(`  ${BRAND_CLI} host-daemon join --server-url ${serverUrl}`));
     process.stdout.write("\n");
     process.exitCode = 1;
     return;
@@ -3124,34 +3140,34 @@ function installTerminationSignalForwarding(
 }
 
 function printBbAppHelp(): void {
-  process.stdout.write(`bb-app
+  process.stdout.write(`${BRAND_CLI}
 
 Usage:
-  bb-app [--data-dir <path>] [--server-bind-host <host>] [--server-port <port>] [--host-daemon-port <port>] [--no-in-app-updates] [--bundled]
-  bb-app start
+  ${BRAND_CLI} [--data-dir <path>] [--server-bind-host <host>] [--server-port <port>] [--host-daemon-port <port>] [--no-in-app-updates] [--bundled]
+  ${BRAND_CLI} start
 
   --perf-diagnostics permits CPU profiles and detailed logs when the performanceDiagnostics experiment is also on.
-  Settings → Updates and bb updates app can update and restart bb. bb-app
+  Settings → Updates and ${BRAND_CLI} updates app can update and restart ${BRAND_CLI}. ${BRAND_CLI}
   runs the newest of this package and any version installed by an in-app
   update; --bundled runs this package regardless. --no-in-app-updates turns
   in-app updates off and runs this package.
 
-  bb-app stop
-  bb-app config set <key> <value>
-  bb-app config refresh
-  bb-app env set <key> <value>
-  bb-app client ssh-target set <server-origin> <ssh-target> [--host-id <id>]
-  bb-app host-daemon [--server-url <url>] [--host-daemon-port <port>] [--host-id <id>] [--enroll-key <key>] [--auto-update] [--supervise]
-  bb-app host-daemon join --server-url <url> [--host-daemon-port <port>] [--join-code <code> --host-id <id>] [--auto-update]
+  ${BRAND_CLI} stop
+  ${BRAND_CLI} config set <key> <value>
+  ${BRAND_CLI} config refresh
+  ${BRAND_CLI} env set <key> <value>
+  ${BRAND_CLI} client ssh-target set <server-origin> <ssh-target> [--host-id <id>]
+  ${BRAND_CLI} host-daemon [--server-url <url>] [--host-daemon-port <port>] [--host-id <id>] [--enroll-key <key>] [--auto-update] [--supervise]
+  ${BRAND_CLI} host-daemon join --server-url <url> [--host-daemon-port <port>] [--join-code <code> --host-id <id>] [--auto-update]
 
   --supervise restarts the host daemon when it crashes or installs an
   update, for machines where no service manager restarts it. A daemon
   that stops on purpose (exit 0) is not restarted.
 
 CLI:
-  npx --package bb-app bb <command>
-  Settings → General → bb CLI, or bb settings cli-command install,
-  installs the bb CLI for use outside bb.
+  ${BRAND_CLI} <command>
+  Settings → General → ${BRAND_CLI} CLI, or ${BRAND_CLI} settings cli-command install,
+  installs the ${BRAND_CLI} CLI for use outside ${BRAND_CLI}.
 `);
 }
 
@@ -3188,6 +3204,7 @@ export async function startFullStackServerProcess(
   try {
     await waitForServerHealth({
       childProcess: serverRun.childProcess,
+      dataDir: args.context.dataDir,
       expectedLaunchId: launchId,
       url: `${args.context.serverUrl}/health`,
     });
@@ -3219,6 +3236,7 @@ async function startDaemonProcess(
     processName: "daemon",
   });
   args.processes.daemonRun = daemonRun;
+  await recordSpawnedDaemon(args.context, daemonRun.childProcess.pid);
 
   try {
     const expectedHostId = await requireExpectedHostDaemonId({
@@ -3549,7 +3567,7 @@ function printMovedModeReadyOutput(args: PrintMovedModeReadyOutputArgs): void {
   log(
     " ",
     dim(
-      "This computer stays connected only while bb-app runs. Run `bb server install-machine-service` to keep it connected with a background service.",
+      `This computer stays connected only while ${BRAND_CLI} runs. Run \`${BRAND_CLI} server install-machine-service\` to keep it connected with a background service.`,
     ),
   );
   log(" ", dim("Press Ctrl+C to stop"));
@@ -3862,7 +3880,7 @@ async function stopAppUpdateShim(dataDir: string): Promise<boolean> {
   }
   log(
     green("✓"),
-    `Stopped bb (pid ${String(shim.pid)})${result.usedKill ? " with SIGKILL" : ""}`,
+    `Stopped ${BRAND_CLI} (pid ${String(shim.pid)})${result.usedKill ? " with SIGKILL" : ""}`,
   );
   return true;
 }
@@ -3873,7 +3891,7 @@ async function runStopCommand(args: { dataDir: string }): Promise<void> {
   }
   const runtimeFile = await readBbAppRuntimeFile(args.dataDir);
   if (runtimeFile === null) {
-    log(dim("●"), `No running bb recorded in ${args.dataDir}`);
+    log(dim("●"), `No running ${BRAND_CLI} recorded in ${args.dataDir}`);
     return;
   }
 
@@ -3893,7 +3911,7 @@ async function runStopCommand(args: { dataDir: string }): Promise<void> {
     });
     log(
       dim("●"),
-      `bb was not running (removed a stale record of pid ${String(runtimeFile.pid)})`,
+      `${BRAND_CLI} was not running (removed a stale record of pid ${String(runtimeFile.pid)})`,
     );
     return;
   }
@@ -3902,7 +3920,7 @@ async function runStopCommand(args: { dataDir: string }): Promise<void> {
     const detail =
       result.reason === "start-time"
         ? "started at a different time than the record"
-        : "does not look like bb";
+        : `does not look like ${BRAND_CLI}`;
     process.stderr.write(
       `Process ${String(runtimeFile.pid)} ${detail}, so it was left alone.\n`,
     );
@@ -3912,7 +3930,7 @@ async function runStopCommand(args: { dataDir: string }): Promise<void> {
 
   if (result.kind === "still-running") {
     process.stderr.write(
-      `bb (pid ${String(runtimeFile.pid)}) did not stop, even after SIGKILL.\n`,
+      `${BRAND_CLI} (pid ${String(runtimeFile.pid)}) did not stop, even after SIGKILL.\n`,
     );
     process.exitCode = 1;
     return;
@@ -3924,7 +3942,7 @@ async function runStopCommand(args: { dataDir: string }): Promise<void> {
   });
   log(
     green("✓"),
-    `Stopped bb (pid ${String(runtimeFile.pid)})${result.usedKill ? " with SIGKILL" : ""}`,
+    `Stopped ${BRAND_CLI} (pid ${String(runtimeFile.pid)})${result.usedKill ? " with SIGKILL" : ""}`,
   );
 }
 
@@ -4080,7 +4098,9 @@ export async function runBbApp(
     return;
   }
   if (command.kind === "invalid") {
-    process.stderr.write(`Unknown bb-app command: ${command.command}\n\n`);
+    process.stderr.write(
+      `Unknown ${BRAND_CLI} command: ${command.command}\n\n`,
+    );
     printBbAppHelp();
     process.exitCode = 1;
     return;
@@ -4240,6 +4260,10 @@ export async function runBbApp(
 
   if (existsSync(runtime.context.daemonLockDir)) {
     warnExistingDaemonLock(runtime.context.daemonLockDir);
+  }
+
+  if (await refuseWhenPortsHeldByOthers({ context, serverListenerUrl })) {
+    return;
   }
 
   const runtimeRecordOwned = await claimBbAppRuntimeFile({

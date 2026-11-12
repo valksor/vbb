@@ -13,6 +13,7 @@ import {
 } from "../../../src/services/plugins/plugin-service.js";
 import { createNoopTelemetryService } from "../../../src/services/system/telemetry.js";
 import { testLogger } from "../../helpers/test-app.js";
+import { brandCommand } from "@bb/config/brand";
 
 const logger = testLogger as unknown as Logger;
 const fixtureRoot = resolve(
@@ -184,13 +185,13 @@ describe("plugin safe mode", () => {
     await expect(
       service.installPath(await writePathPlugin(workDir, "beta")),
     ).rejects.toThrow(
-      'plugin safe mode is on; turn it off with `bb plugin safe-mode off` before you install "beta"',
+      `plugin safe mode is on; turn it off with \`${brandCommand("plugin safe-mode off")}\` before you install "beta"`,
     );
     expect(entry("beta")).toBeUndefined();
     await expect(service.applyUpdate("alpha")).resolves.toEqual({
       ok: false,
       error:
-        'plugin safe mode is on; turn it off with `bb plugin safe-mode off` before you update "alpha"',
+        `plugin safe mode is on; turn it off with \`${brandCommand("plugin safe-mode off")}\` before you update "alpha"`,
     });
 
     await service.setSafeMode(false);

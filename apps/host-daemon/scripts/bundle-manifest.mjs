@@ -56,6 +56,20 @@ export const bundleTargets = [
     splitting: true,
   },
   {
+    banner: NODE_ESM_REQUIRE_BANNER,
+    entryPoint: resolve(
+      workspaceRoot,
+      "packages",
+      "bb-app",
+      "src",
+      "bin",
+      "vbb-sibling.fork.ts",
+    ),
+    executable: true,
+    label: "vbb cli",
+    outfile: resolve(packageRoot, "dist", "vbb"),
+  },
+  {
     // Forked child that runs @parcel/watcher in isolation (BB_WATCHER_SUBPROCESS=1).
     // Emitted next to the daemon bundle so fork-channel resolves it as a sibling.
     banner: NODE_ESM_REQUIRE_BANNER,

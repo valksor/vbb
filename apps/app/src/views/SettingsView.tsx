@@ -24,6 +24,7 @@ import {
   type FaviconColorPreference,
   type PluginThemeMeta,
 } from "@bb/domain";
+import { BRAND_PRODUCT, brandCommand } from "@bb/domain/plugin-cli";
 import type {
   WorkspaceOpenTarget,
   WorkspaceOpenTargetId,
@@ -202,6 +203,7 @@ interface GeneralSettingsSectionProps {
 interface PrivacySettingsSectionProps {
   onStreamerModeChange: (enabled: boolean) => void;
   streamerMode: boolean;
+  telemetryAvailable: boolean;
   telemetryEnabled: boolean;
   onTelemetryEnabledChange: (enabled: boolean) => void;
   disabled: boolean;
@@ -272,7 +274,7 @@ const SETTINGS_DROPDOWN_CONTENT_CLASS =
   "min-w-[var(--radix-dropdown-menu-trigger-width)]";
 
 const CREATE_CUSTOM_PALETTE_PROMPT =
-  "Create a custom bb palette. First run `bb theme dir` to find the custom theme directory. Ask me for the palette name and visual direction, then create `<theme-dir>/<name>/theme.css` with light and dark theme variables compatible with bb's theme tokens.";
+  `Create a custom ${BRAND_PRODUCT} palette. First run \`${brandCommand("theme dir")}\` to find the custom theme directory. Ask me for the palette name and visual direction, then create \`<theme-dir>/<name>/theme.css\` with light and dark theme variables compatible with ${BRAND_PRODUCT}'s theme tokens.`;
 const PALETTE_SETTING_DESCRIPTION =
   "Palettes change bb's colors, including syntax colors in diffs and file previews. Choose a built-in palette or create one from a prompt.";
 
@@ -533,10 +535,10 @@ export function LocalOpenTargetSettingsSection({
     const accessDenied = accessState === "denied";
     const accessAvailable = accessState === "available";
     const descriptionText = accessDenied
-      ? "Your browser blocked access to bb on this device. Allow local network access for this site in browser settings, then reload bb."
+      ? `Your browser blocked access to ${BRAND_PRODUCT} on this device. Allow local network access for this site in browser settings, then reload ${BRAND_PRODUCT}.`
       : accessAvailable
-        ? "bb couldn’t connect to its local editor helper. Make sure the bb desktop app or CLI is running on this device, then retry. If it is already running, a remote browser origin may need to be configured."
-        : "Connect this browser to bb on this device so it can discover installed editors. bb only contacts the local helper after you choose Enable; your browser may ask for local network access.";
+        ? `${BRAND_PRODUCT} couldn’t connect to its local editor helper. Make sure the ${BRAND_PRODUCT} desktop app or CLI is running on this device, then retry. If it is already running, a remote browser origin may need to be configured.`
+        : `Connect this browser to ${BRAND_PRODUCT} on this device so it can discover installed editors. ${BRAND_PRODUCT} only contacts the local helper after you choose Enable; your browser may ask for local network access.`;
     const buttonLabel = accessRequestPending
       ? accessAvailable
         ? "Retrying…"
@@ -670,7 +672,7 @@ function ManagedBranchPrefixSetting({
       label={MANAGED_BRANCH_PREFIX_SETTING_LABEL}
       description={
         valid ? (
-          `bb puts this in front of every branch it creates for a worktree, such as ${draft}${MANAGED_BRANCH_PREFIX_EXAMPLE_SLUG}. Leave it empty for no prefix.`
+          `${BRAND_PRODUCT} puts this in front of every branch it creates for a worktree, such as ${draft}${MANAGED_BRANCH_PREFIX_EXAMPLE_SLUG}. Leave it empty for no prefix.`
         ) : (
           <span className="text-destructive" role="alert">
             This prefix cannot start a valid git branch name.
@@ -1046,7 +1048,7 @@ export function GeneralSettingsSection({
           {desktopBrowserAvailable ? (
             <SettingsWithControl
               label={IN_APP_BROWSER_LINK_SETTING_LABEL}
-              description="Open web links inside bb."
+              description={`Open web links inside ${BRAND_PRODUCT}.`}
             >
               <Switch
                 checked={openLinksInAppBrowser}
@@ -1107,6 +1109,7 @@ export function PrivacySettingsSection({
   onEnabledChange,
   streamerMode,
   onStreamerModeChange,
+  telemetryAvailable,
   telemetryEnabled,
   onTelemetryEnabledChange,
 }: PrivacySettingsSectionProps) {
@@ -1125,17 +1128,19 @@ export function PrivacySettingsSection({
           />
         </SettingsWithControl>
 
-        <SettingsWithControl
-          label="Share anonymous usage data"
-          description="Send anonymous usage data, such as app starts, setup progress and feature use, to help improve bb. Turning this off takes effect immediately for this server."
-        >
-          <Switch
-            checked={telemetryEnabled}
-            disabled={disabled}
-            onCheckedChange={onTelemetryEnabledChange}
-            aria-label="Share anonymous usage data"
-          />
-        </SettingsWithControl>
+        {telemetryAvailable ? (
+          <SettingsWithControl
+            label="Share anonymous usage data"
+            description={`Send anonymous usage data, such as app starts, setup progress and feature use, to help improve ${BRAND_PRODUCT}. Turning this off takes effect immediately for this server.`}
+          >
+            <Switch
+              checked={telemetryEnabled}
+              disabled={disabled}
+              onCheckedChange={onTelemetryEnabledChange}
+              aria-label="Share anonymous usage data"
+            />
+          </SettingsWithControl>
+        ) : null}
 
         <SettingsWithControl
           label={DIAGNOSTIC_EVENTS_SETTING_LABEL}
@@ -1170,7 +1175,7 @@ const EXPERIMENT_DEFINITIONS: Record<
   keyedPluginCss: {
     label: "Faster styles inside plugins",
     description:
-      "Load each plugin's stylesheet so the browser can skip it inside other plugins' UI, such as the sidebar and composer, which makes style updates there cheaper. bb marks plugin UI that a plugin labeled the old way so its styles still apply. Applies after a reload.",
+      `Load each plugin's stylesheet so the browser can skip it inside other plugins' UI, such as the sidebar and composer, which makes style updates there cheaper. ${BRAND_PRODUCT} marks plugin UI that a plugin labeled the old way so its styles still apply. Applies after a reload.`,
   },
   performanceDiagnostics: {
     label: "Server performance diagnostics",
@@ -1191,12 +1196,12 @@ const EXPERIMENT_DEFINITIONS: Record<
   serverMove: {
     label: "Server move",
     description:
-      "Move the bb server to another machine from Settings → Machines, and export or import server data with bb server.",
+      `Move the ${BRAND_PRODUCT} server to another machine from Settings → Machines, and export or import server data with ${brandCommand("server")}.`,
   },
   skipFocusedThreadNotifications: {
     label: "Skip notifications for the thread you're viewing",
     description:
-      "Don't show a system notification for a thread that is open in a visible, focused bb window or tab. Other threads, and the same thread in a window you're not using, still notify.",
+      `Don't show a system notification for a thread that is open in a visible, focused ${BRAND_PRODUCT} window or tab. Other threads, and the same thread in a window you're not using, still notify.`,
   },
   threadContextCard: {
     label: "Thread context card",
@@ -1533,6 +1538,11 @@ export function SettingsView() {
         <CliSkillsSettingsSection />
         <VoiceInputSettingsSection />
         <PrivacySettingsSection
+          telemetryAvailable={
+            systemConfigQuery.data === undefined
+              ? false
+              : (systemConfigQuery.data.telemetryAvailable ?? true)
+          }
           telemetryEnabled={generalSettings.telemetryEnabled}
           onTelemetryEnabledChange={(enabled) =>
             updateGeneralSettingsMutation.mutate({

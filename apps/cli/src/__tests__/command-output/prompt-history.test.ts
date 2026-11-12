@@ -56,7 +56,7 @@ describe("bb prompt-history command output", () => {
       "2026-10-01T12:00:00.000Z  thr_1   Fix the login flow [file spec.md]",
     );
     expect(output).toContain(
-      "Next page: bb prompt-history list --cursor abc --limit 1",
+      "Next page: vbb prompt-history list --cursor abc --limit 1",
     );
   });
 });

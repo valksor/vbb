@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useState } from "react";
 import { arrayMove } from "@dnd-kit/sortable";
 import {
@@ -317,7 +318,7 @@ export function ProvidersSettingsSection({
     <>
       <SettingsSection
         title="Providers"
-        description="Choose which agents you use in BB. Drag to reorder them in provider pickers."
+        description={`Choose which agents you use in ${BRAND_PRODUCT}. Drag to reorder them in provider pickers.`}
       >
         {providersQuery.isPending ? (
           <p className="text-sm text-muted-foreground">Loading providers…</p>

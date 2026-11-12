@@ -266,6 +266,8 @@ cp "${bbAppTemplatePath}" "$prefix/bin/bb-app"
 chmod +x "$prefix/bin/bb-app"
 cp "${bbAppTemplatePath}" "$prefix/bin/bb"
 chmod +x "$prefix/bin/bb"
+cp "${bbAppTemplatePath}" "$prefix/bin/vbb"
+chmod +x "$prefix/bin/vbb"
 mkdir -p "$prefix/lib/node_modules/bb-app/host-daemon/dist"
 printf '%s\n' 'fixture' >"$prefix/lib/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs"
 for module in node-pty @parcel/watcher; do
@@ -285,16 +287,32 @@ function writeEnrollingBbApp(
   statusServerUrl?: string,
   daemonHoldSource?: string,
 ): void {
+  const template = join(fixture.dataDir, "bb-app-template");
   writeExecutable(
-    join(fixture.binDir, "bb-app"),
-    createEnrollingBbAppScript({
-      hostId,
-      invocationPath,
-      statusServerUrl,
-      daemonHoldSource,
-    }),
+    template,
+    createEnrollingBbAppScript({ hostId, invocationPath, statusServerUrl, daemonHoldSource }),
   );
-  writeEnrollingBb(fixture, hostId);
+  writeExecutable(
+    join(fixture.binDir, "npm"),
+    `#!/bin/sh
+prefix=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --prefix ]; then prefix=$2; shift 2; else shift; fi
+done
+[ -n "$prefix" ] || exit 2
+mkdir -p "$prefix/bin"
+for name in bb-app bb vbb; do
+  cp "${template}" "$prefix/bin/$name"
+  chmod +x "$prefix/bin/$name"
+done
+mkdir -p "$prefix/lib/node_modules/bb-app/host-daemon/dist"
+printf '%s\n' 'fixture' >"$prefix/lib/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs"
+for module in node-pty @parcel/watcher; do
+  mkdir -p "$prefix/lib/node_modules/bb-app/node_modules/$module"
+  printf '%s\n' 'module.exports = {};' >"$prefix/lib/node_modules/bb-app/node_modules/$module/index.js"
+done
+`,
+  );
 }
 
 function writeEnrollingBb(
@@ -369,15 +387,14 @@ exec '${process.execPath}' "$@"
 `,
       );
       writeExecutable(join(fixture.binDir, "id"), `#!/bin/sh\necho ${uid}\n`);
-      writeExecutable(join(fixture.binDir, "npm"), "#!/bin/sh\nexit 19\n");
-      writeCurlArtifactMock(fixture, 404);
+      writeCurlArtifactMock(fixture, 200);
       const result = runScript(BOOTSTRAP_ARGS, fixture, {
         HOME: unset ? undefined : fixture.homeDir,
       });
       expect(result.status).not.toBe(0);
       expect(result.stderr).not.toContain("HOME");
       expect(existsSync(join(fixture.dataDir, "resolved-home"))).toBe(unset);
-      expect(existsSync(join(fixture.homeDir, ".local/bin/bb"))).toBe(true);
+      expect(existsSync(join(fixture.homeDir, ".local/bin/vbb"))).toBe(true);
       expect(existsSync(join(fixture.dataDir, "auth.json"))).toBe(false);
     },
   );
@@ -455,7 +472,7 @@ exec '${process.execPath}' "$@"
     mkdirSync(serviceDir, { recursive: true });
     writeFileSync(
       servicePath,
-      `[Service]\nEnvironment="BB_DATA_DIR=${dataDir}"\n`,
+      `[Service]\nEnvironment="BB_DATA_DIR=${dataDir}"\nEnvironment="BB_PRODUCT=vbb"\n`,
     );
     writeExecutable(
       join(fixture.binDir, "uname"),
@@ -486,6 +503,49 @@ exec '${process.execPath}' "$@"
     );
   });
 
+  it("refuses to stop or uninstall a service vbb did not write, and leaves it alone", () => {
+    const fixture = createFixture();
+    mkdirSync(join(fixture.homeDir, ".bb-machines", "official"), {
+      recursive: true,
+    });
+    const dataDir = realpathSync(
+      join(fixture.homeDir, ".bb-machines", "official"),
+    );
+    writeJoinedState({ ...fixture, dataDir });
+    writeFileSync(join(dataDir, "host-daemon-port"), "40000\n");
+    const serviceDir = join(fixture.homeDir, ".config", "systemd", "user");
+    const servicePath = join(
+      serviceDir,
+      "bb-host-daemon-machine-getbb-app-host-test.service",
+    );
+    mkdirSync(serviceDir, { recursive: true });
+    const definition = `[Service]\nEnvironment="BB_DATA_DIR=${dataDir}"\n`;
+    writeFileSync(servicePath, definition);
+    writeExecutable(
+      join(fixture.binDir, "uname"),
+      "#!/bin/sh\nprintf '%s\\n' Linux\n",
+    );
+    const systemctlLog = join(fixture.homeDir, "systemctl.log");
+    writeExecutable(
+      join(fixture.binDir, "systemctl"),
+      `#!/bin/sh\nprintf '%s\\n' "$*" >>${JSON.stringify(systemctlLog)}\n`,
+    );
+
+    for (const action of ["--stop", "--uninstall"]) {
+      const result = runScript(
+        [action, "--host-id", "host-test", "--data-dir", dataDir],
+        fixture,
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        `A machine service vbb did not write (official bb or an older build) uses this data dir (${dataDir}). Remove it there first, or use a separate data dir.`,
+      );
+    }
+    expect(existsSync(systemctlLog)).toBe(false);
+    expect(existsSync(dataDir)).toBe(true);
+    expect(readFileSync(servicePath, "utf8")).toBe(definition);
+  });
+
   it("stops and uninstalls a Linux service after a server move rewrote its server URL", () => {
     const fixture = createFixture();
     mkdirSync(join(fixture.homeDir, ".bb-machines", "machine.getbb.app"), {
@@ -506,7 +566,7 @@ exec '${process.execPath}' "$@"
     mkdirSync(serviceDir, { recursive: true });
     writeFileSync(
       servicePath,
-      `[Service]\nExecStart="node" "bb-app" host-daemon --server-url "https://desk.tailnet.example:38886"\nEnvironment="BB_DATA_DIR=${dataDir}"\n`,
+      `[Service]\nExecStart="node" "bb-app" host-daemon --server-url "https://desk.tailnet.example:38886"\nEnvironment="BB_DATA_DIR=${dataDir}"\nEnvironment="BB_PRODUCT=vbb"\n`,
     );
     writeFileSync(
       join(serviceDir, otherServiceName),
@@ -562,7 +622,7 @@ exec '${process.execPath}' "$@"
     mkdirSync(agentDir, { recursive: true });
     writeFileSync(
       agentPath,
-      `<plist><dict><key>EnvironmentVariables</key><dict><key>BB_DATA_DIR</key><string>${dataDir}</string></dict></dict></plist>\n`,
+      `<plist><dict><key>EnvironmentVariables</key><dict><key>BB_DATA_DIR</key><string>${dataDir}</string><key>BB_PRODUCT</key><string>vbb</string></dict></dict></plist>\n`,
     );
     writeExecutable(join(fixture.binDir, "uname"), "#!/bin/sh\necho Darwin\n");
     const launchctlLog = join(fixture.homeDir, "launchctl.log");
@@ -600,7 +660,7 @@ exec '${process.execPath}' "$@"
     ]) {
       writeFileSync(
         join(serviceDir, serviceName),
-        `[Service]\nEnvironment="BB_DATA_DIR=${dataDir}"\n`,
+        `[Service]\nEnvironment="BB_DATA_DIR=${dataDir}"\nEnvironment="BB_PRODUCT=vbb"\n`,
       );
     }
     writeExecutable(
@@ -662,14 +722,16 @@ exec '${process.execPath}' "$@"
       "older",
       "npm",
       "bin",
-      "bb",
+      "vbb",
     );
     mkdirSync(dirname(olderCli), { recursive: true });
     writeExecutable(olderCli, "#!/bin/sh\necho wrong-installation\n");
-    const installedCli = join(fixture.dataDir, "npm", "bin", "bb");
+    writeFileSync(join(dirname(olderCli), "..", "..", "vbb-machine"), "");
+    const installedCli = join(fixture.dataDir, "npm", "bin", "vbb");
     mkdirSync(dirname(installedCli), { recursive: true });
     writeExecutable(installedCli, '#!/bin/sh\nprintf "%s" "$BB_DATA_DIR"\n');
-    const shim = join(fixture.homeDir, ".local", "bin", "bb");
+    writeFileSync(join(fixture.dataDir, "vbb-machine"), "");
+    const shim = join(fixture.homeDir, ".local", "bin", "vbb");
     const explicit = spawnSync(
       shim,
       ["machine", "uninstall", "--host-id", "host-test"],
@@ -776,7 +838,7 @@ exec '${process.execPath}' "$@"
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Could not install bb-app");
-    const shim = join(fixture.homeDir, ".local", "bin", "bb");
+    const shim = join(fixture.homeDir, ".local", "bin", "vbb");
     expect(existsSync(shim)).toBe(true);
     const cleanup = spawnSync(
       shim,
@@ -792,7 +854,7 @@ exec '${process.execPath}' "$@"
     "enrolls privately with portable service selection (%j)",
     ({ container }) => {
       const fixture = createFixture();
-      writeCurlArtifactMock(fixture, 404);
+      writeCurlArtifactMock(fixture, 200);
       writeEnrollingBbApp(
         fixture,
         join(fixture.dataDir, "daemon-invocation"),
@@ -847,15 +909,15 @@ fs.writeFileSync(path.join(process.env.BB_DATA_DIR, "config.json"), JSON.stringi
         "private-bootstrap-test",
       );
       expect(
-        spawnSync("sh", ["-n", join(fixture.homeDir, ".local/bin/bb")]).status,
+        spawnSync("sh", ["-n", join(fixture.homeDir, ".local/bin/vbb")]).status,
       ).toBe(0);
     },
   );
 
-  it("uses bb-app from PATH and enrolls from the private bootstrap bundle", () => {
+  it("installs the server package and enrolls from the private bootstrap bundle", () => {
     const fixture = createFixture();
     const invocationPath = join(fixture.dataDir, "invocation");
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
     writeEnrollingBbApp(fixture, invocationPath);
     const result = runScript(BOOTSTRAP_ARGS, fixture, {
       BB_INSTALL_SKIP_SERVICE: "1",
@@ -890,7 +952,7 @@ fs.writeFileSync(path.join(process.env.BB_DATA_DIR, "config.json"), JSON.stringi
     const fixture = createFixture();
     const invocationPath = join(fixture.dataDir, "invocation");
     const daemonPidPath = join(fixture.dataDir, "install-daemon.pid");
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
     writeEnrollingBbApp(fixture, invocationPath);
     writeJoinedState(fixture);
 
@@ -917,7 +979,7 @@ fs.writeFileSync(path.join(process.env.BB_DATA_DIR, "config.json"), JSON.stringi
     const invocationPath = join(fixture.dataDir, "invocation");
     const daemonPidPath = join(fixture.dataDir, "install-daemon.pid");
     const lifeline = await createProcessLifeline();
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
     writeEnrollingBbApp(
       fixture,
       invocationPath,
@@ -973,7 +1035,7 @@ fs.writeFileSync(path.join(process.env.BB_DATA_DIR, "config.json"), JSON.stringi
   it("accepts the daemon's normalized loopback server URL", () => {
     const fixture = createFixture();
     const invocationPath = join(fixture.dataDir, "invocation");
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
     writeEnrollingBbApp(
       fixture,
       invocationPath,
@@ -1140,17 +1202,18 @@ fs.writeFileSync(path.join(process.env.BB_DATA_DIR, "config.json"), JSON.stringi
     );
   });
 
-  it("falls back to npm only when the server artifact returns 404", () => {
+  it("fails closed instead of installing from the npm registry when the server artifact returns 404", () => {
     const fixture = createFixture();
     writeServerInstallTools(fixture, 404);
     const result = runScript(BOOTSTRAP_ARGS, fixture, {
       BB_INSTALL_SKIP_SERVICE: "1",
     });
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(readFileSync(join(fixture.dataDir, "npm.log"), "utf8")).toMatch(
-      /^install -g --allow-scripts=better-sqlite3,node-pty,@parcel\/watcher --prefix \/.*\/data\/npm bb-app\n$/u,
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "Could not download the server's bb-app package from https://machine.getbb.app/install/bb-app.tgz (HTTP 404). Check that this vbb server is reachable from this machine and serves /install/bb-app.tgz, then run the install command again.",
     );
+    expect(existsSync(join(fixture.dataDir, "npm.log"))).toBe(false);
   });
 
   it("fails loudly when npm skipped the native add-on install scripts", () => {
@@ -1191,7 +1254,7 @@ fs.writeFileSync(path.join(process.env.BB_DATA_DIR, "config.json"), JSON.stringi
 
   it("refuses a data dir enrolled for a different host instead of faking success", () => {
     const fixture = createFixture();
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
     writeExecutable(join(fixture.binDir, "bb-app"), "#!/bin/sh\nexit 99\n");
     writeEnrollingBb(fixture);
     writeJoinedState(fixture, "https://machine.getbb.app", "host-other");
@@ -1280,6 +1343,7 @@ fi
     expect(plist).toContain(
       `<key>BB_DATA_DIR</key><string>${fixture.dataDir}</string>`,
     );
+    expect(plist).toContain("<key>BB_PRODUCT</key><string>vbb</string>");
     expect(plist).toContain("<string>--auto-update</string>");
     expect(plist).toContain("<string>https://machine.getbb.app</string>");
   });
@@ -1372,7 +1436,7 @@ fi
     });
     const fixture = createFixture();
     const invocationPath = join(fixture.dataDir, "invocation");
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
     writeEnrollingBbApp(fixture, invocationPath);
 
     try {
@@ -1400,14 +1464,38 @@ fi
 
   it("reports periodic progress while a host daemon is still joining", () => {
     const fixture = createFixture();
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
+    const sleeper = join(fixture.dataDir, "sleeper");
     writeExecutable(
-      join(fixture.binDir, "bb-app"),
+      sleeper,
       `#!/usr/bin/env node
 setInterval(() => {}, 1000);
 `,
     );
-    writeEnrollingBb(fixture);
+    const enroller = join(fixture.dataDir, "enroller");
+    writeExecutable(
+      enroller,
+      createEnrollingBbAppScript({ hostId: "host-test" }),
+    );
+    writeExecutable(
+      join(fixture.binDir, "npm"),
+      `#!/bin/sh
+prefix=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --prefix ]; then prefix=$2; shift 2; else shift; fi
+done
+mkdir -p "$prefix/bin"
+cp "${sleeper}" "$prefix/bin/bb-app"
+cp "${enroller}" "$prefix/bin/vbb"
+chmod +x "$prefix/bin/bb-app" "$prefix/bin/vbb"
+mkdir -p "$prefix/lib/node_modules/bb-app/host-daemon/dist"
+printf '%s\\n' 'fixture' >"$prefix/lib/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs"
+for module in node-pty @parcel/watcher; do
+  mkdir -p "$prefix/lib/node_modules/bb-app/node_modules/$module"
+  printf '%s\\n' 'module.exports = {};' >"$prefix/lib/node_modules/bb-app/node_modules/$module/index.js"
+done
+`,
+    );
     writeExecutable(join(fixture.binDir, "sleep"), "#!/bin/sh\nexit 0\n");
 
     const result = runScript(BOOTSTRAP_ARGS, fixture, {
@@ -1543,7 +1631,7 @@ fi
       `<plist><dict>
 <key>Label</key><string>app.getbb.host-daemon.machine-getbb-app</string>
 <key>ProgramArguments</key><array><string>host-daemon</string><string>--host-daemon-port</string><string>45122</string></array>
-<key>EnvironmentVariables</key><dict><key>BB_DATA_DIR</key><string>${fixture.dataDir}</string></dict>
+<key>EnvironmentVariables</key><dict><key>BB_DATA_DIR</key><string>${fixture.dataDir}</string><key>BB_PRODUCT</key><string>vbb</string></dict>
 </dict></plist>
 `,
     );
@@ -1595,7 +1683,7 @@ fi
       existingServiceFile,
       `<plist><dict>
 <key>Label</key><string>app.getbb.host-daemon.machine-getbb-app</string>
-<key>EnvironmentVariables</key><dict><key>BB_DATA_DIR</key><string>${fixture.dataDir}</string></dict>
+<key>EnvironmentVariables</key><dict><key>BB_DATA_DIR</key><string>${fixture.dataDir}</string><key>BB_PRODUCT</key><string>vbb</string></dict>
 </dict></plist>
 `,
     );
@@ -1750,7 +1838,7 @@ printf '%s\n' "$*" >>"${join(fixture.dataDir, "launchctl.log")}"
       `ExecStart="${join(fnmDir, "aliases/default/bin/node")}" `,
     );
     expect(
-      readFileSync(join(fixture.homeDir, ".local/bin/bb"), "utf8"),
+      readFileSync(join(fixture.homeDir, ".local/bin/vbb"), "utf8"),
     ).toContain(`PATH='${join(fnmDir, "aliases/default/bin")}':"$PATH"`);
   });
 
@@ -1823,7 +1911,7 @@ fi
   it("fails before joining when the systemd user bus is unavailable on a systemd host", () => {
     const fixture = createFixture();
     const invocationPath = join(fixture.dataDir, "invocation");
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
     writeEnrollingBbApp(fixture, invocationPath);
     writeUnreachableUserBus(fixture, "systemd");
 
@@ -1843,7 +1931,7 @@ fi
   it("runs a detached daemon on Linux without systemd as init", () => {
     const fixture = createFixture();
     const invocationPath = join(fixture.dataDir, "invocation");
-    writeCurlArtifactMock(fixture, 404);
+    writeCurlArtifactMock(fixture, 200);
     writeEnrollingBbApp(fixture, invocationPath);
     writeUnreachableUserBus(fixture, "tini");
 
@@ -1949,6 +2037,7 @@ fi
       `[Service]
 ExecStart="node" "bb-app" host-daemon --auto-update --host-daemon-port "45123" --server-url "https://machine.getbb.app"
 Environment="BB_DATA_DIR=${fixture.dataDir}"
+Environment="BB_PRODUCT=vbb"
 `,
     );
     writeExecutable(

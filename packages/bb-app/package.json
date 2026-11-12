@@ -41,6 +41,7 @@
   "bin": {
     "bb-app": "dist/bb-app.js",
     "bb": "dist/bb.js",
+    "vbb": "dist/vbb.js",
     "bb-server": "dist/bb-server.js",
     "bb-host-daemon": "dist/bb-host-daemon.js"
   },
@@ -49,6 +50,8 @@
     "dist",
     "host-daemon/dist/bb",
     "host-daemon/dist/bb.cmd",
+    "host-daemon/dist/vbb",
+    "host-daemon/dist/vbb.cmd",
     "host-daemon/dist/bb-chunks",
     "host-daemon/dist/bb-parcel-watcher-child.mjs",
     "host-daemon/dist/bb-plugin-host-worker.mjs",

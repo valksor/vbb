@@ -22,7 +22,7 @@ describe("bb environment command output", () => {
     expect(help).not.toContain("squash-merge");
   });
 
-  it("bb environment providers lists selectable ids and required inputs", async () => {
+  it("vbb environment providers lists selectable ids and required inputs", async () => {
     stubServerApi({
       "v1.system.environment-providers.$get": vi.fn(async () => ({
         providers: [
@@ -79,7 +79,7 @@ describe("bb environment command output", () => {
     ]);
   });
 
-  it("bb environment providers requests eligibility for a project and machine", async () => {
+  it("vbb environment providers requests eligibility for a project and machine", async () => {
     const getProviders = vi.fn(async () => ({ providers: [] }));
     stubServerApi({
       "v1.hosts.$get": vi.fn(async () => [
@@ -113,7 +113,7 @@ describe("bb environment command output", () => {
     });
   });
 
-  it("bb environment providers prints each provider's availability on the chosen machine", async () => {
+  it("vbb environment providers prints each provider's availability on the chosen machine", async () => {
     const provider = {
       displayName: "Provider",
       description: "Prepare a workspace for this thread.",
@@ -184,7 +184,7 @@ describe("bb environment command output", () => {
     ]);
   });
 
-  it("bb environment list names the provider that produced each row", async () => {
+  it("vbb environment list names the provider that produced each row", async () => {
     const list = vi.fn(async () => [
       fixtures.makeEnvironment({
         id: "env-worktree",
@@ -211,7 +211,7 @@ describe("bb environment command output", () => {
   });
 
   it.each(["--limit", "--offset"])(
-    "bb environment list names invalid %s as a non-negative integer",
+    "vbb environment list names invalid %s as a non-negative integer",
     async (flag) => {
       const list = vi.fn(async () => []);
       stubServerApi({ "v1.environments.$get": list });
@@ -227,7 +227,7 @@ describe("bb environment command output", () => {
     },
   );
 
-  it("bb environment delete reports requested cleanup and its lifecycle", async () => {
+  it("vbb environment delete reports requested cleanup and its lifecycle", async () => {
     const remove = vi.fn(async () => ({
       ok: true as const,
       progress: "in-progress" as const,
@@ -335,7 +335,7 @@ describe("bb environment command output", () => {
     });
   });
 
-  it("bb environment update sets the merge base branch", async () => {
+  it("vbb environment update sets the merge base branch", async () => {
     const environment = fixtures.makeEnvironment({
       id: "env-update-1",
       projectId: "proj-1",
@@ -370,7 +370,7 @@ describe("bb environment command output", () => {
     );
   });
 
-  it("bb environment update clears the merge base branch", async () => {
+  it("vbb environment update clears the merge base branch", async () => {
     const environment = fixtures.makeEnvironment({
       id: "env-update-2",
       projectId: "proj-1",
@@ -396,7 +396,7 @@ describe("bb environment command output", () => {
     );
   });
 
-  it("bb environment update renames the environment", async () => {
+  it("vbb environment update renames the environment", async () => {
     const environment = fixtures.makeEnvironment({
       id: "env-update-name",
       projectId: "proj-1",
@@ -431,7 +431,7 @@ describe("bb environment command output", () => {
     );
   });
 
-  it("bb environment update clears the environment name", async () => {
+  it("vbb environment update clears the environment name", async () => {
     const environment = fixtures.makeEnvironment({
       id: "env-clear-name",
       projectId: "proj-1",
@@ -455,7 +455,7 @@ describe("bb environment command output", () => {
     expect(collectLogLines(vi.mocked(console.log))).toContain("Name cleared");
   });
 
-  it("bb environment update sets name and merge base together", async () => {
+  it("vbb environment update sets name and merge base together", async () => {
     const environment = fixtures.makeEnvironment({
       id: "env-update-combined",
       projectId: "proj-1",
@@ -493,7 +493,7 @@ describe("bb environment command output", () => {
     );
   });
 
-  it("bb environment update rejects name and clear-name together", async () => {
+  it("vbb environment update rejects name and clear-name together", async () => {
     const patch = vi.fn();
     stubServerApi({ "v1.environments.:id.$patch": patch });
 
@@ -517,7 +517,7 @@ describe("bb environment command output", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it("bb environment update rejects an empty name", async () => {
+  it("vbb environment update rejects an empty name", async () => {
     const patch = vi.fn();
     stubServerApi({ "v1.environments.:id.$patch": patch });
 
@@ -534,7 +534,7 @@ describe("bb environment command output", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it("bb environment update --json prints the updated environment", async () => {
+  it("vbb environment update --json prints the updated environment", async () => {
     const environment = fixtures.makeEnvironment({
       id: "env-json-update",
       projectId: "proj-1",
@@ -568,10 +568,13 @@ describe("bb environment command output", () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       urls.push(String(input));
       bodies.push(JSON.parse(String(init?.body)));
-      return new Response(JSON.stringify({ exitCode: 0, stdout: "State: clean" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({ exitCode: 0, stdout: "State: clean" }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     });
     const completeWrite = (...args: unknown[]) => {
       const callback = args.find((arg) => typeof arg === "function");
@@ -587,7 +590,14 @@ describe("bb environment command output", () => {
 
     await expect(
       runCommand(
-        ["environment", "diff-files", "env-1", "--target", "uncommitted", "--json"],
+        [
+          "environment",
+          "diff-files",
+          "env-1",
+          "--target",
+          "uncommitted",
+          "--json",
+        ],
         register,
       ),
     ).rejects.toThrow("process.exit:0");
@@ -597,7 +607,7 @@ describe("bb environment command output", () => {
       argv: ["diff-files", "env-1", "--target", "uncommitted", "--json"],
     });
     expect(stderr).toHaveBeenCalledWith(
-      "bb environment diff-files moved to bb git files.\n",
+      "vbb environment diff-files moved to vbb git files.\n",
     );
     expect(stdout.mock.calls[0]?.[0]).toBe("State: clean\n");
     stderr.mockRestore();

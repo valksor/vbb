@@ -1,4 +1,5 @@
 import { open } from "node:fs/promises";
+import { BRAND_CLI } from "@bb/config/brand";
 import { ServerArchiveError } from "./errors.js";
 
 const GZIP_MAGIC = Buffer.from([0x1f, 0x8b]);
@@ -22,7 +23,7 @@ export async function assertServerArchiveFormat(
   if (prefix.equals(OLD_ENCRYPTED_ARCHIVE_MAGIC)) {
     throw new ServerArchiveError(
       "unsupported_version",
-      "This export was encrypted by an older bb; re-export it with bb server export",
+      `This export was encrypted by an older bb; re-export it with ${BRAND_CLI} server export`,
     );
   }
   if (

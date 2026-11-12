@@ -249,6 +249,7 @@ function GeneralSettingsStory({
       <VoiceInputStory />
       <PrivacySettingsSection
         onStreamerModeChange={state.setStreamerMode}
+        telemetryAvailable
         telemetryEnabled={state.telemetryEnabled}
         onTelemetryEnabledChange={state.setTelemetryEnabled}
         streamerMode={state.streamerMode}

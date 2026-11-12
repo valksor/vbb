@@ -32,6 +32,7 @@ export function makeSystemConfig(
     primaryHostId: null,
     primaryHostPlatform: null,
     voiceTranscriptionEnabled: false,
+    telemetryAvailable: false,
     dataDir: "/tmp/bb-test",
     ...overrides,
   };

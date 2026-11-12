@@ -13,19 +13,31 @@ only when `DISPLAY` is set; on a headless host, wrap the test command in
 ## Local build
 
 Local builds set `BB_DESKTOP_LOCAL_BUILD=1` at build time. They install and run
-alongside a stable `bb` because they keep a distinct on-disk identity:
+alongside a stable `vbb` because they keep a distinct on-disk identity:
 
-- product name / bundle folder: `bb Local.app`
-- bundle identifier: `dev.bb.desktop.local`
-- runtime app ID: `dev.bb.desktop.local` (`localDesktopReleaseInfo()` in
+- product name / bundle folder: `vbb Local.app`
+- bundle identifier: `dev.vbb.desktop.local`
+- runtime app ID: `dev.vbb.desktop.local` (`localDesktopReleaseInfo()` in
   `scripts/desktop-local-build.fork.mjs`), used by `app.setAppUserModelId` so
   it matches the packaged app ID
-- Linux binary name: `bb-local`, so it never shadows stable `bb` on PATH
+- Linux binary name: `vbb-local`, so it never shadows stable `vbb` on PATH
 - no update feed (`publish` is empty; auto-update and version checks are off)
 
-The local build keeps the `bb Local` name in the packaged app and at runtime.
-Its Electron user data is separate from the stable app; the embedded bb runtime
+The local build keeps the `vbb Local` name in the packaged app and at runtime.
+Its Electron user data is separate from the stable app; the embedded vbb runtime
 uses the normal `~/.bb` data (or `BB_DATA_DIR`) and getbb.app services.
+
+## Auto-update needs a signed build
+
+Auto-update is on only for builds that baked `BB_DESKTOP_SIGNED=1`.
+`scripts/build.mjs` bakes it when the build runs in signing `environment` mode
+(macOS: `CSC_LINK`, `CSC_KEY_PASSWORD` and the three `APPLE_*` values; Windows:
+`WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD`). Keychain mode, Linux and local
+builds never bake it. After electron-builder finishes,
+`scripts/run-electron-builder.mjs` runs `codesign --verify --deep --strict`
+(macOS) or `signtool verify /pa` (Windows) and fails the build if the signature
+does not verify. Builds without the flag still check for new versions and show
+a download link.
 
 ## Before the paragraph "Unpackaged runs use `assets/icon-dev.png`"
 

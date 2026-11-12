@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { appQueryClient } from "@/lib/app-query-client";
 import { applicationLinkApprovalsQueryKey } from "@/hooks/cache-owners/application-link-approvals-cache-owner";
 import { useQuery } from "@tanstack/react-query";
@@ -32,7 +33,7 @@ export function ApplicationLinkApprovalsSettings() {
     <div className="border-border not-first:border-t not-first:pt-5">
       <SettingsWithControl
         label="App links"
-        description="BB asks before opening links like linear:// in another app. Approvals stay on this device and aren't synced."
+        description={`${BRAND_PRODUCT} asks before opening links like linear:// in another app. Approvals stay on this device and aren't synced.`}
         controlPlacement="below"
       >
         {approvals.isPending ? (

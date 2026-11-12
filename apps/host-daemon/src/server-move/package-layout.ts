@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import { BRAND_PACKAGE_NAMES } from "@bb/config/brand";
 import { pathExists } from "./fs.js";
 
 const BB_APP_VERSION_DEV_FALLBACK = "0.0.0-dev";
-const BB_APP_PACKAGE_NAME = "bb-app";
 
 const packageJsonVersionSchema = z.object({ version: z.string().min(1) });
 
@@ -26,8 +26,10 @@ export function resolvePackagedBbAppRoot(
   return dirname(hostDaemonDir);
 }
 
-export function npmPrefixBbAppRoot(npmPrefix: string): string {
-  return join(npmPrefix, "lib", "node_modules", BB_APP_PACKAGE_NAME);
+export function npmPrefixBbAppRoots(npmPrefix: string): string[] {
+  return BRAND_PACKAGE_NAMES.map((name) =>
+    join(npmPrefix, "lib", "node_modules", name),
+  );
 }
 
 export async function resolveBbServerEntry(

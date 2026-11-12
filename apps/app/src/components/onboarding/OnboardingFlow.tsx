@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   useCallback,
   useEffect,
@@ -866,7 +867,7 @@ function ProjectsStepContainer({
             : reposQuery.isError
               ? {
                   kind: "error",
-                  message: "bb couldn't scan this computer for git repos.",
+                  message: `${BRAND_PRODUCT} couldn't scan this computer for git repos.`,
                 }
               : { kind: "results", truncated: reposQuery.data.truncated }
         }

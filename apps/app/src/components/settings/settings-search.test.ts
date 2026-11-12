@@ -25,7 +25,7 @@ const linearSettings = [
 ];
 
 const allItems = buildSettingsSearchItems({
-  conditions: new Set(["fileOpeners"]),
+  conditions: new Set(["fileOpeners", "telemetry"]),
   pluginEntries: [linearPlugin],
   pluginSettings: linearSettings,
   sections: SETTINGS_NAV_SECTIONS,
@@ -135,7 +135,7 @@ describe("searchSettings", () => {
 
   it("leaves out settings whose section is hidden", () => {
     const withoutFiles = buildSettingsSearchItems({
-      conditions: new Set(["fileOpeners"]),
+      conditions: new Set(["fileOpeners", "telemetry"]),
       pluginEntries: [],
       pluginSettings: [],
       sections: SETTINGS_NAV_SECTIONS.filter(

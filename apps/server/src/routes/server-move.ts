@@ -1,3 +1,4 @@
+import { brandCommand } from "@bb/config/brand";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -48,7 +49,7 @@ function assertServerManagementAllowed(context: RequestHeaderReader): void {
 }
 
 export const SERVER_MOVE_EXPERIMENT_DISABLED_MESSAGE =
-  'Moving the server is off. Turn on the "Server move" experiment in Settings → Experiments, or run bb settings experiment serverMove true, then try again.';
+  `Moving the server is off. Turn on the "Server move" experiment in Settings → Experiments, or run ${brandCommand("settings experiment serverMove true")}, then try again.`;
 
 function assertServerMoveExperimentEnabled(deps: AppDeps): void {
   if (!getExperiments(deps.db).serverMove) {

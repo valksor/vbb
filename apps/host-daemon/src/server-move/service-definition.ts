@@ -6,6 +6,7 @@ import {
   isFileNotFoundError,
   writeFileAtomically,
 } from "./fs.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 export const SERVER_MOVE_SERVICE_MANAGER_ENV = "BB_SERVER_MOVE_SERVICE_MANAGER";
 
@@ -424,7 +425,7 @@ export function buildServerStartArguments(
   const subcommand = launcherSubcommandIndex(programArguments);
   if (subcommand === null) {
     throw new Error(
-      "The service definition does not run bb-app host-daemon or bb-app start",
+      `The service definition does not run ${BRAND_CLI} host-daemon or ${BRAND_CLI} start`,
     );
   }
   return [

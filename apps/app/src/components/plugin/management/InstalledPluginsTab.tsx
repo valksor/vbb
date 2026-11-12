@@ -1,3 +1,4 @@
+import { brandCommand } from "@bb/domain/plugin-cli";
 import { usePluginEnabledMutation } from "@/components/plugin/usePluginEnabledMutation";
 import { useState } from "react";
 import { EmptyState } from "@bb/shared-ui/empty-state";
@@ -41,7 +42,9 @@ export function InstalledPluginsTab({
 
   if (plugins.length === 0) {
     return (
-      <EmptyState message="No plugins installed. Browse the catalog, create a plugin, or run bb plugin install <source>." />
+      <EmptyState
+        message={`No plugins installed. Browse the catalog, create a plugin, or run ${brandCommand("plugin install <source>")}.`}
+      />
     );
   }
 

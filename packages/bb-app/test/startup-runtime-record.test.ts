@@ -44,7 +44,7 @@ it.each([
     const dataDir = await mkdtemp(join(tmpdir(), "bb-startup-owner-"));
     const server = createServer((_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ ok: healthy }));
+      response.end(JSON.stringify({ ok: healthy, product: "vbb" }));
     });
     const previousExitCode = process.exitCode;
     const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);

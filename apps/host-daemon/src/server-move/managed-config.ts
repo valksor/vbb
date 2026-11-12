@@ -5,6 +5,7 @@ import {
 } from "@bb/config/bb-app-managed-config";
 import { mutateManagedJsonFile } from "@bb/config/managed-json-file";
 import { isFileNotFoundError } from "./fs.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 const MACHINE_CONNECTION_KEYS = [
   "serverUrl",
@@ -44,7 +45,7 @@ async function readManagedConfigObject(
   const parsed: unknown = JSON.parse(raw);
   parseBbAppManagedConfig(parsed);
   if (!isJsonObject(parsed)) {
-    throw new Error(`Invalid bb-app config at ${path}`);
+    throw new Error(`Invalid ${BRAND_CLI} config at ${path}`);
   }
   return parsed;
 }

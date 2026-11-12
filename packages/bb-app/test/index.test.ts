@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import {
@@ -243,6 +244,14 @@ const noServerMovedFile: ReadServerMovedFileFn = async () => null;
 
 async function unexpectedServerMove(): Promise<FullStackSupervisionResult> {
   throw new Error("Unexpected server move");
+}
+
+function createVbbCliStandIn(): string {
+  const directory = mkdtempSync(join(tmpdir(), "bb-app-vbb-cli-"));
+  const cli = join(directory, "node");
+  symlinkSync(process.execPath, cli);
+  writeFileSync(join(directory, "vbb"), "");
+  return cli;
 }
 
 function createTestStartContext(): BbAppStartContext {
@@ -848,7 +857,7 @@ describe("bb-app launcher", () => {
         cliThreadIdPath,
       ],
       context: runtime.context,
-      env: { ...runtime.env, BB_CLI: process.execPath },
+      env: { ...runtime.env, BB_CLI: createVbbCliStandIn() },
     });
 
     expect(exitCode).toBe(0);
@@ -874,7 +883,7 @@ describe("bb-app launcher", () => {
         outputPath,
       ],
       context: { ...createTestStartContext(), dataDir },
-      env: { BB_CLI: process.execPath },
+      env: { BB_CLI: createVbbCliStandIn() },
     });
 
     expect(exitCode).toBe(0);
@@ -902,7 +911,7 @@ describe("bb-app launcher", () => {
           launcherEnvPath,
         ],
         context,
-        env: { BB_CLI: process.execPath },
+        env: { BB_CLI: createVbbCliStandIn() },
       }),
     ).toBe(0);
 
@@ -1427,7 +1436,7 @@ describe("bb-app launcher", () => {
         "OPENAI_API_KEY",
         "test-openai-key",
       ]),
-    ).rejects.toThrow(/bb-app env set OPENAI_API_KEY/u);
+    ).rejects.toThrow(/vbb env set OPENAI_API_KEY/u);
   });
 
   it("rejects invalid server bind hosts before writing managed env", async () => {
@@ -1593,7 +1602,7 @@ describe("bb-app launcher", () => {
       );
 
       expect(output).toContain(
-        "BB_LOG_LEVEL is startup-only. The running process keeps its current value; a full bb-app restart is required to apply this change. Run `bb-app stop && bb-app start`, or restart the desktop app.",
+        "BB_LOG_LEVEL is startup-only. The running process keeps its current value; a full vbb restart is required to apply this change. Run `vbb stop && vbb start`, or restart the desktop app.",
       );
       expect(output).not.toContain("Reloaded running bb server config.");
       expect(server.reloadRequests()).toEqual([
@@ -1624,7 +1633,7 @@ describe("bb-app launcher", () => {
         );
 
         expect(output).toContain(
-          `${testCase.key} is startup-only. The running process keeps its current value; a full bb-app restart is required to apply this change.`,
+          `${testCase.key} is startup-only. The running process keeps its current value; a full vbb restart is required to apply this change.`,
         );
         expect(output).not.toContain("Reloaded running bb server config.");
       }
@@ -1657,7 +1666,7 @@ describe("bb-app launcher", () => {
       );
 
       expect(output).toContain(
-        "BB_SERVER_BIND_HOST is startup-only. The running process keeps its current value; a full bb-app restart is required to apply this change. Run `bb-app stop && bb-app start`, or restart the desktop app.",
+        "BB_SERVER_BIND_HOST is startup-only. The running process keeps its current value; a full vbb restart is required to apply this change. Run `vbb stop && vbb start`, or restart the desktop app.",
       );
       expect(output).toContain(
         "Until then, the server keeps its previous bind address. If it was bound to 0.0.0.0, that network exposure remains open.",
@@ -1754,7 +1763,7 @@ describe("bb-app launcher", () => {
 
       expect(output).toContain("Reloaded running bb server config.");
       expect(output).toContain(
-        "Startup-only settings currently configured (BB_FF_PLACEHOLDER, BB_LOG_LEVEL, BB_SERVER_BIND_HOST, BB_SERVER_PORT, BB_TELEMETRY) apply on the next full bb-app restart.",
+        "Startup-only settings currently configured (BB_FF_PLACEHOLDER, BB_LOG_LEVEL, BB_SERVER_BIND_HOST, BB_SERVER_PORT, BB_TELEMETRY) apply on the next full vbb restart.",
       );
     } finally {
       await server.close();

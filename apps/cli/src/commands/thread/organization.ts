@@ -36,6 +36,7 @@ import {
   SERVICE_TIER_HELP,
   uploadClientAttachmentInputs,
 } from "./helpers.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 interface JsonOptions {
   json?: boolean;
@@ -162,7 +163,9 @@ function printQueueTable(rows: ThreadQueuedMessagesResult): void {
   for (const row of rows) {
     if (row.failureReason === null) continue;
     console.log(`Failed ${row.id}: ${row.failureReason}`);
-    console.log(`Retry: bb thread queue send ${row.threadId} ${row.id}`);
+    console.log(
+      `Retry: ${BRAND_CLI} thread queue send ${row.threadId} ${row.id}`,
+    );
   }
 }
 

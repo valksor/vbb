@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useEffect, useId, useState } from "react";
 import { formatServerDataSize, type Host } from "@bb/domain";
 import type {
@@ -491,10 +492,10 @@ function ArchiveExistingDataConfirmation({
       />
       <span className="min-w-0 flex-1">
         <span className="block text-sm break-words text-foreground">
-          Archive the existing bb data at {path}
+          Archive the existing {BRAND_PRODUCT} data at {path}
         </span>
         <span className="block text-xs text-subtle-foreground">
-          {formatServerDataSize(sizeBytes)}. bb renames it to a backup folder
+          {formatServerDataSize(sizeBytes)}. {BRAND_PRODUCT} renames it to a backup folder
           next to it and never merges it.
         </span>
       </span>

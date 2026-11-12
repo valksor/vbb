@@ -6,6 +6,7 @@ import {
   applyKeychainMacTimestamp,
   resolveDesktopLocalBuild,
 } from "./desktop-local-build.fork.mjs";
+import { verifySignedDesktopBuild } from "./desktop-signing.fork.mjs";
 import {
   createDesktopReleaseConfig,
   createDesktopUpdateReleaseBaseUrl,
@@ -303,6 +304,18 @@ async function main() {
     await runElectronBuilder(electronBuilderArgs, signingPlan);
   } finally {
     await removeGeneratedConfig();
+  }
+  if (process.exitCode === undefined || process.exitCode === 0) {
+    const problem = await verifySignedDesktopBuild({
+      electronBuilderArgs,
+      env: process.env,
+      productName: config.productName,
+      releaseDir: resolve(desktopPackageRoot, "release"),
+    });
+    if (problem !== null) {
+      console.error(problem);
+      process.exitCode = 1;
+    }
   }
 }
 

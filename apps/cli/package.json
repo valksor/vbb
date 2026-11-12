@@ -4,10 +4,11 @@
   "type": "module",
   "bin": {
     "bb": "./bin/bb",
+    "vbb": "./bin/vbb",
     "title": "./bin/title"
   },
   "scripts": {
-    "build": "node ../../scripts/build-node-entry.mjs src/index.ts dist/index.js --clean-dist --split",
+    "build": "node ../../scripts/build-node-entry.mjs src/index.ts dist/index.js --clean-dist --split && node ../../scripts/build-node-entry.mjs ../../packages/bb-app/src/bin/vbb-sibling.fork.ts dist/vbb.js",
     "start": "node dist/index.js",
     "clean": "rimraf dist",
     "typecheck": "tsrs --noEmit",

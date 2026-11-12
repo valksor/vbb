@@ -1,3 +1,4 @@
+import { brandCommand } from "@bb/config/brand";
 import { HOST_TAILWIND_VERSION } from "@bb/plugin-build/host-tailwind-version";
 import type { PluginUpdateJobs } from "../services/plugins/plugin-update-jobs.js";
 import { timingSafeEqual } from "node:crypto";
@@ -244,8 +245,8 @@ async function tokenAuthProblem(
       status: 401,
       error:
         'missing or invalid plugin token — send it as the "x-bb-plugin-token" header ' +
-        "or ?token=; print it with `bb plugin token " +
-        `${id}\``,
+        "or ?token=; print it with `" +
+        `${brandCommand(`plugin token ${id}`)}\``,
     };
   }
   return null;

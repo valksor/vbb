@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { createServer } = require("node:http");
+const net = require("node:net");
 const {
   appendFile,
   chmod,
@@ -72,7 +73,7 @@ async function run() {
       response.writeHead(503);
       response.end();
     } else if (request.url === "/health") {
-      response.end(JSON.stringify({ ok: true }));
+      response.end(JSON.stringify({ ok: true, product: "vbb" }));
     } else if (request.url === "/api/v1/system/config") {
       response.end(
         JSON.stringify({
@@ -125,9 +126,21 @@ async function run() {
     await chmod(crashingRuntime, 0o755);
     process.env.BB_DESKTOP_NODE_EXEC_PATH = crashingRuntime;
   }
+  const daemonPort = await new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.listen(0, "127.0.0.1", () => {
+      const { port: freePort } = probe.address();
+      probe.close(() => resolve(freePort));
+    });
+  });
   await writeFile(
     join(process.env.BB_DATA_DIR, "env.json"),
-    JSON.stringify({ env: { BB_SERVER_PORT: String(port) } }),
+    JSON.stringify({
+      env: {
+        BB_HOST_DAEMON_PORT: String(daemonPort),
+        BB_SERVER_PORT: String(port),
+      },
+    }),
   );
   if (scenario === "attached") delete process.env.BB_SERVER_PORT;
   await writeFile(
@@ -196,7 +209,7 @@ async function run() {
   if (scenario === "crashed") {
     const desktopLog = join(process.env.BB_DATA_DIR, "logs", "desktop.log");
     await until(async () =>
-      (await readFile(desktopLog, "utf8")).includes("Could not start bb"),
+      (await readFile(desktopLog, "utf8")).includes("Could not start vbb"),
     );
     const savedLogs = await readFile(desktopLog, "utf8");
     assert.ok(
@@ -211,7 +224,7 @@ async function run() {
       ? "Port conflict"
       : scenario === "connect"
         ? "Could not authenticate with bb Connect"
-        : "Could not reach this bb server";
+        : "Could not reach this vbb server";
   const hasError = () =>
     contents?.getURL().startsWith("data:") &&
     contents.executeJavaScript(

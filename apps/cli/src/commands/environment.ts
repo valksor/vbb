@@ -20,6 +20,7 @@ import { action } from "../action.js";
 import { runPluginCliCommand } from "../plugin-cli-proxy.js";
 import { createCliBbSdk } from "../client.js";
 import { resolveMachineHostId, resolveMachineTargetOption } from "./machine.js";
+import { BRAND_CLI } from "@bb/config/brand";
 import {
   LIST_COMMAND_DEFAULT_LIMIT,
   parseNonNegativeIntegerOption,
@@ -516,7 +517,7 @@ export function registerEnvironmentCommands(
       .argument("[args...]")
       .action(async (args: string[]) => {
         process.stderr.write(
-          `bb environment ${name} moved to bb git ${GIT_COMMAND_REPLACEMENTS[name]}.\n`,
+          `${BRAND_CLI} environment ${name} moved to ${BRAND_CLI} git ${GIT_COMMAND_REPLACEMENTS[name]}.\n`,
         );
         process.exit(
           await runPluginCliCommand(getUrl(), GIT_PLUGIN_ID, [name, ...args]),

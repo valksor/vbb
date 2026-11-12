@@ -14,6 +14,7 @@ import { isPluginOwnedIconPath, pluginPackageJsonSchema } from "@bb/domain";
 import { buildPluginApp } from "./build-plugin-app.js";
 import { buildPluginServer } from "./build-plugin-server.js";
 import { buildPluginHost } from "./build-plugin-host.js";
+import { rewriteBrandSkillTree } from "./brand-skills.fork.js";
 import { pathExists } from "./plugin-sdk-install.js";
 import type { PluginBuildToolchain } from "./toolchain.js";
 
@@ -78,6 +79,7 @@ export async function copyPluginRuntime(args: {
       path.join(targetDir, dirName),
     );
   }
+  await rewriteBrandSkillTree(path.join(targetDir, "skills"));
   const packageJson = pluginPackageJsonSchema.parse(
     JSON.parse(
       await readFile(path.join(args.sourceRoot, "package.json"), "utf8"),

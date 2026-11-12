@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT, brandCommand } from "@bb/config/brand";
 import { resolve, sep } from "node:path";
 import semver from "semver";
 import { formatServerDataSize } from "@bb/domain";
@@ -349,7 +350,7 @@ function appendTargetInspectItems(args: {
     items.push({
       id: "unsupported-platform",
       severity: "blocker",
-      title: `${targetName} can't run the bb server`,
+      title: `${targetName} can't run the ${BRAND_PRODUCT} server`,
       detail: "The server runs on macOS and Linux.",
     });
   }
@@ -360,13 +361,13 @@ function appendTargetInspectItems(args: {
             id: "target-has-server-data",
             severity: "blocker",
             title: `The old server copy is still on ${targetName}`,
-            detail: `Delete it on ${targetName}'s page in Settings → Machines, or run bb server delete-old-copy on that machine, then check again.`,
+            detail: `Delete it on ${targetName}'s page in Settings → Machines, or run ${brandCommand("server delete-old-copy")} on that machine, then check again.`,
           }
         : {
             id: "target-has-server-data",
             severity: "blocker",
-            title: `${targetName} already has bb server data`,
-            detail: `${inspect.dataDir} already contains a bb database.`,
+            title: `${targetName} already has ${BRAND_PRODUCT} server data`,
+            detail: `${inspect.dataDir} already contains a ${BRAND_PRODUCT} database.`,
           },
     );
   }
@@ -459,7 +460,7 @@ function appendTargetInspectItems(args: {
   items.push({
     id: "managed-config-replaced",
     severity: "info",
-    title: `This server's bb skill settings and other configuration will replace matching settings on ${targetName}`,
+    title: `This server's ${BRAND_PRODUCT} skill settings and other configuration will replace matching settings on ${targetName}`,
     detail: null,
   });
 }
@@ -505,7 +506,7 @@ function appendVersionItems(args: {
       : {
           id: "server-entry-unavailable",
           severity: "blocker",
-          title: `${args.targetName} doesn't have the bb server installed`,
+          title: `${args.targetName} doesn't have the ${BRAND_PRODUCT} server installed`,
           detail: availability.reason,
         },
   );

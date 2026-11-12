@@ -530,7 +530,7 @@ describe("UpdatesSettingsSection", () => {
 
     function releaseNotesButton(version: string): HTMLElement {
       return screen.getByRole("button", {
-        name: `Changelog for bb ${version}`,
+        name: `Changelog for vbb ${version}`,
       });
     }
 
@@ -612,7 +612,7 @@ describe("UpdatesSettingsSection", () => {
         within(panel!).getByText(/Customizable sidebar navigation, new and/),
       ).toBeDefined();
       expect(within(panel!).queryByRole("img")).toBeNull();
-      expect(screen.getByRole("region", { name: "bb" }).contains(panel)).toBe(
+      expect(screen.getByRole("region", { name: "vbb" }).contains(panel)).toBe(
         true,
       );
       expect(recordTelemetryEvent).toHaveBeenCalledExactlyOnceWith({
@@ -1083,7 +1083,7 @@ The published lede.
     );
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText("homelab")).toBeDefined();
-    expect(within(row as HTMLElement).getByText("Updating bb")).toBeDefined();
+    expect(within(row as HTMLElement).getByText("Updating vbb")).toBeDefined();
     expect(
       row?.querySelector('[data-update-state="in-progress"]'),
     ).not.toBeNull();
@@ -1937,7 +1937,7 @@ The published lede.
 
     renderSection();
     const relaunch = screen.getByRole("button", {
-      name: /Relaunch bb to finish updating/,
+      name: /Relaunch vbb to finish updating/,
     });
     expect(relaunch.querySelector("img")?.className).toContain("size-3");
     expect(relaunch.className).toContain("border");
@@ -2384,7 +2384,7 @@ The published lede.
     renderSection();
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Update available · Download the update and restart bb",
+        name: "Update available · Download the update and restart vbb",
       }),
     );
 
@@ -2409,7 +2409,7 @@ The published lede.
     renderSection();
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Update available · Download the update and restart bb",
+        name: "Update available · Download the update and restart vbb",
       }),
     );
 
@@ -2445,14 +2445,14 @@ The published lede.
     renderSection();
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Update available · Download the update and restart bb",
+        name: "Update available · Download the update and restart vbb",
       }),
     );
 
     const dialog = await screen.findByRole("dialog");
     expect(
       within(dialog).getByText(
-        "2 threads are running. Updating restarts bb, and they resume after the update.",
+        "2 threads are running. Updating restarts vbb, and they resume after the update.",
       ),
     ).toBeDefined();
   });
@@ -2474,7 +2474,7 @@ The published lede.
     ).toEqual(["Update"]);
     expect(
       screen.queryByRole("switch", {
-        name: "Restart and update bb automatically",
+        name: "Restart and update vbb automatically",
       }) !== null,
     ).toBe(true);
   });
@@ -2498,7 +2498,7 @@ The published lede.
     renderSection();
     fireEvent.click(
       await screen.findByRole("switch", {
-        name: "Restart and update bb automatically",
+        name: "Restart and update vbb automatically",
       }),
     );
 
@@ -2550,7 +2550,7 @@ The published lede.
     expect(sdk.system.experimental_cancelScheduledAppUpdate).toHaveBeenCalled();
     expect(
       screen.getByRole("button", {
-        name: "Update available · Download the update and restart bb",
+        name: "Update available · Download the update and restart vbb",
       }),
     ).toBeDefined();
   });
@@ -2607,7 +2607,7 @@ The published lede.
     renderSection();
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Update available · Download the update and restart bb",
+        name: "Update available · Download the update and restart vbb",
       }),
     );
 
@@ -2733,11 +2733,11 @@ The published lede.
 
     expect(await screen.findByText("Last update failed")).toBeDefined();
     expect(
-      screen.getByRole("button", { name: "View the failed bb update" }),
+      screen.getByRole("button", { name: "View the failed vbb update" }),
     ).toBeDefined();
     expect(
       screen.getByRole("button", {
-        name: "Failed · Download the update and restart bb",
+        name: "Failed · Download the update and restart vbb",
       }),
     ).toBeDefined();
   });
@@ -2764,7 +2764,7 @@ The published lede.
     renderSection();
 
     expect(
-      await screen.findByRole("button", { name: "View the failed bb update" }),
+      await screen.findByRole("button", { name: "View the failed vbb update" }),
     ).toBeDefined();
     expect(document.querySelector('[data-update-state="failed"]')).toBeNull();
   });
@@ -2903,7 +2903,7 @@ The published lede.
       expect(screen.getByText("Source checkout")).toBeDefined();
       expect(
         screen.queryByRole("button", {
-          name: "Update available · Download the update and restart bb",
+          name: "Update available · Download the update and restart vbb",
         }),
       ).toBeNull();
     },
@@ -2965,7 +2965,7 @@ The published lede.
     if (bbCard === null) throw new Error("expected the bb card");
     fireEvent.click(
       await within(bbCard).findByRole("button", {
-        name: "Update available · Download the update and restart bb",
+        name: "Update available · Download the update and restart vbb",
       }),
     );
     expect(within(bbCard).getByText("Server")).toBeDefined();
@@ -3029,7 +3029,7 @@ The published lede.
     expect(document.querySelector("[data-updates-device]")).toBeNull();
     fireEvent.click(
       within(bbCard).getByRole("button", {
-        name: /Relaunch bb to finish updating/,
+        name: /Relaunch vbb to finish updating/,
       }),
     );
     expect(installUpdate).toHaveBeenCalledOnce();
@@ -3062,14 +3062,14 @@ The published lede.
 
     async function renderBbCard(): Promise<HTMLElement> {
       renderSection();
-      const bbCard = screen.getByRole("region", { name: "bb" });
+      const bbCard = screen.getByRole("region", { name: "vbb" });
       await within(bbCard).findByText("Desktop");
       return bbCard;
     }
 
     function notesButton(bbCard: HTMLElement, version: string): HTMLElement {
       return within(bbCard).getByRole("button", {
-        name: `Changelog for bb ${version}`,
+        name: `Changelog for vbb ${version}`,
       });
     }
 
@@ -3127,7 +3127,7 @@ The published lede.
     ).toHaveLength(1);
     expect(
       screen.queryByRole("button", {
-        name: "Update available · Download the update and restart bb",
+        name: "Update available · Download the update and restart vbb",
       }),
     ).toBeNull();
   });
@@ -3157,13 +3157,13 @@ The published lede.
 
       renderSection();
 
-      const bbCard = screen.getByRole("region", { name: "bb" });
+      const bbCard = screen.getByRole("region", { name: "vbb" });
       await waitFor(() => expect(checkForUpdates).toHaveBeenCalledOnce());
       expect(within(bbCard).getByText("Server")).toBeDefined();
       expect(within(bbCard).getByText("0.0.4")).toBeDefined();
       expect(within(bbCard).queryByText("Desktop")).toBeNull();
       expect(
-        within(bbCard).queryByText(/Update bb in the desktop app on/),
+        within(bbCard).queryByText(/Update vbb in the desktop app on/),
       ).toBeNull();
       expect(
         within(bbCard).queryByRole("button", {
@@ -3187,11 +3187,11 @@ The published lede.
       vi.mocked(sdk.system.applyAppUpdate).mockResolvedValue(status);
       renderSection();
       const update = await screen.findByRole("button", {
-        name: "Update available · Download the update and restart bb",
+        name: "Update available · Download the update and restart vbb",
       });
       expect(screen.getByText("Server")).toBeDefined();
       expect(screen.queryByText("Desktop")).toBeNull();
-      expect(screen.queryByText(/Update bb in the desktop app on/)).toBeNull();
+      expect(screen.queryByText(/Update vbb in the desktop app on/)).toBeNull();
       fireEvent.click(update);
       await waitFor(() =>
         expect(sdk.system.applyAppUpdate).toHaveBeenCalledWith({

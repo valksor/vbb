@@ -69,6 +69,10 @@ async function main() {
     resolve(packageRoot, "dist", "bb.cmd"),
     '@echo off\r\nnode "%~dp0bb" %*\r\n',
   );
+  await writeFile(
+    resolve(packageRoot, "dist", "vbb.cmd"),
+    '@echo off\r\nnode "%~dp0vbb" %*\r\n',
+  );
 }
 
 void main().catch((error) => {

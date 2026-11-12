@@ -1,8 +1,13 @@
 import { z } from "zod";
+import { BRAND_PRODUCT } from "@bb/config/brand";
+import type { DbBackupWatchResult } from "@bb/config/db-backup-progress";
+
+export const NOT_VBB_PROBE_REASON = `/health does not report product ${BRAND_PRODUCT}`;
 
 const healthResponseSchema = z
   .object({
     ok: z.boolean(),
+    product: z.string().optional(),
   })
   .passthrough();
 
@@ -49,6 +54,7 @@ interface ProbeBbServerArgs {
 }
 
 interface WaitForCompatibleServerArgs {
+  backupWatcher?: () => DbBackupWatchResult;
   fetchImpl?: ServerProbeFetch;
   intervalMs: number;
   serverUrl: string;
@@ -191,6 +197,14 @@ export async function probeBbServer(
     };
   }
 
+  if (healthResult.value.product !== BRAND_PRODUCT) {
+    return {
+      kind: "incompatible",
+      reason: NOT_VBB_PROBE_REASON,
+      serverUrl: args.serverUrl,
+    };
+  }
+
   const configResult = await fetchJson({
     fetchImpl,
     schema: systemConfigResponseSchema,
@@ -224,14 +238,22 @@ export async function probeBbServer(
 export async function waitForCompatibleServer(
   args: WaitForCompatibleServerArgs,
 ): Promise<ServerProbeResult> {
-  const deadline = Date.now() + args.timeoutMs;
+  let deadline = Date.now() + args.timeoutMs;
   let lastResult: ServerProbeResult = {
     kind: "unavailable",
     reason: "Probe has not started",
     serverUrl: args.serverUrl,
   };
 
-  while (Date.now() <= deadline) {
+  for (;;) {
+    if (Date.now() > deadline) {
+      const extension = args.backupWatcher?.() ?? null;
+      if (extension === null) {
+        break;
+      }
+      deadline =
+        Date.now() + (extension === "finished" ? args.timeoutMs : extension);
+    }
     lastResult = await probeBbServer({
       ...(args.fetchImpl === undefined ? {} : { fetchImpl: args.fetchImpl }),
       serverUrl: args.serverUrl,
@@ -251,7 +273,7 @@ export async function waitForCompatibleServer(
 
   return {
     kind: "unavailable",
-    reason: `Timed out after ${args.timeoutMs}ms waiting for bb server. Last probe: ${lastResult.reason}`,
+    reason: `Timed out after ${args.timeoutMs}ms waiting for vbb server. Last probe: ${lastResult.reason}`,
     serverUrl: args.serverUrl,
   };
 }

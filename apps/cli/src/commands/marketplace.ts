@@ -9,6 +9,7 @@ import {
   type JsonOutputOptions,
 } from "../command-result.js";
 import { renderBorderlessTable } from "../table.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 function normalizeSource(source: string): string {
   const trimmed = source.trim();
@@ -80,7 +81,7 @@ export function registerMarketplaceCommands(
           console.log(`Added marketplace ${added.name}:`);
           printMarketplace(added);
           console.log(
-            `Adding a marketplace installs nothing. Install an entry with \`bb plugin install <id>@${added.name}\`.`,
+            `Adding a marketplace installs nothing. Install an entry with \`${BRAND_CLI} plugin install <id>@${added.name}\`.`,
           );
         },
       ),

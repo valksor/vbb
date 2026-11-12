@@ -126,10 +126,10 @@ describe("bb-app launcher", () => {
     try {
       await expect(
         runBbApp(["--data-dir", dataDir, "client", "run-command", "enabled"]),
-      ).rejects.toThrow("Usage: bb-app client run-command <on|off>");
+      ).rejects.toThrow("Usage: vbb client run-command <on|off>");
       await expect(
         runBbApp(["--data-dir", dataDir, "client", "run-command"]),
-      ).rejects.toThrow("Usage: bb-app client run-command <on|off>");
+      ).rejects.toThrow("Usage: vbb client run-command <on|off>");
       await expect(
         runBbApp(["--data-dir", dataDir, "client", "run-command", "off"]),
       ).rejects.toThrow();

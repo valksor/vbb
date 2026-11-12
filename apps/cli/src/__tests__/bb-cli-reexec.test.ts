@@ -63,6 +63,7 @@ describe("maybeReexecViaBbCli", () => {
   it("re-execs to BB_CLI when it differs from the current entry", async () => {
     const current = await writeExecutable("current");
     const target = await writeExecutable("target");
+    await writeFile(join(tempRoot, "vbb"), "");
     const reexec = vi.fn();
     maybeReexecViaBbCli({
       env: { BB_CLI: target, BB_SERVER_URL: "http://127.0.0.1:1" },

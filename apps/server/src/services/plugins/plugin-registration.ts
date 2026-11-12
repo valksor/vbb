@@ -68,6 +68,7 @@ import {
   type PluginResolvedUpdateVersion,
 } from "./update-resolver.js";
 import type { PluginEventLog } from "./plugin-log.js";
+import { BRAND_PRODUCT, brandCommand } from "@bb/config/brand";
 
 const PRESERVED_SOURCE_DIRECTORY_NAME = "preserved-source";
 
@@ -348,7 +349,7 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
       identity.sourceIntent.kind === "git"
     ) {
       throw new Error(
-        `plugin "${pluginId}" is already installed; use \`bb plugin update ${pluginId}\` or remove it before reinstalling`,
+        `plugin "${pluginId}" is already installed; use \`${brandCommand(`plugin update ${pluginId}`)}\` or remove it before reinstalling`,
       );
     }
   }
@@ -556,7 +557,7 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
       try {
         await installPathSource(preservedPath, ROOT_PLUGIN_SOURCE_SELECTION);
         logger.info(
-          `plugin ${plugin.id} was installed from ${plugin.sourcePath}, which bb is deleting; it now runs from a copy at ${preservedPath}`,
+          `plugin ${plugin.id} was installed from ${plugin.sourcePath}, which ${BRAND_PRODUCT} is deleting; it now runs from a copy at ${preservedPath}`,
         );
       } catch (error) {
         logger.warn(

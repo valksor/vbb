@@ -110,7 +110,11 @@ describe("bb startup module graph", () => {
   }
 
   function loaded(run: CliRun, fragment: string): string[] {
-    return run.urls.filter((url) => url.includes(fragment));
+    return run.urls.filter(
+      (url) =>
+        url.includes(fragment) &&
+        !url.endsWith("/packages/config/src/brand.fork.ts"),
+    );
   }
 
   it("answers --version from commander and node builtins alone", async () => {
@@ -144,7 +148,7 @@ describe("bb startup module graph", () => {
   it("loads only the named command group for `bb thread`", async () => {
     const run = await runCli("source", ["thread", "--help"]);
 
-    expect(run.stdout).toContain("Usage: bb thread");
+    expect(run.stdout).toContain("Usage: vbb thread");
     expect(loaded(run, "/apps/cli/src/commands/thread/index.ts")).toHaveLength(
       1,
     );
@@ -241,7 +245,7 @@ describe("bb startup module graph", () => {
     it("loads only the thread chunk for `bb thread`", async () => {
       const run = await runCli("dist", ["thread", "--help"]);
 
-      expect(run.stdout).toContain("Usage: bb thread");
+      expect(run.stdout).toContain("Usage: vbb thread");
       expect(loaded(run, `${chunkDirUrl}thread-`)).toHaveLength(1);
 
       const otherGroups = CORE_COMMAND_GROUPS.map((group) => group.name).filter(

@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useState, type ReactNode } from "react";
 import type { SkillSummary } from "@bb/server-contract";
 import { ResourceInfiniteScrollSentinel } from "@bb/shared-ui/resource-pagination";
@@ -48,7 +49,7 @@ function RegistrySkillActions({
       presentation={presentation}
     >
       <ResourceInstallControl
-        accessibleLabel={`Fork ${skillName} into a new bb skill`}
+        accessibleLabel={`Fork ${skillName} into a new ${BRAND_PRODUCT} skill`}
         label="Fork"
         icon="Fork"
         presentation={presentation}

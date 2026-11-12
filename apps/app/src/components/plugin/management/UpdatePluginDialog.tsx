@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PluginApplyUpdateRequest } from "@bb/server-contract";
 import { UPDATE_ACTION_ICON } from "@bb/domain/update-state";
@@ -102,7 +103,7 @@ function UpdatePluginDialogContent({
               aria-hidden
             />
             <span>
-              bb couldn&rsquo;t activate {failure.label}. It restored{" "}
+              {BRAND_PRODUCT} couldn&rsquo;t activate {failure.label}. It restored{" "}
               {plugin.version} and its data.
             </span>
           </div>
@@ -165,7 +166,7 @@ function UpdatePluginDialogContent({
             <span className="font-medium" style={SUCCESS_TEXT_STYLE}>
               ✓
             </span>
-            <span>Compatible with your bb and plugin SDK</span>
+            <span>Compatible with your {BRAND_PRODUCT} and plugin SDK</span>
           </div>
           <DetailsDisclosure summary="Details — source, versions">
             <KeyValueGrid
@@ -307,7 +308,7 @@ function UpdatePluginDialogContent({
               className="size-4 shrink-0 text-warning"
               aria-hidden
             />
-            <span>{blocked} isn&rsquo;t compatible with this bb</span>
+            <span>{blocked} isn&rsquo;t compatible with this {BRAND_PRODUCT}</span>
           </div>
           <DetailsDisclosure summary="Details" defaultExpanded>
             <div className="space-y-1.5">

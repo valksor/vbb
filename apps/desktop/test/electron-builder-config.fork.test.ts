@@ -41,7 +41,7 @@ const macConfigSchema = z
 const linuxConfigSchema = z
   .object({
     category: z.literal("Development"),
-    executableName: z.enum(["bb", "bb-nightly", "bb-local"]),
+    executableName: z.enum(["vbb", "vbb-nightly", "vbb-local"]),
     icon: z.string().min(1),
     target: z.tuple([
       z
@@ -159,10 +159,10 @@ describe("electron-builder local config", () => {
   it("creates a separate local app identity without an update feed", async () => {
     const config = await readResolvedConfig({ BB_DESKTOP_LOCAL_BUILD: "1" });
 
-    expect(config.appId).toBe("dev.bb.desktop.local");
-    expect(config.productName).toBe("bb Local");
-    expect(config.artifactName).toBe("bb-local-${version}-${arch}.${ext}");
-    expect(config.linux.executableName).toBe("bb-local");
+    expect(config.appId).toBe("dev.vbb.desktop.local");
+    expect(config.productName).toBe("vbb Local");
+    expect(config.artifactName).toBe("vbb-local-${version}-${arch}.${ext}");
+    expect(config.linux.executableName).toBe("vbb-local");
     expect(config.publish).toEqual([]);
     expect(createLocalDesktopReleaseConfig()).not.toHaveProperty(
       "windowsInstallName",
@@ -210,14 +210,14 @@ describe("electron-builder local config", () => {
 
   it("keeps public and nightly identities outside local builds", async () => {
     await expect(readResolvedConfig({})).resolves.toMatchObject({
-      appId: "dev.bb.desktop",
-      productName: "bb",
+      appId: "dev.vbb.desktop",
+      productName: "vbb",
     });
     await expect(
       readResolvedConfig({ BB_DESKTOP_RELEASE_CHANNEL: "nightly" }),
     ).resolves.toMatchObject({
-      appId: "dev.bb.desktop.nightly",
-      productName: "bb Nightly",
+      appId: "dev.vbb.desktop.nightly",
+      productName: "vbb Nightly",
     });
     await expect(
       readResolvedConfig({
@@ -225,8 +225,8 @@ describe("electron-builder local config", () => {
         BB_DESKTOP_RELEASE_CHANNEL: "nightly",
       }),
     ).resolves.toMatchObject({
-      appId: "dev.bb.desktop.local",
-      productName: "bb Local",
+      appId: "dev.vbb.desktop.local",
+      productName: "vbb Local",
     });
   });
 

@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -37,7 +38,7 @@ export function usePluginRemoval() {
     onSuccess: (_data, plugin) => {
       pluginToast.success(
         pluginIsLocalSource(plugin)
-          ? "Plugin removed from bb"
+          ? `Plugin removed from ${BRAND_PRODUCT}`
           : "Plugin uninstalled",
         plugin,
         "catalog",
@@ -93,7 +94,7 @@ export function PluginRemovalDialog({ removal }: PluginRemovalDialogProps) {
         <ConfirmDeleteDialogContent
           title={
             pluginIsLocalSource(removal.target)
-              ? "Remove plugin from bb?"
+              ? `Remove plugin from ${BRAND_PRODUCT}?`
               : "Uninstall plugin?"
           }
           description={pluginRemovalDescription(removal.target)}

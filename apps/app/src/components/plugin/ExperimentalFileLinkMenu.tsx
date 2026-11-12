@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import type { ExperimentalFileOpenOptions } from "@get-bb/plugin-sdk";
 import {
   ContextMenuItem,
@@ -59,7 +60,7 @@ export function ExperimentalFileLinkMenu({
                 navigation.openFilePreview({ ...intent, viewer: "builtin" })
               }
             >
-              BB preview
+              {BRAND_PRODUCT} preview
             </ContextMenuItem>
             {matchingOpeners.map((opener) => (
               <ContextMenuItem

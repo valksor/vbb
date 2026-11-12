@@ -9,6 +9,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { rewriteBrandText } from "@bb/domain/brand-text";
 import matter from "gray-matter";
 import { assembleForkTemplateBody } from "./generate-templates.fork.mjs";
 import { writeGeneratedFile } from "./write-generated.mjs";
@@ -142,10 +143,8 @@ for (const fileName of fileNames) {
   const kind = asNonEmptyString(parsed.data.kind) ?? "prompt";
   const id = toTemplateId(fileName);
   const variablesParsed = parseVariables(parsed.data.variables);
-  const body = await assembleForkTemplateBody(
-    templatesDir,
-    fileName,
-    parsed.content,
+  const body = rewriteBrandText(
+    await assembleForkTemplateBody(templatesDir, fileName, parsed.content),
   );
 
   if (!TEMPLATE_KINDS.has(kind)) {

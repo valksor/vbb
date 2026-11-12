@@ -25,11 +25,11 @@ export function forkDesktopUpdateSupport(env) {
 
 export function createLocalDesktopReleaseConfig() {
   return {
-    appId: "dev.bb.desktop.local",
-    applicationName: "bb Local",
-    artifactName: "bb-local-${version}-${arch}.${ext}",
+    appId: "dev.vbb.desktop.local",
+    applicationName: "vbb Local",
+    artifactName: "vbb-local-${version}-${arch}.${ext}",
     iconFileName: "icon.png",
-    linuxExecutableName: "bb-local",
+    linuxExecutableName: "vbb-local",
     macIconPath: "assets/icon.icns",
     releaseTag: "desktop-latest",
     updateMetadataFileNames: {

@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   RESTART_RESUME_RETRY_REASON,
   type QueuedMessagePayload,
@@ -165,7 +166,7 @@ export function describeQueuedMessageWait(
     case "interaction":
       return "Waiting for your reply";
     case "app-update":
-      return "Sending after bb restarts to update";
+      return `Sending after ${BRAND_PRODUCT} restarts to update`;
     case "plugin":
       return `Held by ${args.pluginDisplayName ?? args.waitingOn.pluginId} · ${args.waitingOn.reason}`;
   }

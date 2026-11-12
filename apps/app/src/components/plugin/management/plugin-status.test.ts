@@ -214,7 +214,7 @@ describe("pluginRuntimeStatusPresentation", () => {
         ),
       ),
     ).toMatchObject({
-      recovery: "Update or reinstall bb.",
+      recovery: "Update or reinstall vbb.",
     });
     expect(
       pluginRuntimeStatusPresentation(plugin({}, { status: "missing" })),

@@ -32,6 +32,7 @@ export {
 } from "./plugin-manifest.js";
 
 export { copyPluginRuntime } from "./prepare-plugin-runtime.js";
+export { rewriteBrandSkillTree } from "./brand-skills.fork.js";
 export {
   dropAnonymousPluginRootScope,
   dropHostProvidedTailwind,

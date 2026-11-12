@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   invalidateApplicationLinkApprovals,
   writeApplicationLinkApprovals,
@@ -85,14 +86,14 @@ async function dispatchApplicationUrl(url: string): Promise<void> {
   const desktop = getBbDesktopInfo();
   if (desktop !== null) {
     if (!desktop.openApplicationUrl)
-      throw new Error("Update the BB desktop app to open application links.");
+      throw new Error(`Update the ${BRAND_PRODUCT} desktop app to open application links.`);
     await desktop.openApplicationUrl(url);
     return;
   }
   const native = getNativeShell();
   if (native !== null) {
     if (native.handshake.bridgeVersion < 3)
-      throw new Error("Update the BB mobile app to open application links.");
+      throw new Error(`Update the ${BRAND_PRODUCT} mobile app to open application links.`);
     await native.request("open-application", { url });
     return;
   }

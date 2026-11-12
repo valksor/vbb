@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   useLayoutEffect,
   useMemo,
@@ -371,7 +372,7 @@ function UserConversationMessage({
       : initiator === "system"
         ? {
             sourceKind: "system" as const,
-            sourceName: "BB",
+            sourceName: BRAND_PRODUCT,
             sourceProjectId: null,
             sourceThreadId: null,
             sourceIsPluginSideChat: false,

@@ -45,43 +45,41 @@ async function checkoutWithOrigin(url: string): Promise<string> {
 }
 
 describe("app install resolution", { timeout: 30_000 }, () => {
-  it("recognizes current and legacy official remotes over https and ssh", () => {
-    expect(isOfficialSourceRemote("https://github.com/get-bb/bb.git")).toBe(
+  it("recognizes the vbb remote over https and ssh and treats upstream bb remotes as forks", () => {
+    expect(isOfficialSourceRemote("https://github.com/valksor/vbb.git")).toBe(
       true,
     );
-    expect(isOfficialSourceRemote("https://github.com/get-bb/bb")).toBe(true);
-    expect(isOfficialSourceRemote("git@github.com:get-bb/bb.git")).toBe(true);
-    expect(isOfficialSourceRemote("ssh://git@github.com/get-bb/bb.git")).toBe(
+    expect(isOfficialSourceRemote("https://github.com/valksor/vbb")).toBe(true);
+    expect(isOfficialSourceRemote("git@github.com:valksor/vbb.git")).toBe(true);
+    expect(isOfficialSourceRemote("ssh://git@github.com/valksor/vbb.git")).toBe(
       true,
     );
     expect(
-      isOfficialSourceRemote("https://x-access-token@github.com/get-bb/bb.git"),
+      isOfficialSourceRemote(
+        "https://x-access-token@github.com/valksor/vbb.git",
+      ),
     ).toBe(true);
+    expect(isOfficialSourceRemote("git@github.com:Valksor/VBB.git")).toBe(true);
+    expect(isOfficialSourceRemote("https://github.com/get-bb/bb.git")).toBe(
+      false,
+    );
     expect(isOfficialSourceRemote("https://github.com/ymichael/bb.git")).toBe(
-      true,
-    );
-    expect(isOfficialSourceRemote("git@github.com:YMichael/bb.git")).toBe(true);
-    expect(isOfficialSourceRemote("ssh://git@github.com/ymichael/bb.git")).toBe(
-      true,
-    );
-    expect(isOfficialSourceRemote("https://github.com/ymichael/bb-fork")).toBe(
       false,
     );
-    expect(isOfficialSourceRemote("https://gitlab.com/ymichael/bb.git")).toBe(
+    expect(isOfficialSourceRemote("https://github.com/valksor/vbb-fork")).toBe(
       false,
     );
-    expect(isOfficialSourceRemote("git@github.com:someone/bb.git")).toBe(false);
-    expect(isOfficialSourceRemote("https://github.com/get-bb/bb-fork")).toBe(
+    expect(isOfficialSourceRemote("https://gitlab.com/valksor/vbb.git")).toBe(
       false,
     );
-    expect(isOfficialSourceRemote("https://gitlab.com/get-bb/bb.git")).toBe(
+    expect(isOfficialSourceRemote("git@github.com:someone/vbb.git")).toBe(
       false,
     );
   });
 
   it("reports the HEAD commit only for official checkouts", async () => {
-    const official = await checkoutWithOrigin("git@github.com:get-bb/bb.git");
-    const fork = await checkoutWithOrigin("git@github.com:someone/bb.git");
+    const official = await checkoutWithOrigin("git@github.com:valksor/vbb.git");
+    const fork = await checkoutWithOrigin("git@github.com:get-bb/bb.git");
 
     expect(
       await resolveAppInstall({

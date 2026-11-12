@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { SkillProvider, SkillSummary } from "@bb/server-contract";
@@ -58,7 +59,7 @@ function providerLabel(
   provider: SkillProvider | null,
   providerRoster: ProviderRoster,
 ): string {
-  if (provider === null) return "bb";
+  if (provider === null) return BRAND_PRODUCT;
   return providerRoster.get(provider)?.displayName ?? provider;
 }
 
@@ -118,7 +119,7 @@ function providerFilterLabel(
   filter: ResourceProviderFilter,
   providerRoster: ProviderRoster,
 ): string {
-  if (filter === "owner:bb") return "bb";
+  if (filter === "owner:bb") return BRAND_PRODUCT;
   if (filter === "owner:shared") return "Shared";
   return providerLabel(filterProviderId(filter), providerRoster);
 }
@@ -328,11 +329,11 @@ const SKILLS_BROWSE_DESCRIPTION = (
     >
       skills.sh
     </a>
-    . Install one and every agent you use in bb can run it.
+    . Install one and every agent you use in {BRAND_PRODUCT} can run it.
   </>
 );
 const SKILLS_LIBRARY_DESCRIPTION =
-  "The skills on this bb host — yours, your providers', and those bundled with plugins. They work with every agent you use in bb.";
+  `The skills on this ${BRAND_PRODUCT} host — yours, your providers', and those bundled with plugins. They work with every agent you use in ${BRAND_PRODUCT}.`;
 
 const PREFETCH_HOVER_INTENT_MS = 150;
 
@@ -637,7 +638,7 @@ export function SkillsOverview({
               action={
                 <CreateWithTemplatesButton
                   kind="skill"
-                  label="New bb skill"
+                  label={`New ${BRAND_PRODUCT} skill`}
                   onCreate={onCreateSkill}
                 />
               }
@@ -796,7 +797,7 @@ export function SkillDetailDialogView({
         skill.scope === "bb-builtin"
           ? {
               label: "BB Official",
-              tooltip: "Ships with bb",
+              tooltip: `Ships with ${BRAND_PRODUCT}`,
               accessibleLabel: `${skill.name} is BB Official`,
             }
           : bundledPluginName !== null

@@ -1,3 +1,4 @@
+import { brandCommand } from "@bb/config/brand";
 import { emitPluginEnvironmentRemoved } from "../plugins/plugin-thread-events.js";
 import { withHostCleanup } from "../hosts/cleanup-context.js";
 import { preservePathPluginsInside } from "../plugins/path-plugin-preservation.js";
@@ -1082,7 +1083,7 @@ function writeEnvironmentTeardownFailure(
       retireAt === null
         ? needsRecoveryMessage(
             message,
-            `Inspect the workspace, then run bb environment cleanup ${environmentId} --recover.`,
+            `Inspect the workspace, then run ${brandCommand(`environment cleanup ${environmentId} --recover`)}.`,
           )
         : message,
     retireAt,
@@ -2198,7 +2199,7 @@ async function runEnvironmentSetup(
 ): Promise<"ready" | "stopped" | { failed: Error }> {
   const environment = args.environment;
   const id = setupOperationId(environment);
-  const unknownOutcomeReason = `An earlier setup has an unknown outcome. Archive its threads, inspect the workspace, then run bb environment cleanup ${environment.id} --recover.`;
+  const unknownOutcomeReason = `An earlier setup has an unknown outcome. Archive its threads, inspect the workspace, then run ${brandCommand(`environment cleanup ${environment.id} --recover`)}.`;
   const existing = readSetupOperation(deps, environment);
   if (
     existing !== null &&

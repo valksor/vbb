@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useEffect, useMemo, useState } from "react";
 import type { BbDesktopBrowserTarget } from "@bb/desktop-contract";
 import { COARSE_POINTER_TEXT_SM_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
@@ -282,23 +283,23 @@ export function BrowserTabDeck({
 const BROWSER_TAB_ELSEWHERE_COPY = {
   "desktop-required": {
     title: "Browser tabs need the desktop app",
-    body: "This tab is open in the bb desktop app.",
+    body: `This tab is open in the ${BRAND_PRODUCT} desktop app.`,
   },
   "other-window": {
-    title: "This tab is open in another bb window",
+    title: `This tab is open in another ${BRAND_PRODUCT} window`,
     body: "Switch to that window to keep browsing.",
   },
   "other-computer": {
     title: "This tab is open on another computer",
-    body: "It was opened in bb on a different computer.",
+    body: `It was opened in ${BRAND_PRODUCT} on a different computer.`,
   },
   reconnecting: {
     title: "Reconnecting to this tab",
-    body: "The tab opens again as soon as bb reconnects.",
+    body: `The tab opens again as soon as ${BRAND_PRODUCT} reconnects.`,
   },
   unreachable: {
     title: "Can't reach this tab",
-    body: "bb couldn't reconnect. Try again in a moment.",
+    body: `${BRAND_PRODUCT} couldn't reconnect. Try again in a moment.`,
   },
 } as const;
 

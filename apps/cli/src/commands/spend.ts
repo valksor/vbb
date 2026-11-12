@@ -4,6 +4,7 @@ import { action } from "../action.js";
 import { createCliBbSdk } from "../client.js";
 import { renderBorderlessTable } from "../table.js";
 import { outputJson } from "./helpers.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 const DEFAULT_WINDOW_DAYS = 14;
 const DAY_MS = 86_400_000;
@@ -92,7 +93,7 @@ export function registerSpendCommands(
         if (result.rows.length === 0) {
           console.log("No spend recorded for this window.");
           console.log(
-            "If the rollup is new, run `bb spend backfill` to replay the usage events still in the store.",
+            `If the rollup is new, run \`${BRAND_CLI} spend backfill\` to replay the usage events still in the store.`,
           );
           return;
         }

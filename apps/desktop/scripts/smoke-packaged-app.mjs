@@ -138,7 +138,7 @@ async function startSmokeServer({
   });
   const server = createServer((request, response) => {
     if (request.url === "/health") {
-      writeJson(response, { ok: true });
+      writeJson(response, { ok: true, product: "vbb" });
       return;
     }
 

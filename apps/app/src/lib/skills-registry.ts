@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { REGISTRY_ENTRY_BATCH_LIMIT } from "@bb/server-contract";
 import type { SkillSummary } from "@bb/server-contract";
 import type {
@@ -88,7 +89,7 @@ export function buildRegistrySkillReferencePrompt(
   skill: RegistrySkill,
 ): string {
   return [
-    "Create a new, distinct bb skill using the skills.sh entry below as a reference.",
+    `Create a new, distinct ${BRAND_PRODUCT} skill using the skills.sh entry below as a reference.`,
     "",
     `Reference name: ${JSON.stringify(skill.name)}`,
     `Reference skill ID: ${JSON.stringify(skill.id)}`,

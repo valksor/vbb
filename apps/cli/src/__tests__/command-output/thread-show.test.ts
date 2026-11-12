@@ -18,7 +18,7 @@ import { stubThreadShowApi } from "../helpers/thread-show-api.fork.js";
 import * as fixtures from "../helpers/command-output-fixtures.js";
 import { registerThreadCommands } from "../../commands/thread/index.js";
 
-describe("bb thread show command output", () => {
+describe("vbb thread show command output", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
@@ -101,7 +101,7 @@ describe("bb thread show command output", () => {
     };
   }
 
-  it("bb thread show puts the archive time on the status line", async () => {
+  it("vbb thread show puts the archive time on the status line", async () => {
     const archivedAt = 1_700_000_000_000;
     stubServerApi({
       "v1.threads.:id.$get": vi.fn(async () =>
@@ -125,7 +125,7 @@ describe("bb thread show command output", () => {
     expect(lines.some((line) => line.includes("Archived:"))).toBe(false);
   });
 
-  it("bb thread show prints the pinned timestamp for pinned threads", async () => {
+  it("vbb thread show prints the pinned timestamp for pinned threads", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-pinned-1",
       projectId: "proj-1",
@@ -155,7 +155,7 @@ describe("bb thread show command output", () => {
     expect(lines.some((line) => line.includes("Pinned:"))).toBe(true);
   });
 
-  it("bb thread show --self resolves from BB_THREAD_ID", async () => {
+  it("vbb thread show --self resolves from BB_THREAD_ID", async () => {
     vi.stubEnv("BB_THREAD_ID", "thread-show-self");
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-show-self",
@@ -180,7 +180,7 @@ describe("bb thread show command output", () => {
     expect(collectLogLines(vi.mocked(console.error))).toEqual([]);
   });
 
-  it("bb thread show --work-status prints non-git environment message", async () => {
+  it("vbb thread show --work-status prints non-git environment message", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-show-work-status",
       projectId: "proj-1",
@@ -227,11 +227,11 @@ describe("bb thread show command output", () => {
       "Work status: Workspace is not a Git repository.",
     );
     expect(collectLogLines(vi.mocked(console.error))).toEqual([
-      "bb thread show --work-status is deprecated and will be removed. Use:\n  bb git status env-work-status --merge-base-branch main",
+      "vbb thread show --work-status is deprecated and will be removed. Use:\n  vbb git status env-work-status --merge-base-branch main",
     ]);
   });
 
-  it("bb thread show hides the deprecated git flags from help", async () => {
+  it("vbb thread show hides the deprecated git flags from help", async () => {
     const help = await getHelpOutput(["thread", "show"], register);
 
     expect(help).toContain("--json");
@@ -246,7 +246,7 @@ describe("bb thread show command output", () => {
     }
   });
 
-  it("bb thread show rejects combining a thread id with --self", async () => {
+  it("vbb thread show rejects combining a thread id with --self", async () => {
     vi.stubEnv("BB_THREAD_ID", "thread-show-self");
 
     await expect(
@@ -259,7 +259,7 @@ describe("bb thread show command output", () => {
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
-  it("bb thread show --git-diff uses the environment base branch before the repository default", async () => {
+  it("vbb thread show --git-diff uses the environment base branch before the repository default", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-show-diff-base",
       projectId: "proj-1",
@@ -308,11 +308,11 @@ describe("bb thread show command output", () => {
       },
     ]);
     expect(collectLogLines(vi.mocked(console.error))).toEqual([
-      "bb thread show --git-diff is deprecated and will be removed. Use:\n  bb git diff env-diff-base --target all --merge-base-branch release",
+      "vbb thread show --git-diff is deprecated and will be removed. Use:\n  vbb git diff env-diff-base --target all --merge-base-branch release",
     ]);
   });
 
-  it("bb thread show names the bb git commands for every deprecated git flag", async () => {
+  it("vbb thread show names the bb git commands for every deprecated git flag", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-show-deprecated",
       projectId: "proj-1",
@@ -359,9 +359,9 @@ describe("bb thread show command output", () => {
 
     expect(collectLogLines(vi.mocked(console.error))).toEqual([
       [
-        "bb thread show --work-status, --git-diff, --diff-target, --diff-sha are deprecated and will be removed. Use:",
-        "  bb git status env-deprecated --merge-base-branch develop --json",
-        "  bb git diff env-deprecated --target commit --sha abc1234 --json",
+        "vbb thread show --work-status, --git-diff, --diff-target, --diff-sha are deprecated and will be removed. Use:",
+        "  vbb git status env-deprecated --merge-base-branch develop --json",
+        "  vbb git diff env-deprecated --target commit --sha abc1234 --json",
       ].join("\n"),
     ]);
     const payload: unknown = JSON.parse(
@@ -370,7 +370,7 @@ describe("bb thread show command output", () => {
     expect(payload).toMatchObject({ workStatus: null, gitDiff: null });
   });
 
-  it("bb thread show --git-diff renders an available uncommitted diff response", async () => {
+  it("vbb thread show --git-diff renders an available uncommitted diff response", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-show-uncommitted-diff",
       projectId: "proj-1",
@@ -431,7 +431,7 @@ describe("bb thread show command output", () => {
     expect(output).toContain("diff --git a/smoke.txt b/smoke.txt");
   });
 
-  it("bb thread show prints pull request details for the thread environment", async () => {
+  it("vbb thread show prints pull request details for the thread environment", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-show-pr",
       projectId: "proj-1",
@@ -489,7 +489,7 @@ describe("bb thread show command output", () => {
     expect(output).toContain("Merge:        mergeable");
   });
 
-  it("bb thread show reports a failed pull request lookup distinctly from none", async () => {
+  it("vbb thread show reports a failed pull request lookup distinctly from none", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-show-pr-down",
       projectId: "proj-1",
@@ -527,7 +527,7 @@ describe("bb thread show command output", () => {
     expect(output).not.toContain("Pull request: none");
   });
 
-  it("bb thread show --json includes pull request details", async () => {
+  it("vbb thread show --json includes pull request details", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-json-show-pr",
       projectId: "proj-1",
@@ -579,7 +579,7 @@ describe("bb thread show command output", () => {
     });
   });
 
-  it("bb thread show --json prints the thread in status payload format", async () => {
+  it("vbb thread show --json prints the thread in status payload format", async () => {
     const thread: domain.Thread = fixtures.makeThread({
       id: "thread-json-show",
       projectId: "proj-1",

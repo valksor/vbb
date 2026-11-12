@@ -284,7 +284,7 @@ function NavigateButton({ to, label }: { to: string; label: string }) {
 }
 
 describe("SkillsOverview", () => {
-  it("shows skills from every provider by default with BB Official skills first", () => {
+  it("shows skills from every provider by default with vbb Official skills first", () => {
     const markup = render({
       skills: [
         makeSkill({ name: "claude-skill", providers: ["claude-code"] }),
@@ -307,7 +307,7 @@ describe("SkillsOverview", () => {
     expect(markup).toContain("Sort");
     expect(markup).not.toContain('role="tab"');
     expect(markup).toContain("BB Official");
-    expect(markup).toContain("New bb skill");
+    expect(markup).toContain("New vbb skill");
     expect(markup).not.toContain('aria-label="Open zz-official-skill"');
     expect(markup.indexOf("zz-official-skill")).toBeLessThan(
       markup.indexOf("aa-user-skill"),
@@ -374,7 +374,7 @@ describe("SkillsOverview", () => {
     expect(await screen.findByText("automations")).toBeTruthy();
     expect(
       screen.getByLabelText(
-        "automations is included with Automations (bb plugin)",
+        "automations is included with Automations (vbb plugin)",
       ).textContent,
     ).toBe("Included");
     expect(screen.queryByText("official-skill")).toBeNull();
@@ -647,7 +647,7 @@ describe("SkillsOverview", () => {
     ).not.toBeNull();
     expect(
       screen
-        .getByRole("menuitemcheckbox", { name: "bb" })
+        .getByRole("menuitemcheckbox", { name: "vbb" })
         .getAttribute("aria-disabled"),
     ).toBe("true");
   });
@@ -718,7 +718,7 @@ describe("SkillsOverview", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: /^Filters/ }));
     expect(
       screen
-        .getByRole("menuitemcheckbox", { name: "bb" })
+        .getByRole("menuitemcheckbox", { name: "vbb" })
         .getAttribute("aria-checked"),
     ).toBe("false");
   });
@@ -839,7 +839,7 @@ describe("SkillsLibrary library detail routing", () => {
     renderLibrarySkillRoute();
 
     expect(screen.getByText("Loading skill")).toBeTruthy();
-    expect(screen.queryByText("New bb skill")).toBeNull();
+    expect(screen.queryByText("New vbb skill")).toBeNull();
   });
 
   it("shows a retryable detail error when the skill library fails to load", async () => {
@@ -851,7 +851,7 @@ describe("SkillsLibrary library detail routing", () => {
 
     expect(await screen.findByText("Couldn't load skill.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-    expect(screen.queryByText("New bb skill")).toBeNull();
+    expect(screen.queryByText("New vbb skill")).toBeNull();
   });
 
   it("shows not found on an unknown library skill detail route", async () => {
@@ -861,7 +861,7 @@ describe("SkillsLibrary library detail routing", () => {
 
     const notFound = await screen.findByText("Skill not found.");
     expect(notFound.closest("[data-resource-detail-state]")).not.toBeNull();
-    expect(screen.queryByText("New bb skill")).toBeNull();
+    expect(screen.queryByText("New vbb skill")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -909,7 +909,7 @@ describe("SkillsLibrary registry detail lifecycle", () => {
       );
 
       let forkButton = await screen.findByRole("button", {
-        name: "Fork Useful skill into a new bb skill",
+        name: "Fork Useful skill into a new vbb skill",
       });
       expect(screen.queryByRole("tab")).toBeNull();
       const registryListRequests = () =>
@@ -928,7 +928,7 @@ describe("SkillsLibrary registry detail lifecycle", () => {
       ).toBeTruthy();
       fireEvent.click(screen.getByText("go-browse"));
       forkButton = await screen.findByRole("button", {
-        name: "Fork Useful skill into a new bb skill",
+        name: "Fork Useful skill into a new vbb skill",
       });
       expect(registryListRequests()).toHaveLength(1);
 
@@ -1237,11 +1237,11 @@ describe("RegistrySkillsBrowsePage", () => {
     expect(screen.getAllByText("by owner/repo").length).toBeGreaterThan(0);
     expect(
       screen.getByRole("button", {
-        name: "Fork Alpha into a new bb skill",
+        name: "Fork Alpha into a new vbb skill",
       }).textContent,
     ).toBe("");
     const zuluCreate = screen.getByRole("button", {
-      name: "Fork Zulu into a new bb skill",
+      name: "Fork Zulu into a new vbb skill",
     });
     fireEvent.click(zuluCreate);
     expect(onFork).toHaveBeenCalledWith(zulu);
@@ -1439,7 +1439,7 @@ describe("RegistrySkillDetailView reference creation", () => {
     const view = renderDom(<RegistrySkillDetailView {...props} />);
 
     const forkButton = screen.getByRole("button", {
-      name: "Fork Useful skill into a new bb skill",
+      name: "Fork Useful skill into a new vbb skill",
     });
     expect(forkButton.textContent).toContain("Fork");
     fireEvent.click(forkButton);
@@ -1460,12 +1460,12 @@ describe("RegistrySkillDetailView reference creation", () => {
     );
     expect(
       screen
-        .getByRole("button", { name: "Useful skill is installed in bb" })
+        .getByRole("button", { name: "Useful skill is installed in vbb" })
         .hasAttribute("disabled"),
     ).toBe(true);
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Fork Useful skill into a new bb skill",
+        name: "Fork Useful skill into a new vbb skill",
       }),
     );
     expect(onFork).toHaveBeenCalledTimes(2);
@@ -1487,7 +1487,7 @@ describe("SkillDetailDialogView", () => {
     expect(screen.queryByRole("button", { name: "bb-cli actions" })).toBeNull();
     fireEvent.pointerMove(official);
     expect((await screen.findByRole("tooltip")).textContent).toBe(
-      "Ships with bb",
+      "Ships with vbb",
     );
   });
 
@@ -1513,7 +1513,7 @@ describe("SkillDetailDialogView", () => {
         manageable: false,
       }),
       accessibleLabel:
-        "plugin-notes is included with Skill catalog fixture (bb plugin)",
+        "plugin-notes is included with Skill catalog fixture (vbb plugin)",
       tooltipName: "Skill catalog fixture plugin.",
       providerIcon: "bb",
     },

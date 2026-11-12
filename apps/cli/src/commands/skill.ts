@@ -17,6 +17,7 @@ import {
 import { resolveMachineId, selectMachines } from "./machine.js";
 import type { ContextSnapshot } from "../context-env.js";
 import { renderBorderlessTable } from "../table.js";
+import { BRAND_CLI } from "@bb/config/brand";
 import { collectOption, confirmDestructiveAction } from "./helpers.js";
 
 interface SkillWorkspaceOptions extends JsonOutputOptions {
@@ -248,7 +249,7 @@ export function registerSkillCommands(
     .requiredOption("--file <path>", "Local SKILL.md to upload")
     .requiredOption(
       "--revision <sha256>",
-      "Revision returned by bb skill show --json",
+      `Revision returned by ${BRAND_CLI} skill show --json`,
     )
     .action(
       action(async (skillId: string, options: SkillUpdateOptions) => {

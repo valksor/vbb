@@ -1,5 +1,7 @@
+import { BRAND_CLI } from "@bb/config/brand";
 import {
   APP_UPDATE_RESTART_EXIT_CODE,
+  APP_UPDATE_STATE_FILE_NAME,
   mutateAppUpdateState,
   readAppUpdateStateFile,
   type AppUpdatePending,
@@ -120,7 +122,7 @@ export async function runSourceShim(args: RunSourceShimArgs): Promise<number> {
     }
     if ((await readAppUpdateStateFile(args.dataDir)) === null) {
       args.output.info(
-        "bb-app-update.json was written by a newer bb; in-app updates are off for this run.",
+        `${APP_UPDATE_STATE_FILE_NAME} was written by a newer ${BRAND_CLI}; in-app updates are off for this run.`,
       );
       return toShimExitCode(await run("passive"));
     }

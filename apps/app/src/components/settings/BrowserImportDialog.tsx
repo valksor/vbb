@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useEffect, useRef, useState } from "react";
 import type { BbDesktopBrowserApi } from "@bb/desktop-contract";
 import {
@@ -153,7 +154,7 @@ export function BrowserImportDialog({
               {title(`Allow Full Disk Access for ${source.name}`)}
               <DialogDescription>
                 {source.name} keeps its cookies in a protected folder. Turn on
-                Full Disk Access for BB in System Settings → Privacy &amp;
+                Full Disk Access for {BRAND_PRODUCT} in System Settings → Privacy &amp;
                 Security, then come back. You can turn it off again after the
                 import.
               </DialogDescription>
@@ -161,7 +162,7 @@ export function BrowserImportDialog({
             {step.checked ? (
               <p className="text-xs text-destructive-text">
                 Full Disk Access is still off. macOS may require quitting and
-                reopening BB before the grant applies.
+                reopening {BRAND_PRODUCT} before the grant applies.
               </p>
             ) : null}
             <DialogFooter>
@@ -217,7 +218,7 @@ export function BrowserImportDialog({
             <DialogHeader>
               {title(`Import from ${source.name}`)}
               <DialogDescription>
-                Which profile's cookies should be copied into the BB browser?
+                Which profile's cookies should be copied into the {BRAND_PRODUCT} browser?
               </DialogDescription>
             </DialogHeader>
             <div

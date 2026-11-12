@@ -7,6 +7,7 @@ import {
   pluginProxyCandidate,
   selectCommandGroups,
 } from "./command-groups.js";
+import { BRAND_CLI, formatBrandAppHelp } from "@bb/config/brand";
 import { resolveBbCliVersion } from "./version.js";
 import type { CliRuntimeContext } from "./context-env.js";
 
@@ -19,7 +20,7 @@ maybeReexecViaBbCli();
 const program = new Command();
 
 program
-  .name("bb")
+  .name(BRAND_CLI)
   .description("BB CLI - manage your AI coding agents")
   .enablePositionalOptions()
   .exitOverride()
@@ -78,8 +79,8 @@ async function tryPluginCommandProxy(
     );
     if (disabledId !== null) {
       console.error(
-        `bb ${candidate} is provided by the "${disabledId}" plugin, which is disabled — ` +
-          `run \`bb plugin enable ${disabledId}\` or enable it in Plugins.`,
+        `${BRAND_CLI} ${candidate} is provided by the "${disabledId}" plugin, which is disabled — ` +
+          `run \`${BRAND_CLI} plugin enable ${disabledId}\` or enable it in Plugins.`,
       );
       process.exit(1);
     }
@@ -231,11 +232,11 @@ Current context:
   BB_SERVER_URL: ${context.serverUrl}
 
 Quick start:
-  bb status
-  bb project list
-  bb thread show <id>
-  bb thread spawn --project <id> --provider codex --prompt "..."
-`;
+  ${BRAND_CLI} status
+  ${BRAND_CLI} project list
+  ${BRAND_CLI} thread show <id>
+  ${BRAND_CLI} thread spawn --project <id> --provider codex --prompt "..."
+${formatBrandAppHelp()}`;
   });
 
   for (const register of registrars) {

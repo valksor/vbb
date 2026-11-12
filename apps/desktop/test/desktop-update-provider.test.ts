@@ -7,13 +7,13 @@ import {
 describe("desktop update feed url", () => {
   it("gives each platform its own feed file inside one release tag", () => {
     expect(createDesktopUpdateFeedUrl("macos")).toBe(
-      "https://github.com/get-bb/bb/releases/download/desktop-latest/desktop-version.json",
+      "https://github.com/valksor/vbb/releases/download/desktop-latest/desktop-version.json",
     );
     expect(createDesktopUpdateFeedUrl("linux")).toBe(
-      "https://github.com/get-bb/bb/releases/download/desktop-latest/desktop-version-linux.json",
+      "https://github.com/valksor/vbb/releases/download/desktop-latest/desktop-version-linux.json",
     );
     expect(createDesktopUpdateFeedUrl("windows")).toBe(
-      "https://github.com/get-bb/bb/releases/download/desktop-latest/desktop-version-windows.json",
+      "https://github.com/valksor/vbb/releases/download/desktop-latest/desktop-version-windows.json",
     );
   });
 });
@@ -27,7 +27,7 @@ describe("desktop update support", () => {
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: neverReplaceable,
-        env: {},
+        env: { BB_DESKTOP_SIGNED: "1" },
         platform: "macos",
       }),
     ).toEqual({ autoUpdate: true, versionCheck: true });
@@ -37,7 +37,7 @@ describe("desktop update support", () => {
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: { APPIMAGE: APP_IMAGE_PATH },
+        env: { APPIMAGE: APP_IMAGE_PATH, BB_DESKTOP_SIGNED: "1" },
         platform: "windows",
       }),
     ).toEqual({ autoUpdate: true, versionCheck: true });
@@ -47,21 +47,21 @@ describe("desktop update support", () => {
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: { APPIMAGE: APP_IMAGE_PATH },
+        env: { APPIMAGE: APP_IMAGE_PATH, BB_DESKTOP_SIGNED: "1" },
         platform: "linux",
       }),
     ).toEqual({ autoUpdate: true, versionCheck: true });
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: {},
+        env: { BB_DESKTOP_SIGNED: "1" },
         platform: "linux",
       }),
     ).toEqual({ autoUpdate: false, versionCheck: true });
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: { APPIMAGE: "  " },
+        env: { APPIMAGE: "  ", BB_DESKTOP_SIGNED: "1" },
         platform: "linux",
       }),
     ).toEqual({ autoUpdate: false, versionCheck: true });
@@ -76,7 +76,7 @@ describe("desktop update support", () => {
           checked.push(path);
           return false;
         },
-        env: { APPIMAGE: APP_IMAGE_PATH },
+        env: { APPIMAGE: APP_IMAGE_PATH, BB_DESKTOP_SIGNED: "1" },
         platform: "linux",
       }),
     ).toEqual({ autoUpdate: false, versionCheck: true });

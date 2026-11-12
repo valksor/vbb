@@ -108,6 +108,31 @@
       "types": "./src/app-install.ts",
       "default": "./src/app-install.ts"
     },
+    "./machine-service-fork": {
+      "source": "./src/machine-service.fork.ts",
+      "types": "./src/machine-service.fork.ts",
+      "default": "./src/machine-service.fork.ts"
+    },
+    "./db-backups": {
+      "source": "./src/db-backups.fork.ts",
+      "types": "./src/db-backups.fork.ts",
+      "default": "./src/db-backups.fork.ts"
+    },
+    "./brand": {
+      "source": "./src/brand.fork.ts",
+      "types": "./src/brand.fork.ts",
+      "default": "./src/brand.fork.ts"
+    },
+    "./db-backup-progress": {
+      "source": "./src/db-backup-progress.fork.ts",
+      "types": "./src/db-backup-progress.fork.ts",
+      "default": "./src/db-backup-progress.fork.ts"
+    },
+    "./lettland-seed": {
+      "source": "./src/lettland-seed.fork.ts",
+      "types": "./src/lettland-seed.fork.ts",
+      "default": "./src/lettland-seed.fork.ts"
+    },
     "./cli-command": {
       "source": "./src/cli-command.ts",
       "types": "./src/cli-command.ts",

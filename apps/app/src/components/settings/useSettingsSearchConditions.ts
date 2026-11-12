@@ -24,6 +24,8 @@ export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchConditi
   const performanceDiagnosticsAvailable =
     systemConfig?.performanceDiagnosticsAvailable ?? false;
   const pluginUpdatesEnabled = systemConfig?.experiments.pluginUpdates ?? false;
+  const telemetryAvailable =
+    systemConfig !== undefined && (systemConfig.telemetryAvailable ?? true);
   const [desktopBrowserAvailable] = useState(isDesktopBrowserAvailable);
   const [rewritesLocalhostLinks] = useState(
     () =>
@@ -54,6 +56,7 @@ export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchConditi
       ["pluginUpdates", pluginUpdatesEnabled],
       ["sidebarNavigations", hasSidebarNavigations],
       ["sourceCodeRenderers", hasSourceCodeRenderers],
+      ["telemetry", telemetryAvailable],
       ["threadLists", hasThreadLists],
     ];
     return new Set(
@@ -72,5 +75,6 @@ export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchConditi
     performanceDiagnosticsAvailable,
     pluginUpdatesEnabled,
     rewritesLocalhostLinks,
+    telemetryAvailable,
   ]);
 }

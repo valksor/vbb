@@ -2,6 +2,7 @@ import { cp } from "node:fs/promises";
 import { constants as fsConstants, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { rewriteBrandSkillTree } from "@bb/plugin-build";
 
 interface CopyBuiltinSkillsArgs {
   skillsRootPath: string;
@@ -59,4 +60,5 @@ export async function copyBuiltinSkills(
     mode: BUILTIN_SKILLS_COPY_MODE,
     recursive: true,
   });
+  await rewriteBrandSkillTree(args.targetPath);
 }

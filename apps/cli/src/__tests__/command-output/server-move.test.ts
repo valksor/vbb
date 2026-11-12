@@ -142,8 +142,8 @@ function recovering(): ServerMoveStatus {
 const RECOVERY_GUIDANCE = [
   "bb couldn't confirm that desktop took over (desktop disconnected before confirming).",
   "This server stays up but read-only, and bb finishes the move on its own as soon as desktop answers.",
-  "If desktop isn't running the server, run bb server move cancel --yes to abandon the move and keep the server here.",
-  "If this server stops, run bb server unlock on this computer.",
+  "If desktop isn't running the server, run vbb server move cancel --yes to abandon the move and keep the server here.",
+  "If this server stops, run vbb server unlock on this computer.",
 ];
 
 function statusResponse(
@@ -160,7 +160,7 @@ function errorResponse(status: number, body: object): Response {
   });
 }
 
-describe("bb server move", () => {
+describe("vbb server move", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
@@ -649,7 +649,7 @@ describe("bb server move", () => {
 
     expect(getStatus).toHaveBeenCalledTimes(5);
     expect(collectLogPayloads(vi.mocked(console.error)).at(-1)).toBe(
-      "Error: Lost contact with the bb server before the switch (socket hang up). Run bb server move status once it answers again.",
+      "Error: Lost contact with the bb server before the switch (socket hang up). Run vbb server move status once it answers again.",
     );
   });
 
@@ -694,7 +694,7 @@ describe("bb server move", () => {
           errorResponse(403, {
             code: "server_move_experiment_disabled",
             message:
-              'Moving the server is off. Turn on the "Server move" experiment in Settings → Experiments, or run bb settings experiment serverMove true, then try again.',
+              'Moving the server is off. Turn on the "Server move" experiment in Settings → Experiments, or run vbb settings experiment serverMove true, then try again.',
           }),
         ),
         "v1.server.move.$post": startMove,
@@ -709,7 +709,7 @@ describe("bb server move", () => {
 
       expect(startMove).not.toHaveBeenCalled();
       const message =
-        'Moving the server is off. Turn on the "Server move" experiment in Settings → Experiments, or run bb settings experiment serverMove true, then try again.';
+        'Moving the server is off. Turn on the "Server move" experiment in Settings → Experiments, or run vbb settings experiment serverMove true, then try again.';
       expect(
         collectLogPayloads(vi.mocked(console.log)).map((payload) =>
           JSON.parse(payload),
@@ -737,7 +737,7 @@ describe("bb server move", () => {
   });
 });
 
-describe("bb server move status and cancel", () => {
+describe("vbb server move status and cancel", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
@@ -767,7 +767,7 @@ describe("bb server move status and cancel", () => {
       "  running  Export server data: Snapshotting bb.db",
     );
     expect(payloads).toContain("  pending  Switch machines over");
-    expect(payloads.at(-1)).toBe("Cancel it with bb server move cancel.");
+    expect(payloads.at(-1)).toBe("Cancel it with vbb server move cancel.");
   });
 
   it("status --json passes the subcommand's own flag through to JSON output", async () => {
@@ -820,7 +820,7 @@ describe("bb server move status and cancel", () => {
       "  running  Switch machines over: Waiting for desktop to confirm it took over",
     );
     expect(payloads.slice(-4)).toEqual(RECOVERY_GUIDANCE);
-    expect(payloads).not.toContain("Cancel it with bb server move cancel.");
+    expect(payloads).not.toContain("Cancel it with vbb server move cancel.");
     expect(collectLogPayloads(vi.mocked(console.error))).toEqual([
       "Error: The move to desktop wasn't confirmed and needs recovery.",
     ]);

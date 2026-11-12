@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   memo,
   useCallback,
@@ -1744,7 +1745,7 @@ export function QueuedMessagesList({
               data-queued-messages-system-count=""
               className="shrink-0 text-2xs text-subtle-foreground"
             >
-              · {systemNoticeCount} from bb
+              · {systemNoticeCount} from {BRAND_PRODUCT}
             </span>
           )}
           {isExpanded ? null : (

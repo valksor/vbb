@@ -1,3 +1,4 @@
+import { BRAND_CLI } from "@bb/config/brand";
 const VALID_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const HOST_LOOKUP_TIMEOUT_MS = 2500;
 
@@ -46,21 +47,21 @@ export function createContextHostIdResolver(
 export function missingProjectHint(): string {
   const projectId = contextProjectId();
   return projectId === null
-    ? "List project IDs with `bb project list`."
+    ? `List project IDs with \`${BRAND_CLI} project list\`.`
     : `This thread's project is ${projectId}; add --project ${projectId}.`;
 }
 
 export function missingThreadFlagHint(): string {
   const threadId = contextThreadId();
   return threadId === null
-    ? "List thread IDs with `bb thread list`."
+    ? `List thread IDs with \`${BRAND_CLI} thread list\`.`
     : `The current thread is ${threadId}; add --thread ${threadId}.`;
 }
 
 export function missingEnvironmentHint(): string {
   const environmentId = contextEnvironmentId();
   return environmentId === null
-    ? "List environment IDs with `bb environment list`."
+    ? `List environment IDs with \`${BRAND_CLI} environment list\`.`
     : `The current environment is ${environmentId}; add --environment ${environmentId}.`;
 }
 
@@ -70,7 +71,7 @@ export async function missingHostHint(
 ): Promise<string> {
   const hostId = await resolveHostId();
   return hostId === null
-    ? "List machine IDs with `bb machine list`."
+    ? `List machine IDs with \`${BRAND_CLI} machine list\`.`
     : `This thread runs on ${hostId}; add ${flag} ${hostId}.`;
 }
 

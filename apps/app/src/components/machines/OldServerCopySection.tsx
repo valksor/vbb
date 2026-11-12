@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useState } from "react";
 import type { Host, LastServerMove } from "@bb/domain";
 import { Button } from "@bb/shared-ui/button";
@@ -32,7 +33,7 @@ export function oldServerCopyDescription(
   host: Host,
   lastMove: LastServerMove,
 ): string {
-  const base = `The server moved from ${host.name} to ${lastMove.toHostName}. The old server data is still on ${host.name}, locked so bb won't start a server from it. Keep it as a backup, or delete it once the new server works.`;
+  const base = `The server moved from ${host.name} to ${lastMove.toHostName}. The old server data is still on ${host.name}, locked so ${BRAND_PRODUCT} won't start a server from it. Keep it as a backup, or delete it once the new server works.`;
   return host.status === "connected"
     ? base
     : `${base} ${host.name} has to be online to delete it.`;

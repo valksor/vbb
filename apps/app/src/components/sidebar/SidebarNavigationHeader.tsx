@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { observeSharedResize } from "@bb/shared-ui/lib/shared-resize-observer";
 import type { ExperimentalSidebarHeaderProps } from "@get-bb/plugin-sdk";
@@ -126,7 +127,7 @@ function PluginNavigationHeader({
             description:
               fallbackHeader === null
                 ? `${slot.title} (${pluginId}) stopped working.`
-                : `${slot.title} (${pluginId}) stopped working, so bb drew the ${fallbackHeader} header instead.`,
+                : `${slot.title} (${pluginId}) stopped working, so ${BRAND_PRODUCT} drew the ${fallbackHeader} header instead.`,
           });
         }}
       />

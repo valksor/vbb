@@ -2413,7 +2413,7 @@ describe("queued row affordances", () => {
     const header = container.querySelector("header");
     expect(
       header?.querySelector("[data-queued-messages-system-count]")?.textContent,
-    ).toBe("· 1 from bb");
+    ).toBe("· 1 from vbb");
     expect(
       header?.querySelector("[data-queued-message-wait]")?.textContent,
     ).toMatch(/^Scheduled for /u);

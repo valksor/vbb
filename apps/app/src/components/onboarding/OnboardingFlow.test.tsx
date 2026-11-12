@@ -268,8 +268,8 @@ describe("OnboardingFlow", () => {
     const onClose = vi.fn();
     const { setClosing } = renderFlow({ initialStep: "devices", onClose });
 
-    fireEvent.click(button(/Start using bb/u));
-    fireEvent.click(button(/Start using bb/u));
+    fireEvent.click(button(/Start using vbb/u));
+    fireEvent.click(button(/Start using vbb/u));
     expect(onClose).toHaveBeenCalledTimes(1);
     setClosing(true);
     act(() => {
@@ -280,8 +280,8 @@ describe("OnboardingFlow", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(finishedOutcomes()).toEqual(["completed"]);
-    button(/Start using bb/u);
-    fireEvent.click(button(/Start using bb/u));
+    button(/Start using vbb/u);
+    fireEvent.click(button(/Start using vbb/u));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(finishedOutcomes()).toEqual(["completed", "completed"]);
   });

@@ -19,8 +19,8 @@ export function resolveDesktopUpdateMetadataFileName(
 ): string;
 
 export function localDesktopReleaseInfo(): {
-  appId: "dev.bb.desktop.local";
-  applicationName: "bb Local";
+  appId: "dev.vbb.desktop.local";
+  applicationName: "vbb Local";
 };
 
 export function applyKeychainMacTimestamp(

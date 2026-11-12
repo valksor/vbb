@@ -79,13 +79,13 @@ describe("resolveInvocation", () => {
 
 describe("suggestCommand", () => {
   const cases: Array<[string[], string | null]> = [
-    [["thread", "message"], "bb thread tell"],
-    [["thread", "timeline"], "bb thread log"],
-    [["thread", "create"], "bb thread spawn"],
-    [["thread", "shwo"], "bb thread show"],
-    [["terminal", "read"], "bb terminal output"],
-    [["host"], "bb machine"],
-    [["models"], "bb provider models"],
+    [["thread", "message"], "vbb thread tell"],
+    [["thread", "timeline"], "vbb thread log"],
+    [["thread", "create"], "vbb thread spawn"],
+    [["thread", "shwo"], "vbb thread show"],
+    [["terminal", "read"], "vbb terminal output"],
+    [["host"], "vbb machine"],
+    [["models"], "vbb provider models"],
     [["thread", "zzzzzz"], null],
     [["tasks"], null],
   ];
@@ -135,7 +135,7 @@ describe("usage formatting", () => {
       new Command().createOption("--thread <id>").hideHelp(),
     );
     expect(formatUsageLine(invocation)).toBe(
-      "Usage: bb terminal output [options] <terminalId>",
+      "Usage: vbb terminal output [options] <terminalId>",
     );
     expect(formatOptionList(invocation.command)).toBe(
       "--tail-bytes <n>, --json",

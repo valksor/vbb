@@ -19,7 +19,7 @@ const DETAILS = {
 };
 
 describe("formatStartedAt", () => {
-  it("describes how long ago bb started", () => {
+  it("describes how long ago vbb started", () => {
     expect(formatStartedAt("2026-08-03T11:59:30.000Z", NOW)).toBe("just now");
     expect(formatStartedAt("2026-08-03T11:30:00.000Z", NOW)).toBe("30 min ago");
     expect(formatStartedAt("2026-08-03T04:00:00.000Z", NOW)).toBe("8 h ago");
@@ -32,8 +32,8 @@ describe("formatStartedAt", () => {
 });
 
 describe("formatSurface", () => {
-  it("names how bb was started", () => {
-    expect(formatSurface("desktop")).toBe("the bb desktop app");
+  it("names how vbb was started", () => {
+    expect(formatSurface("desktop")).toBe("the vbb desktop app");
     expect(formatSurface("web")).toBe("a terminal");
   });
 });
@@ -49,12 +49,11 @@ describe("renderExistingServerDialogHtml", () => {
     for (const choice of EXISTING_SERVER_DIALOG_CHOICES) {
       expect(html).toContain(`data-choice="${choice}"`);
     }
-    expect(html).toContain(">Quit this bb<");
-    expect(html).toContain(">Quit other bb<");
+    expect(html).toContain(">Quit this vbb<");
     expect(html).toContain(">Connect<");
   });
 
-  it("describes the running bb", () => {
+  it("describes the running vbb", () => {
     const html = renderExistingServerDialogHtml({
       details: DETAILS,
       now: NOW,
@@ -65,12 +64,15 @@ describe("renderExistingServerDialogHtml", () => {
     expect(html).toContain("/Users/example/.bb");
     expect(html).toContain("0.34.0");
     expect(html).toContain("30 min ago by a terminal (pid 4242)");
-    expect(html).toContain(`bb is already running on ${BUILTIN_SERVER_NAME}`);
+    expect(html).toContain(`vbb is already running on ${BUILTIN_SERVER_NAME}`);
   });
 
-  it("hides the stop option for a bb that cannot be identified", () => {
+  it.each([
+    ["an identified vbb", DETAILS],
+    ["a vbb that cannot be identified", null],
+  ])("offers no way to stop %s and start fresh", (_name, details) => {
     const html = renderExistingServerDialogHtml({
-      details: null,
+      details,
       now: NOW,
       serverUrl: "http://127.0.0.1:38886",
     });
@@ -79,9 +81,10 @@ describe("renderExistingServerDialogHtml", () => {
     expect(html).toContain('data-choice="quit"');
     expect(html).not.toContain('data-choice="replace"');
     expect(html).not.toContain("agent threads stop too");
+    expect(EXISTING_SERVER_DIALOG_CHOICES).toEqual(["connect", "quit"]);
   });
 
-  it("escapes values that come from the running bb", () => {
+  it("escapes values that come from the running vbb", () => {
     const html = renderExistingServerDialogHtml({
       details: { ...DETAILS, dataDir: '/tmp/<img src=x onerror="boom">' },
       now: NOW,

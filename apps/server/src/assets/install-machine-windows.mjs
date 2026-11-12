@@ -365,7 +365,7 @@ export function packageRoot(npmPrefix) {
   return join(npmPrefix, "node_modules", "bb-app");
 }
 
-async function downloadPackage({ bootstrap, dataDir, npmPrefix }) {
+export async function downloadPackage({ bootstrap, dataDir, npmPrefix }) {
   const root = packageRoot(npmPrefix);
   const digestFile = join(dataDir, "host-artifact.sha256");
   const installedDigest =
@@ -399,13 +399,6 @@ async function downloadPackage({ bootstrap, dataDir, npmPrefix }) {
     done("The identical server host artifact is already installed");
     return;
   }
-  if (response.status === 404) {
-    warn("The server does not provide its bb-app package");
-    step("Installing bb-app from the npm registry");
-    await installPackage({ dataDir, npmPrefix, source: "bb-app" });
-    done("Installed bb-app from the npm registry");
-    return;
-  }
   if (!response.ok) {
     const details = [];
     try {
@@ -421,7 +414,7 @@ async function downloadPackage({ bootstrap, dataDir, npmPrefix }) {
       }
     } catch {}
     throw new InstallError(
-      `Could not download the server's bb-app package from ${packageUrl} (HTTP ${response.status}).`,
+      `Could not download the server's bb-app package from ${packageUrl} (HTTP ${response.status}). Check that this vbb server is reachable from this machine and serves /install/bb-app.tgz, then run the install command again.`,
       details,
     );
   }
@@ -965,6 +958,7 @@ async function runInstall(options) {
   }
 
   mkdirSync(join(dataDir, "logs"), { recursive: true });
+  writeFileSync(join(dataDir, "vbb-machine"), "");
   rmSync(join(dataDir, "machine-suspended"), { force: true });
   const canonicalDataDir = realpathSync(dataDir);
   const npmPrefix = join(canonicalDataDir, "npm");
@@ -1038,7 +1032,7 @@ async function runInstall(options) {
   await startService(canonicalDataDir, service);
   await registerStartup(canonicalDataDir, service);
   done("The host daemon starts when you sign in to Windows");
-  detail(`bb CLI for this machine: ${join(npmPrefix, "bb.cmd")}`);
+  detail(`vbb CLI for this machine: ${join(npmPrefix, "vbb.cmd")}`);
   detail(
     `To remove this machine: node "${installerCopy}" --uninstall --host-id ${bootstrap.hostId}`,
   );

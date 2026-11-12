@@ -346,7 +346,7 @@ describe("archive format sniffing", () => {
     );
 
     expect(error.message).toBe(
-      "This export was encrypted by an older bb; re-export it with bb server export",
+      "This export was encrypted by an older bb; re-export it with vbb server export",
     );
     await expect(readdir(destinationDir)).rejects.toThrow(/ENOENT/u);
   });

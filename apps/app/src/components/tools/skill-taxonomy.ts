@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import type {
   EditableSkillScope,
   SkillScope,
@@ -9,8 +10,8 @@ const SKILL_ROOT_LABELS: Record<
   string
 > = {
   "bb-builtin": "Built-in",
-  "bb-user": "bb · user",
-  "bb-project": "bb · project",
+  "bb-user": `${BRAND_PRODUCT} · user`,
+  "bb-project": `${BRAND_PRODUCT} · project`,
   "shared-user": "Shared · user",
   "shared-project": "Shared · project",
   plugin: "Plugin",

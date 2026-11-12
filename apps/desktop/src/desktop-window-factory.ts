@@ -219,7 +219,7 @@ function createWindowOptions(
     minHeight: MIN_WINDOW_HEIGHT,
     minWidth: MIN_WINDOW_WIDTH,
     show: false,
-    title: "bb",
+    title: "vbb",
     webPreferences: {
       ...(args.headless ? { backgroundThrottling: false } : {}),
       contextIsolation: true,

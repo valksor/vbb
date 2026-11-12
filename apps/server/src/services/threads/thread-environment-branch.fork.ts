@@ -1,3 +1,4 @@
+import { brandCommand } from "@bb/config/brand";
 import type { CreateThreadEnvironmentArgs } from "@bb/server-contract";
 import type { WorkSessionDeps } from "../../types.js";
 import type { ResolvedCreateThreadEnvironment } from "./thread-default-policy.js";
@@ -214,7 +215,7 @@ function promotionResponse(
   const snapshot = operation.snapshot;
   if (operation.phase !== "completed" || !snapshot)
     return toolCallFailure(
-      `${snapshot?.message ?? "Branch promotion has an uncertain outcome."} Do not edit. Inspect with bb thread promotion inspect ${operation.threadId} and resolve the reported state.`,
+      `${snapshot?.message ?? "Branch promotion has an uncertain outcome."} Do not edit. Inspect with ${brandCommand(`thread promotion inspect ${operation.threadId}`)} and resolve the reported state.`,
     );
   const reread =
     recovered ||
@@ -343,7 +344,7 @@ export async function handleEnterBranchToolCall(
     );
   } catch (error) {
     return toolCallFailure(
-      `${promotionError(error)} Do not edit until this is resolved. If an operation is pending, use bb thread promotion inspect ${args.thread.id}.`,
+      `${promotionError(error)} Do not edit until this is resolved. If an operation is pending, use ${brandCommand(`thread promotion inspect ${args.thread.id}`)}.`,
     );
   }
 }

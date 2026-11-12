@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { UPDATE_ACTION_ICON } from "@bb/domain/update-state";
@@ -185,7 +186,7 @@ export function PluginDetailReleaseStatus({
             aria-hidden
           />
           <p className="min-w-0 text-xs leading-relaxed text-muted-foreground">
-            bb couldn&rsquo;t activate {failure.label}. It restored{" "}
+            {BRAND_PRODUCT} couldn&rsquo;t activate {failure.label}. It restored{" "}
             {plugin.version} and its data.
           </p>
         </div>
@@ -248,7 +249,7 @@ export function PluginDetailReleaseStatus({
       <div className="min-w-0">
         <p className="text-xs leading-relaxed text-muted-foreground">
           {blockedReasons[0] === undefined
-            ? `${blockedVersion} isn’t compatible with this bb.`
+            ? `${blockedVersion} isn’t compatible with this ${BRAND_PRODUCT}.`
             : sentence(blockedReasons[0])}{" "}
           {plugin.version} remains installed. Keep using it and check again when
           a compatible plugin version is available.

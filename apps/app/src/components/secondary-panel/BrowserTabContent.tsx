@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   useCallback,
   useEffect,
@@ -378,7 +379,7 @@ function BrowserUnavailable() {
           COARSE_POINTER_TEXT_SM_CLASS,
         )}
       >
-        The in-app web browser runs in the bb desktop app. Open this thread
+        The in-app web browser runs in the {BRAND_PRODUCT} desktop app. Open this thread
         there to browse the web.
       </p>
     </div>

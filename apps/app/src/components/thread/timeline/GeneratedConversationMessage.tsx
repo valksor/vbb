@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   memo,
   useCallback,
@@ -329,7 +330,7 @@ function generatedConversationEmptyText(
     case "automation":
       return "Ran an automation";
     case "system":
-      return "Sent a BB system message";
+      return `Sent a ${BRAND_PRODUCT} system message`;
   }
 }
 

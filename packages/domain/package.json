@@ -64,6 +64,10 @@
       "types": "./src/mobile-app.ts",
       "default": "./src/mobile-app.ts"
     },
+    "./brand-text": {
+      "types": "./src/brand-text.fork.d.mts",
+      "default": "./src/brand-text.fork.mjs"
+    },
     "./plugin-cli": {
       "source": "./src/plugin-cli.ts",
       "types": "./src/plugin-cli.ts",

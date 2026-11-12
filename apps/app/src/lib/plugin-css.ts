@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { HOST_TAILWIND_VERSION } from "@bb/plugin-build/host-tailwind-version";
 import type { SystemConfigResponse } from "@bb/server-contract";
 import { useInsertionEffect } from "react";
@@ -51,7 +52,7 @@ function removeLink(link: HTMLLinkElement | null): void {
 }
 
 function warnLoadFailure(pluginId: string, url: string): void {
-  console.warn(`bb plugin "${pluginId}": failed to load stylesheet ${url}`);
+  console.warn(`${BRAND_PRODUCT} plugin "${pluginId}": failed to load stylesheet ${url}`);
 }
 
 function settle(

@@ -72,7 +72,7 @@ describe("probeBbServer", () => {
   it("reports the data directory the probed server declares", async () => {
     const fetchImpl = vi
       .fn<ServerProbeFetch>()
-      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true, product: "vbb" }))
       .mockResolvedValueOnce(
         Response.json({
           dataDir: "/Users/example/.bb",
@@ -97,7 +97,7 @@ describe("probeBbServer", () => {
   it("probes under the server URL's path prefix", async () => {
     const fetchImpl = vi
       .fn<ServerProbeFetch>()
-      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true, product: "vbb" }))
       .mockResolvedValueOnce(
         Response.json({
           hostDaemonPort: 4_242,
@@ -121,7 +121,7 @@ describe("probeBbServer", () => {
     const testServer = await startTestServer({
       handler(request, response) {
         if (request.url === "/health") {
-          writeJson(response, 200, JSON.stringify({ ok: true }));
+          writeJson(response, 200, JSON.stringify({ ok: true, product: "vbb" }));
           return;
         }
         writeJson(response, 404, JSON.stringify({ message: "not found" }));
@@ -141,7 +141,7 @@ describe("probeBbServer", () => {
     const testServer = await startTestServer({
       handler(request, response) {
         if (request.url === "/health") {
-          writeJson(response, 200, JSON.stringify({ ok: true }));
+          writeJson(response, 200, JSON.stringify({ ok: true, product: "vbb" }));
           return;
         }
         if (request.url === "/api/v1/system/config") {
@@ -178,7 +178,7 @@ describe("probeBbServer", () => {
   it("reports unavailable when nothing is listening", async () => {
     const testServer = await startTestServer({
       handler(_request, response) {
-        writeJson(response, 200, JSON.stringify({ ok: true }));
+        writeJson(response, 200, JSON.stringify({ ok: true, product: "vbb" }));
       },
     });
     const unavailableUrl = testServer.url;
@@ -198,11 +198,11 @@ describe("waitForCompatibleServer", () => {
   it("retries when system config is transiently unavailable", async () => {
     const fetchImpl = vi
       .fn<ServerProbeFetch>()
-      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true, product: "vbb" }))
       .mockRejectedValueOnce(
         new DOMException("This operation was aborted", "AbortError"),
       )
-      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true, product: "vbb" }))
       .mockResolvedValueOnce(
         Response.json({
           hostDaemonPort: 4_242,

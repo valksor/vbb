@@ -14,11 +14,12 @@ const alwaysReplaceable = () => true;
 it.each([
   {
     localBuild: "1",
+    signed: "1",
     releaseChannel: "latest",
     runtimeEnv: {},
     expected: {
-      appId: "dev.bb.desktop.local",
-      applicationName: "bb Local",
+      appId: "dev.vbb.desktop.local",
+      applicationName: "vbb Local",
       channel: "latest",
       releaseTag: "desktop-latest",
       updateSupport: { autoUpdate: false, versionCheck: false },
@@ -26,11 +27,12 @@ it.each([
   },
   {
     localBuild: "1",
+    signed: "1",
     releaseChannel: "nightly",
     runtimeEnv: {},
     expected: {
-      appId: "dev.bb.desktop.local",
-      applicationName: "bb Local",
+      appId: "dev.vbb.desktop.local",
+      applicationName: "vbb Local",
       channel: "nightly",
       releaseTag: "desktop-nightly",
       updateSupport: { autoUpdate: false, versionCheck: false },
@@ -38,11 +40,12 @@ it.each([
   },
   {
     localBuild: "0",
+    signed: "1",
     releaseChannel: "latest",
     runtimeEnv: {},
     expected: {
-      appId: "dev.bb.desktop",
-      applicationName: "bb",
+      appId: "dev.vbb.desktop",
+      applicationName: "vbb",
       channel: "latest",
       releaseTag: "desktop-latest",
       updateSupport: { autoUpdate: true, versionCheck: true },
@@ -50,26 +53,54 @@ it.each([
   },
   {
     localBuild: "0",
+    signed: "1",
     releaseChannel: "nightly",
     runtimeEnv: {},
     expected: {
-      appId: "dev.bb.desktop.nightly",
-      applicationName: "bb Nightly",
+      appId: "dev.vbb.desktop.nightly",
+      applicationName: "vbb Nightly",
       channel: "nightly",
       releaseTag: "desktop-nightly",
       updateSupport: { autoUpdate: true, versionCheck: true },
     },
   },
   {
+    localBuild: "0",
+    signed: "0",
+    releaseChannel: "latest",
+    runtimeEnv: {},
+    expected: {
+      appId: "dev.vbb.desktop",
+      applicationName: "vbb",
+      channel: "latest",
+      releaseTag: "desktop-latest",
+      updateSupport: { autoUpdate: false, versionCheck: true },
+    },
+  },
+  {
+    localBuild: "0",
+    signed: "0",
+    releaseChannel: "nightly",
+    runtimeEnv: {},
+    expected: {
+      appId: "dev.vbb.desktop.nightly",
+      applicationName: "vbb Nightly",
+      channel: "nightly",
+      releaseTag: "desktop-nightly",
+      updateSupport: { autoUpdate: false, versionCheck: true },
+    },
+  },
+  {
     localBuild: "1",
+    signed: "1",
     releaseChannel: "latest",
     runtimeEnv: {
       BB_DESKTOP_LOCAL_BUILD: "0",
       BB_DESKTOP_RELEASE_CHANNEL: "nightly",
     },
     expected: {
-      appId: "dev.bb.desktop.local",
-      applicationName: "bb Local",
+      appId: "dev.vbb.desktop.local",
+      applicationName: "vbb Local",
       channel: "latest",
       releaseTag: "desktop-latest",
       updateSupport: { autoUpdate: false, versionCheck: false },
@@ -77,11 +108,12 @@ it.each([
   },
 ])(
   "bakes $releaseChannel local=$localBuild identity, feed, and update support",
-  async ({ localBuild, releaseChannel, runtimeEnv, expected }) => {
+  async ({ localBuild, releaseChannel, runtimeEnv, signed, expected }) => {
     const result = await build({
       bundle: true,
       define: {
         "process.env.BB_DESKTOP_LOCAL_BUILD": JSON.stringify(localBuild),
+        "process.env.BB_DESKTOP_SIGNED": JSON.stringify(signed),
         "process.env.BB_DESKTOP_RELEASE_CHANNEL":
           JSON.stringify(releaseChannel),
       },
@@ -100,7 +132,7 @@ it.each([
       process: { env: runtimeEnv },
     });
 
-    const releaseUrl = `https://github.com/get-bb/bb/releases/download/${expected.releaseTag}/`;
+    const releaseUrl = `https://github.com/valksor/vbb/releases/download/${expected.releaseTag}/`;
     expect(module.exports.DESKTOP_RELEASE_INFO).toEqual({
       appId: expected.appId,
       applicationName: expected.applicationName,
@@ -158,6 +190,31 @@ describe("desktop update support", () => {
   });
 });
 
+describe("signed build gate", () => {
+  it.each(["macos", "windows", "linux"] as const)(
+    "keeps auto-update off on %s without the signed flag but still checks for versions",
+    (platform) => {
+      expect(
+        resolveDesktopUpdateSupport({
+          canReplaceAppImage: alwaysReplaceable,
+          env: { APPIMAGE: APP_IMAGE_PATH },
+          platform,
+        }),
+      ).toEqual({ autoUpdate: false, versionCheck: true });
+    },
+  );
+
+  it("keeps auto-update off for a flag value other than 1", () => {
+    expect(
+      resolveDesktopUpdateSupport({
+        canReplaceAppImage: alwaysReplaceable,
+        env: { BB_DESKTOP_SIGNED: "0" },
+        platform: "macos",
+      }),
+    ).toEqual({ autoUpdate: false, versionCheck: true });
+  });
+});
+
 describe("desktop release info", () => {
   it.each(["latest", "nightly"] as const)(
     "packages local builds with the local identity on the %s channel",
@@ -165,18 +222,18 @@ describe("desktop release info", () => {
       const info = createDesktopReleaseInfo(channel, true);
 
       expect(info.appId).toBe(createLocalDesktopReleaseConfig().appId);
-      expect(info.applicationName).toBe("bb Local");
+      expect(info.applicationName).toBe("vbb Local");
     },
   );
 
   it("keeps the official identities for non-local builds", () => {
     expect(createDesktopReleaseInfo("latest", false)).toMatchObject({
-      appId: "dev.bb.desktop",
-      applicationName: "bb",
+      appId: "dev.vbb.desktop",
+      applicationName: "vbb",
     });
     expect(createDesktopReleaseInfo("nightly", false)).toMatchObject({
-      appId: "dev.bb.desktop.nightly",
-      applicationName: "bb Nightly",
+      appId: "dev.vbb.desktop.nightly",
+      applicationName: "vbb Nightly",
     });
   });
 
@@ -203,6 +260,7 @@ it.each([
         canReplaceAppImage: alwaysReplaceable,
         env: {
           APPIMAGE: APP_IMAGE_PATH,
+          BB_DESKTOP_SIGNED: "1",
           ...(localBuild === undefined
             ? {}
             : { BB_DESKTOP_LOCAL_BUILD: localBuild }),

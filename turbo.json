@@ -615,7 +615,8 @@
         "scripts/generate-templates.mjs",
         "scripts/generate-templates.fork.mjs",
         "scripts/write-generated.mjs",
-        "src/templates/**"
+        "src/templates/**",
+        "$TURBO_ROOT$/packages/domain/src/brand-text.fork.mjs"
       ],
       "outputs": ["src/generated/templates.generated.ts"]
     },

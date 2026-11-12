@@ -2,6 +2,7 @@ import { spawnHostProcess as spawn } from "@bb/process-utils";
 import { realpathSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { BRAND_CLI } from "@bb/config/brand";
 import { z } from "zod";
 import {
   APP_UPDATE_MODE_ENV_NAME,
@@ -128,7 +129,7 @@ export const acquireShimLock: AcquireShimLock = async (dataDir) => {
   const path = formatAppUpdateShimLockPath(dataDir);
   await mkdir(dataDir, { recursive: true });
   const record: ShimLockFile = {
-    entryPath: process.argv[1] ?? "bb-app",
+    entryPath: process.argv[1] ?? BRAND_CLI,
     pid: process.pid,
     startedAt: new Date().toISOString(),
   };

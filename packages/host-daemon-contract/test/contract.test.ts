@@ -1356,15 +1356,12 @@ describe("host-daemon command schemas", () => {
     expect(
       hostDaemonCommandSchema.parse({
         type: "environment.attach",
-        contributedEnv: [],
         environmentId: "env_123",
         initiator: null,
         path: "/tmp/project",
-        setupScriptTimeoutMs: null,
       }),
     ).toMatchObject({
       type: "environment.attach",
-      contributedEnv: [],
       path: "/tmp/project",
     });
 

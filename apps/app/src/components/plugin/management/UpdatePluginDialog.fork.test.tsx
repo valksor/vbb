@@ -106,7 +106,7 @@ describe("UpdatePluginDialog", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "bb couldn’t activate 1.7.0. It restored 1.6.2 and its data.",
+        "vbb couldn’t activate 1.7.0. It restored 1.6.2 and its data.",
       ),
     ).toBeTruthy();
     expect(screen.getByText("factory threw during activation")).toBeTruthy();

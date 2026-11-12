@@ -62,7 +62,7 @@ function fakeNpm(args: {
         JSON.parse(readFileSync(join(call.cwd, "package.json"), "utf8")),
       );
       writePackage(
-        join(call.cwd, "node_modules", "bb-app"),
+        join(call.cwd, "node_modules", "@valksor", "vbb"),
         args.installedVersion ?? "1.1.0",
         args.omitFiles === true ? [] : NPM_REVISION_REQUIRED_FILES,
       );
@@ -105,17 +105,14 @@ describe("installNpmRevision", () => {
       packageRoot: formatNpmRevisionPackageRoot(dataDir, "1.1.0"),
       version: "1.1.0",
     });
-    expect(steps).toEqual([
-      "Downloading bb-app 1.1.0",
-      "Verifying bb-app 1.1.0",
-    ]);
+    expect(steps).toEqual(["Downloading vbb 1.1.0", "Verifying vbb 1.1.0"]);
     const [install, nativeCheck] = npm.calls;
     expect(install?.command).toBe(process.execPath);
     expect(install?.args).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/npm-cli\.js$/u),
         "install",
-        "bb-app@1.1.0",
+        "@valksor/vbb@1.1.0",
       ]),
     );
     expect(install?.args.some((arg) => arg.startsWith("--allow-scripts"))).toBe(
@@ -193,7 +190,7 @@ describe("installNpmRevision", () => {
         runner: fakeNpm({}).runner,
         version: "latest; rm -rf /",
       }),
-    ).rejects.toThrow("invalid bb-app version");
+    ).rejects.toThrow("invalid vbb version");
   });
 });
 

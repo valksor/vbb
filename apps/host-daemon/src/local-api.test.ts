@@ -575,7 +575,7 @@ describe("local API server", () => {
 
       expect(response.status).toBe(400);
       expect(await response.text()).toContain(
-        "bb-app client ssh-target set https://remote-bb.example.test <ssh-target>",
+        "vbb client ssh-target set https://remote-bb.example.test <ssh-target>",
       );
     } finally {
       await rm(dataDir, { recursive: true, force: true });

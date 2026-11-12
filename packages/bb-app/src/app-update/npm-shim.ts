@@ -1,7 +1,9 @@
 import { join } from "node:path";
+import { BRAND_CLI } from "@bb/config/brand";
 import semver from "semver";
 import {
   APP_UPDATE_RESTART_EXIT_CODE,
+  APP_UPDATE_STATE_FILE_NAME,
   readAppUpdateStateFile,
   type AppUpdateState,
   type InstalledNpmAppRevision,
@@ -100,11 +102,11 @@ export async function runNpmShim(args: RunNpmShimArgs): Promise<number> {
     });
     if (selection.reason === "installed-newer") {
       args.output.info(
-        `Using bb-app ${selection.revision.version} from an in-app update. Run with --bundled to use ${args.bundled.version}.`,
+        `Using ${BRAND_CLI} ${selection.revision.version} from an in-app update. Run with --bundled to use ${args.bundled.version}.`,
       );
     } else if (selection.reason === "abi-mismatch" && state.current !== null) {
       args.output.warn(
-        `bb-app ${state.current.version} from an in-app update was installed for a different Node.js version; using ${args.bundled.version}.`,
+        `${BRAND_CLI} ${state.current.version} from an in-app update was installed for a different Node.js version; using ${args.bundled.version}.`,
       );
     }
     return selection.revision;
@@ -125,7 +127,7 @@ export async function runNpmShim(args: RunNpmShimArgs): Promise<number> {
     const initialState = await readAppUpdateStateFile(args.dataDir);
     if (lock === null) {
       args.output.info(
-        "Another bb-app is managing this data directory; in-app updates are off for this run.",
+        `Another ${BRAND_CLI} is managing this data directory; in-app updates are off for this run.`,
       );
       return toShimExitCode(
         await run(
@@ -136,7 +138,7 @@ export async function runNpmShim(args: RunNpmShimArgs): Promise<number> {
     }
     if (initialState === null) {
       args.output.info(
-        "bb-app-update.json was written by a newer bb; in-app updates are off for this run.",
+        `${APP_UPDATE_STATE_FILE_NAME} was written by a newer ${BRAND_CLI}; in-app updates are off for this run.`,
       );
       return toShimExitCode(await run(args.bundled, "passive"));
     }

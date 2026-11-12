@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useCallback, useMemo, useState } from "react";
 import {
   matchPath,
@@ -593,7 +594,7 @@ export function SkillsLibrary() {
               action={
                 <CreateWithTemplatesButton
                   kind="skill"
-                  label="New bb skill"
+                  label={`New ${BRAND_PRODUCT} skill`}
                   onCreate={handleCreateSkill}
                 />
               }

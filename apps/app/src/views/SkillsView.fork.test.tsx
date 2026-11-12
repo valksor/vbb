@@ -165,7 +165,7 @@ describe("SkillsLibrary registry detail lifecycle", () => {
 
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Install Useful skill into bb",
+        name: "Install Useful skill into vbb",
       }),
     );
     await waitFor(() =>
@@ -176,7 +176,7 @@ describe("SkillsLibrary registry detail lifecycle", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole("button", { name: "Install Useful skill into bb" })
+          .getByRole("button", { name: "Install Useful skill into vbb" })
           .getAttribute("aria-busy"),
       ).toBe("true"),
     );
@@ -184,7 +184,7 @@ describe("SkillsLibrary registry detail lifecycle", () => {
     finishInstall();
 
     const installedButton = await screen.findByRole("button", {
-      name: "Useful skill is installed in bb",
+      name: "Useful skill is installed in vbb",
     });
     expect(installedButton.hasAttribute("disabled")).toBe(true);
     expect(install).toHaveBeenCalledTimes(1);

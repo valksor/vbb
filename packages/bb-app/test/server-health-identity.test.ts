@@ -133,7 +133,7 @@ describe("waitForServerHealth", () => {
           url: `http://127.0.0.1:${server.port}/health`,
         }),
       ).rejects.toThrow(
-        `Timed out waiting for health at http://127.0.0.1:${server.port}/health: another server is already answering`,
+        `Timed out waiting for health at http://127.0.0.1:${server.port}/health: Another server (official bb or an older build) is running on port ${server.port}. Quit it first.`,
       );
     } finally {
       await server.close();
@@ -243,7 +243,7 @@ describe("startFullStackServerProcess", () => {
           processes,
         }),
       ).rejects.toThrow(
-        `Server failed to become healthy: Process exited before becoming healthy: another server is already answering at ${context.serverUrl}/health`,
+        `Server failed to become healthy: Process exited before becoming healthy: Another server (official bb or an older build) is running on port ${context.serverPort}. Quit it first.`,
       );
       expect(processes.serverRun).toBeNull();
     } finally {

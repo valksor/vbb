@@ -1,3 +1,4 @@
+import { brandCommand } from "@bb/config/brand";
 import { createHash, randomUUID } from "node:crypto";
 import {
   deleteThreadEventSuffixInTransaction,
@@ -281,7 +282,7 @@ function resolveEditableTurnCandidate(
     })
   ) {
     conflict(
-      "Editing this message would erase provider session ownership shared with another thread. Clear context (/clear or bb thread clear) for a new session; history is kept.",
+      `Editing this message would erase provider session ownership shared with another thread. Clear context (/clear or ${brandCommand("thread clear")}) for a new session; history is kept.`,
     );
   }
   return {

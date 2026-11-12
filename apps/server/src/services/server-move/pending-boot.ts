@@ -1,3 +1,4 @@
+import { brandCommand } from "@bb/config/brand";
 import type { Dirent } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -352,7 +353,7 @@ export async function refuseInterruptedServerImport(
   if (status.kind !== "interrupted") {
     return;
   }
-  const message = `bb server import into ${args.dataDir} was interrupted, so this server won't start on partial data. Run bb server import <file> --data-dir ${args.dataDir} again; it rolls back the interrupted import first.`;
+  const message = `${brandCommand("server import")} into ${args.dataDir} was interrupted, so this server won't start on partial data. Run ${brandCommand("server import")} <file> --data-dir ${args.dataDir} again; it rolls back the interrupted import first.`;
   args.logger.error({ dataDir: args.dataDir }, message);
   throw new Error(message);
 }

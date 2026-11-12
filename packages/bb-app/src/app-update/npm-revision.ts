@@ -1,3 +1,4 @@
+import { BRAND_CLI, BRAND_NPM_PACKAGE } from "@bb/config/brand";
 import { hostToolchain } from "@bb/process-utils";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
@@ -69,7 +70,7 @@ export function formatNpmRevisionPackageRoot(
   return join(
     formatNpmRevisionInstallDir(dataDir, version),
     "node_modules",
-    "bb-app",
+    BRAND_NPM_PACKAGE,
   );
 }
 
@@ -88,7 +89,7 @@ export async function installNpmRevision(
   args.signal?.throwIfAborted();
   if (semver.valid(args.version) === null) {
     throw new Error(
-      `Refusing to install invalid bb-app version ${args.version}`,
+      `Refusing to install invalid ${BRAND_CLI} version ${args.version}`,
     );
   }
   const installDir = formatNpmRevisionInstallDir(args.dataDir, args.version);
@@ -135,7 +136,7 @@ export async function installNpmRevision(
   );
   try {
     args.signal?.throwIfAborted();
-    args.onStep(`Downloading bb-app ${args.version}`);
+    args.onStep(`Downloading ${BRAND_CLI} ${args.version}`);
     await runCheckedCommand(args.runner, "npm install", {
       args: [
         ...npmCommand.args,
@@ -143,7 +144,7 @@ export async function installNpmRevision(
         "--no-audit",
         "--no-fund",
         "--omit=dev",
-        `bb-app@${args.version}`,
+        `${BRAND_NPM_PACKAGE}@${args.version}`,
       ],
       command: npmCommand.command,
       cwd: stagingDir,
@@ -162,10 +163,10 @@ export async function installNpmRevision(
 
   try {
     args.signal?.throwIfAborted();
-    args.onStep(`Verifying bb-app ${args.version}`);
+    args.onStep(`Verifying ${BRAND_CLI} ${args.version}`);
     if (!isUsableNpmRevision(revision)) {
       throw new Error(
-        `The downloaded bb-app ${args.version} package is incomplete or reports a different version.`,
+        `The downloaded ${BRAND_CLI} ${args.version} package is incomplete or reports a different version.`,
       );
     }
     await runCheckedCommand(args.runner, "Native module check", {
@@ -197,7 +198,7 @@ export async function pruneNpmRevisions(args: {
   }
   for (const entry of entries) {
     const installDir = join(versionsDir, entry);
-    const packageRoot = join(installDir, "node_modules", "bb-app");
+    const packageRoot = join(installDir, "node_modules", BRAND_NPM_PACKAGE);
     if (args.keepPackageRoots.some((root) => isSamePath(root, packageRoot))) {
       continue;
     }

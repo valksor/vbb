@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   memo,
   useCallback,
@@ -734,7 +735,7 @@ export function KeyboardSettingsSection() {
           Reset all
         </Button>
       }
-      description="Click a shortcut, then press its new keys. Changes sync to every bb window."
+      description={`Click a shortcut, then press its new keys. Changes sync to every ${BRAND_PRODUCT} window.`}
       title="Keyboard shortcuts"
     >
       <div className="space-y-5">

@@ -16,6 +16,7 @@ import {
 } from "../command-result.js";
 import { columnWidths, printBorderlessTable } from "../table.js";
 import { confirmDestructiveAction } from "./helpers.js";
+import { BRAND_CLI } from "@bb/config/brand";
 
 function enrollmentExpiryNotice(expiresAt: number | null): string {
   if (expiresAt === null) return "This command expires once it is used.";
@@ -249,10 +250,14 @@ export function registerMachineCommands(
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async () => {
-        throw new CliExitError("bb machine join-code has been removed.", 1, {
-          code: "removed_command",
-          hint: "Use `bb machine create --provider manual` and run the printed enrollment command.",
-        });
+        throw new CliExitError(
+          `${BRAND_CLI} machine join-code has been removed.`,
+          1,
+          {
+            code: "removed_command",
+            hint: `Use \`${BRAND_CLI} machine create --provider manual\` and run the printed enrollment command.`,
+          },
+        );
       }),
     );
 
@@ -339,7 +344,7 @@ export function registerMachineCommands(
         } catch (error) {
           if (controller.signal.aborted) {
             throw new CliExitError(
-              "Stopped following; creation continues. Use bb machine remove <host-id> to cancel.",
+              `Stopped following; creation continues. Use ${BRAND_CLI} machine remove <host-id> to cancel.`,
               130,
             );
           }

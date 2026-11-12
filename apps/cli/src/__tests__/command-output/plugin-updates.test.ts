@@ -46,7 +46,7 @@ const pluginList = (id: string, source: string) => ({
   ],
 });
 
-describe("bb plugin update commands", () => {
+describe("vbb plugin update commands", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
@@ -262,10 +262,10 @@ describe("bb plugin update commands", () => {
 
     const output = collectLogPayloads(vi.mocked(console.log)).join("\n");
     expect(output).toContain(
-      'command: bb plugin run shadower — Shadow threads (core command "bb thread" takes precedence)',
+      'command: vbb plugin run shadower — Shadow threads (core command "vbb thread" takes precedence)',
     );
-    expect(output).toContain("command: bb notes — Take notes");
-    expect(output).not.toContain('core command "bb notes"');
+    expect(output).toContain("command: vbb notes — Take notes");
+    expect(output).not.toContain('core command "vbb notes"');
   });
 
   it("skips pinned plugins with manual reinstall guidance", async () => {
@@ -319,7 +319,7 @@ describe("bb plugin update commands", () => {
     );
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(collectLogPayloads(vi.mocked(console.log)).join("\n")).toContain(
-      "bb plugin update-jobs update-1",
+      "vbb plugin update-jobs update-1",
     );
     vi.mocked(console.log).mockClear();
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ job }));

@@ -10,23 +10,23 @@ export interface DesktopUpdateMetadataFileNames {
 export interface DesktopReleaseConfigBase {
   artifactName: string;
   iconFileName: "icon.png" | "icon-nightly.png";
-  linuxExecutableName: "bb" | "bb-nightly" | "bb-local";
+  linuxExecutableName: "vbb" | "vbb-nightly" | "vbb-local";
   macIconPath: "assets/icon.icns" | "assets/icon-nightly.icns";
   releaseTag: "desktop-latest" | "desktop-nightly";
 }
 
 export interface DesktopReleaseConfig extends DesktopReleaseConfigBase {
-  appId: "dev.bb.desktop" | "dev.bb.desktop.nightly";
-  applicationName: "bb" | "bb Nightly";
+  appId: "dev.vbb.desktop" | "dev.vbb.desktop.nightly";
+  applicationName: "vbb" | "vbb Nightly";
   updateMetadataFileNames: DesktopUpdateMetadataFileNames;
-  windowsInstallName: "bb" | "bb-nightly";
+  windowsInstallName: "vbb" | "vbb-nightly";
 }
 
 export interface DesktopLocalReleaseConfig extends DesktopReleaseConfigBase {
-  appId: "dev.bb.desktop.local";
-  applicationName: "bb Local";
+  appId: "dev.vbb.desktop.local";
+  applicationName: "vbb Local";
   iconFileName: "icon.png";
-  linuxExecutableName: "bb-local";
+  linuxExecutableName: "vbb-local";
   macIconPath: "assets/icon.icns";
   releaseTag: "desktop-latest";
   updateMetadataFileNames: Omit<DesktopUpdateMetadataFileNames, "windows"> & {

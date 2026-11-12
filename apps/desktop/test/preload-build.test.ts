@@ -111,7 +111,7 @@ async function startDesktopSmokeServer(
   const server = createServer(
     (request: IncomingMessage, response: ServerResponse) => {
       if (request.url === "/health") {
-        writeJson(response, { ok: true });
+        writeJson(response, { ok: true, product: "vbb" });
         return;
       }
 

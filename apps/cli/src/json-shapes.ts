@@ -1,3 +1,4 @@
+import { BRAND_CLI } from "@bb/config/brand";
 export const JSON_SHAPE_BY_COMMAND_PATH: Readonly<Record<string, string>> = {
   status:
     "{project: {id, name} | null, thread: {id, status, title, parentThreadId, environment: {hostId, display} | null} | null, childThreads: [{id, status, title}] | null, pendingTodos, pluginsNeedingAttention: [{id, status}], dataDir}",
@@ -49,5 +50,5 @@ export function jsonShapeHelp(commandPath: string): string | null {
   const shape = JSON_SHAPE_BY_COMMAND_PATH[commandPath];
   return shape === undefined
     ? null
-    : `\nJSON (--json): ${shape}\nErrors with --json: {"ok": false, "error": {code, message, hint?}} on stdout. Run \`bb guide json\` for every shape.`;
+    : `\nJSON (--json): ${shape}\nErrors with --json: {"ok": false, "error": {code, message, hint?}} on stdout. Run \`${BRAND_CLI} guide json\` for every shape.`;
 }

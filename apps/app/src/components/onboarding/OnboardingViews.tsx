@@ -1,3 +1,5 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
+import { ConnectHostedNotice } from "./ConnectHostedNotice.fork";
 import { ExpandableText } from "@bb/shared-ui/expandable-text";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import { useState, type ReactNode } from "react";
@@ -104,7 +106,7 @@ export function OnboardingLayout({
       >
         <img
           src={bbLogoUrl}
-          alt="bb"
+          alt={BRAND_PRODUCT}
           draggable={false}
           className="h-5 w-6 shrink-0 select-none object-contain dark:invert"
         />
@@ -542,8 +544,7 @@ export function AgentStep({
         </ul>
       )}
       <p className="text-xs text-muted-foreground">
-        Don't see your agent? bb picks up other ACP agents once you have them
-        installed.
+        {`Don't see your agent? ${BRAND_PRODUCT} picks up other ACP agents once you have them installed.`}
       </p>
     </div>
   );
@@ -637,7 +638,7 @@ export function ProjectsStep({
         <p className="text-sm text-muted-foreground">
           {status.kind === "error"
             ? status.message
-            : "bb didn't find a git repo you've worked in over the last 30 days."}
+            : `${BRAND_PRODUCT} didn't find a git repo you've worked in over the last 30 days.`}
         </p>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={onRetry}>
@@ -990,7 +991,7 @@ export function DevicesStep({
   return (
     <div className="flex flex-col gap-3">
       {connectSection === null ? null : (
-        <SetupOptionGroup label="Where you use bb" labelHidden={!showMachines}>
+        <SetupOptionGroup label={`Where you use ${BRAND_PRODUCT}`} labelHidden={!showMachines}>
           {connectSection}
         </SetupOptionGroup>
       )}
@@ -999,7 +1000,7 @@ export function DevicesStep({
           <SetupOptionRow
             icon="Laptop"
             title="Add another machine"
-            description={`${hostName === null ? "This computer" : `This computer, ${hostName},`} is your bb server. Add laptops or cloud machines that connect to it and run agents. Manage machines anytime in Settings > Machines.`}
+            description={`${hostName === null ? "This computer" : `This computer, ${hostName},`} is your ${BRAND_PRODUCT} server. Add laptops or cloud machines that connect to it and run agents. Manage machines anytime in Settings > Machines.`}
             actionStaysInline={open}
             action={
               open ? (

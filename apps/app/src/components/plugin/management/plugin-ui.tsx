@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { pluginInstallBadge } from "@bb/domain/plugin-install-badge";
 import { PluginBrandIcon } from "@bb/shared-ui/plugin-icon";
 import { useState, type ReactNode } from "react";
@@ -349,8 +350,8 @@ export function RollbackNote({
     >
       <Icon name="RotateCcw" className="mt-0.5 size-3.5 shrink-0" />
       <span>
-        Your plugin data is snapshotted first — if {toVersion} fails to start,
-        bb restores {fromVersion} and its data automatically.
+        Your plugin data is snapshotted first — if {toVersion} fails to start,{" "}
+        {BRAND_PRODUCT} restores {fromVersion} and its data automatically.
       </span>
     </div>
   );

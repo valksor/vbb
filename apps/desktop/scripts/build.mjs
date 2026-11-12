@@ -3,6 +3,7 @@ import { readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { resolveDesktopLocalBuild } from "./desktop-local-build.fork.mjs";
+import { desktopSignedBuildFlag } from "./desktop-signing.fork.mjs";
 import { resolveDesktopReleaseChannel } from "./desktop-release-channel.mjs";
 
 const packageRoot = process.cwd();
@@ -86,6 +87,9 @@ const commonOptions = {
       JSON.stringify(pluginSdkVersion),
     "process.env.BB_DESKTOP_RELEASE_CHANNEL": JSON.stringify(
       desktopReleaseChannel,
+    ),
+    "process.env.BB_DESKTOP_SIGNED": JSON.stringify(
+      desktopSignedBuildFlag(process.env, process.platform),
     ),
     "process.env.BB_DESKTOP_VERSION": JSON.stringify(desktopVersion),
   },

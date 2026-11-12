@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/config/brand";
 import type { EnrollmentBootstrap } from "./enrollments.js";
 
 function quote(value: string): string {
@@ -47,7 +48,7 @@ export function enrolledWindowsInstallerScript(
     `$env:BB_ENROLLMENT = ${quotePowerShell(JSON.stringify(bootstrap))}`,
     "try {",
     "  & $bbNode.Source $bbInstaller --bootstrap-env BB_ENROLLMENT",
-    '  if ($LASTEXITCODE -ne 0) { throw "bb machine setup failed with exit code $LASTEXITCODE." }',
+    `  if ($LASTEXITCODE -ne 0) { throw "${BRAND_PRODUCT} machine setup failed with exit code $LASTEXITCODE." }`,
     "} finally {",
     "  Remove-Item Env:BB_ENROLLMENT -ErrorAction SilentlyContinue",
     "  Remove-Item -LiteralPath $bbInstaller -Force -ErrorAction SilentlyContinue",

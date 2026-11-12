@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { z } from "zod";
 import type {
   SystemAppUpdateAvailable,
@@ -37,7 +38,7 @@ export function describeAppUpdateResult(
     case "updated":
       return {
         description: null,
-        title: `Updated bb to ${target}`,
+        title: `Updated ${BRAND_PRODUCT} to ${target}`,
         tone: "success",
       };
     case "failed":
@@ -130,6 +131,6 @@ export function runningThreadsWarning(
 ): string {
   const running = `${String(count)} thread${count === 1 ? " is" : "s are"} running.`;
   return threadsResume
-    ? `${running} Updating restarts bb, and ${count === 1 ? "it resumes" : "they resume"} after the update.`
-    : `${running} Updating restarts bb and interrupts ${count === 1 ? "it" : "them"}.`;
+    ? `${running} Updating restarts ${BRAND_PRODUCT}, and ${count === 1 ? "it resumes" : "they resume"} after the update.`
+    : `${running} Updating restarts ${BRAND_PRODUCT} and interrupts ${count === 1 ? "it" : "them"}.`;
 }

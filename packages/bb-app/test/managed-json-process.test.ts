@@ -316,7 +316,7 @@ describe("managed JSON CLI process transactions", options, () => {
       writer.release();
       const result = await writer.done;
       expect(result.code).toBe(1);
-      expect(result.stderr).toContain(`Invalid bb-app ${kind} JSON`);
+      expect(result.stderr).toContain(`Invalid vbb ${kind} JSON`);
       expect(readFileSync(path, "utf8")).toBe("{broken");
       cleanAndPrivate(dir, kind);
       seed(dir, kind, { [kind]: { [a]: va } });
@@ -441,7 +441,7 @@ describe("managed JSON CLI process transactions", options, () => {
       writeFileSync(path, value);
       const result = await start(dir, ["config", "unset", "BB_LOG_LEVEL"]).done;
       expect(result.code).toBe(1);
-      expect(result.stderr).toContain("Invalid bb-app config");
+      expect(result.stderr).toContain("Invalid vbb config");
       expect(readFileSync(path, "utf8")).toBe(value);
     }
   });

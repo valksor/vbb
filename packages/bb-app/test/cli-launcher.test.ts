@@ -116,7 +116,7 @@ describe("bb command launcher", () => {
       ).rejects.toMatchObject({
         code: 127,
         stderr:
-          "bb has moved or been removed. Start bb once to update this command.\n",
+          "vbb has moved or been removed. Start vbb once to update this command.\n",
       });
     },
   );
@@ -126,7 +126,7 @@ describe("bb command launcher", () => {
     async () => {
       const root = scratchDir();
       const mountDir = join(root, "mount");
-      const entryPath = join(mountDir, "resources", "bb-app", "dist", "bb.js");
+      const entryPath = join(mountDir, "resources", "bb-app", "dist", "vbb.js");
       writeExecutable(entryPath, ARGUMENT_ECHO_SCRIPT);
       const appImagePath = join(root, "bb.AppImage");
       writeExecutable(
@@ -152,7 +152,7 @@ describe("bb command launcher", () => {
       });
       expect(target).toEqual({
         appImagePath,
-        entryRelativePath: join("resources", "bb-app", "dist", "bb.js"),
+        entryRelativePath: join("resources", "bb-app", "dist", "vbb.js"),
         kind: "appimage",
       });
       const launcherPath = join(root, "bin", "bb");
@@ -222,7 +222,7 @@ describe("bb command launcher", () => {
       'if not exist "C:\\Program Files (x86)\\bb\\bb.exe" goto moved',
       'if exist "C:\\Program Files (x86)\\bb\\100%%\\dist\\bb.js" goto run',
       ":moved",
-      "echo bb has moved or been removed. Start bb once to update this command. 1>&2",
+      "echo vbb has moved or been removed. Start vbb once to update this command. 1>&2",
       "exit /b 127",
       ":run",
       '"C:\\Program Files (x86)\\bb\\bb.exe" "C:\\Program Files (x86)\\bb\\100%%\\dist\\bb.js" %*',

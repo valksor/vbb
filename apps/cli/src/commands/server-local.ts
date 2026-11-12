@@ -38,6 +38,7 @@ import {
   writeServerImportFile,
 } from "@bb/server-archive";
 import { z } from "zod";
+import { BRAND_CLI } from "@bb/config/brand";
 
 const SERVER_DATABASE_FILE_NAME = "bb.db";
 const MOVED_DAEMON_CONFIG_KEYS: readonly string[] = [
@@ -223,7 +224,7 @@ async function assertNoRunningBb(dataDir: string): Promise<void> {
   const runtime = await readBbAppRuntimeFile(dataDir);
   if (runtime !== null && isProcessRunning(runtime.pid)) {
     throw new Error(
-      `bb is running from ${dataDir} (pid ${String(runtime.pid)}). Stop it with bb-app stop or quit the desktop app, then try again.`,
+      `bb is running from ${dataDir} (pid ${String(runtime.pid)}). Stop it with ${BRAND_CLI} stop or quit the desktop app, then try again.`,
     );
   }
 }
@@ -298,7 +299,7 @@ export async function importServerArchive(
     });
     if (!manifest.serverMoveExperiment) {
       throw new Error(
-        'This export came from a server with the "Server move" experiment off. Turn on the "Server move" experiment in Settings → Experiments, or run bb settings experiment serverMove true, on that server, then export again.',
+        `This export came from a server with the "Server move" experiment off. Turn on the "Server move" experiment in Settings → Experiments, or run ${BRAND_CLI} settings experiment serverMove true, on that server, then export again.`,
       );
     }
     if (isNewerBbVersion(manifest.bbVersion, args.cliVersion)) {
@@ -398,7 +399,7 @@ function parseManagedConfigText(
     const detail =
       error instanceof z.ZodError ? z.prettifyError(error) : String(error);
     throw new Error(
-      `${path} is not a valid bb-app config. Fix it, then unlock again.\n${detail}`,
+      `${path} is not a valid ${BRAND_CLI} config. Fix it, then unlock again.\n${detail}`,
     );
   }
   return { raw: managedConfigObjectSchema.parse(raw), config };

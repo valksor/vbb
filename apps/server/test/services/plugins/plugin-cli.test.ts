@@ -22,7 +22,7 @@ const CLI_SOURCE = `
       name: "acme",
       summary: "Acme tools",
       commands: [
-        { name: "issues", summary: "List issues", usage: "bb acme issues [--json]" },
+        { name: "issues", summary: "List issues", usage: "vbb acme issues [--json]" },
       ],
       async run(argv: string[], ctx: any) {
         if (argv[0] === "fail") return { exitCode: 3, stderr: "acme failed" };
@@ -123,7 +123,7 @@ describe("plugin CLI commands (bb.cli.register + endpoints + skill + logs)", () 
             {
               name: "issues",
               summary: "List issues",
-              usage: "bb acme issues [--json]",
+              usage: "vbb acme issues [--json]",
             },
           ],
           rendersHelp: false,
@@ -380,7 +380,7 @@ describe("plugin CLI commands (bb.cli.register + endpoints + skill + logs)", () 
         join(pluginCommandsSkillDir(harness.config.dataDir), "SKILL.md"),
         "utf8",
       );
-      expect(skill).toContain("bb plugin run shadower inspect");
+      expect(skill).toContain("vbb plugin run shadower inspect");
     },
   );
 
@@ -433,8 +433,8 @@ describe("plugin CLI commands (bb.cli.register + endpoints + skill + logs)", () 
     expect(content).toContain("name: plugin-commands");
     expect(content).toContain("capped at 33554432 UTF-8 bytes");
     expect(content).toContain("plugin_cli_output_too_large");
-    expect(content).toContain("## bb acme — Acme tools");
-    expect(content).toContain("bb acme issues [--json]");
+    expect(content).toContain("## vbb acme — Acme tools");
+    expect(content).toContain("vbb acme issues [--json]");
 
     const sources = (
       await resolveSkillCatalogEntries(testLogger, {
@@ -459,8 +459,8 @@ describe("plugin CLI commands (bb.cli.register + endpoints + skill + logs)", () 
     );
     await harness.pluginService.reload("acme");
     const reloaded = await readFile(skillFile, "utf8");
-    expect(reloaded).toContain("## bb acme2 — Acme v2");
-    expect(reloaded).not.toContain("## bb acme —");
+    expect(reloaded).toContain("## vbb acme2 — Acme v2");
+    expect(reloaded).not.toContain("## vbb acme —");
   });
 
   it("bb.log writes JSONL to the plugin log file and the tail endpoint serves it", async () => {

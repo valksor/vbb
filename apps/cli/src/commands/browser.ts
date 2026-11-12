@@ -11,6 +11,7 @@ import {
 } from "@bb/host-daemon-contract";
 import { action } from "../action.js";
 import { createCliBbSdk } from "../client.js";
+import { BRAND_CLI } from "@bb/config/brand";
 import {
   printJsonLine,
   reportCommandResult,
@@ -308,11 +309,11 @@ export function registerBrowserCommands(
   )
     .requiredOption(
       "--from <source>",
-      "Source browser ID from `bb browser import-sources`",
+      `Source browser ID from \`${BRAND_CLI} browser import-sources\``,
     )
     .requiredOption(
       "--profile <directory>",
-      "Source profile directory as printed by `bb browser import-sources`",
+      `Source profile directory as printed by \`${BRAND_CLI} browser import-sources\``,
     )
     .action(
       action(

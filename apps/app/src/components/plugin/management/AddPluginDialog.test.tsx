@@ -236,7 +236,7 @@ describe("AddPluginDialog", () => {
       source: "builtin:linear",
     });
     expect(
-      screen.getByText("Install this plugin, bundled with BB."),
+      screen.getByText("Install this plugin, bundled with vbb."),
     ).not.toBeNull();
     unmount();
 
@@ -256,7 +256,7 @@ describe("AddPluginDialog", () => {
         "Install this BB Community plugin from its listed source repository.",
       ),
     ).not.toBeNull();
-    expect(screen.queryByText(/bundled with BB/)).toBeNull();
+    expect(screen.queryByText(/bundled with vbb/)).toBeNull();
     git.unmount();
 
     renderDialog({

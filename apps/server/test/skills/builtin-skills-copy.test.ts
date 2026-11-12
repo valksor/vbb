@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { rewriteBrandText } from "@bb/domain/brand-text";
 import { makeTempDir } from "@bb/test-helpers";
 import { describe, expect, it } from "vitest";
 import {
@@ -31,7 +32,9 @@ describe("builtin skills copy", () => {
     );
     await expect(
       readFile(path.join(targetPath, "bb-cli", "SKILL.md"), "utf8"),
-    ).resolves.toBe(await readBuiltinSkill("bb-cli"));
+    ).resolves.toBe(
+      rewriteBrandText(await readBuiltinSkill("bb-cli")),
+    );
   });
 
   it("throws when the sentinel skill is missing beside the module", async () => {

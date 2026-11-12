@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import type { SystemCliCommandStatus } from "@bb/server-contract";
 import { Button } from "@bb/shared-ui/button";
 import {
@@ -7,7 +8,7 @@ import {
 import { useChangeCliCommand } from "@/hooks/mutations/settings-mutations";
 import { useCliCommandStatus } from "@/hooks/queries/system-queries";
 
-const CLI_COMMAND_SETTING_LABEL = "bb CLI";
+const CLI_COMMAND_SETTING_LABEL = `${BRAND_PRODUCT} CLI`;
 
 interface CliCommandSettingsSectionContentProps {
   onChange: (change: "install" | "remove") => void;
@@ -20,19 +21,19 @@ export function describeCliCommandStatus(
 ): string {
   if (status.installedPath !== null) {
     return status.onPath
-      ? `Installed at ${status.installedPath}. You can control bb from any terminal, and so can agents outside bb, such as Claude Code or Codex.`
-      : `Installed at ${status.installedPath}, but its folder is not on your PATH. Add the folder to your PATH to use bb outside bb.`;
+      ? `Installed at ${status.installedPath}. You can control ${BRAND_PRODUCT} from any terminal, and so can agents outside ${BRAND_PRODUCT}, such as Claude Code or Codex.`
+      : `Installed at ${status.installedPath}, but its folder is not on your PATH. Add the folder to your PATH to use ${BRAND_PRODUCT} outside ${BRAND_PRODUCT}.`;
   }
   if (status.shadowedBy === null) {
-    return "Install the bb CLI for use outside bb. You can control bb from any terminal, and so can agents outside bb, such as Claude Code or Codex. Threads in bb already have it.";
+    return `Install the ${BRAND_PRODUCT} CLI for use outside ${BRAND_PRODUCT}. You can control ${BRAND_PRODUCT} from any terminal, and so can agents outside ${BRAND_PRODUCT}, such as Claude Code or Codex. Threads in ${BRAND_PRODUCT} already have it.`;
   }
   if (status.shadowedBy.source === "npm") {
-    return `Already installed for use outside bb at ${status.shadowedBy.path}, by npm.`;
+    return `Already installed for use outside ${BRAND_PRODUCT} at ${status.shadowedBy.path}, by npm.`;
   }
   if (status.shadowedBy.source === "machine") {
-    return `The bb machine on this computer added a bb at ${status.shadowedBy.path} that can run an older bb. Install replaces it with this one.`;
+    return `The ${BRAND_PRODUCT} machine on this computer installed a CLI shim at ${status.shadowedBy.path} that can run an older version. Install replaces it with this version.`;
   }
-  return `Another bb at ${status.shadowedBy.path} comes first on your PATH. Remove it to install this one.`;
+  return `Another ${BRAND_PRODUCT} at ${status.shadowedBy.path} comes first on your PATH. Remove it to install this one.`;
 }
 
 export function CliCommandSettingsSectionContent({

@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/config/brand";
 import { randomBytes, randomUUID } from "node:crypto";
 import { rm, rmdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -202,9 +203,9 @@ const DAEMON_ERROR_SUMMARIES: Record<string, string> = {
   server_move_cancelled: "The machine cancelled the move",
   server_move_digest_mismatch: "The export was damaged in transit",
   server_move_download_failed: "The machine couldn't download the export",
-  server_move_install_failed: "Installing bb on the machine failed",
+  server_move_install_failed: `Installing ${BRAND_PRODUCT} on the machine failed`,
   server_move_rejected: "The machine rejected the move",
-  server_move_server_entry_unavailable: "The machine can't run the bb server",
+  server_move_server_entry_unavailable: `The machine can't run the ${BRAND_PRODUCT} server`,
   server_move_start_failed: "The new server didn't start",
 };
 
@@ -592,7 +593,7 @@ export function createServerMoveCoordinator(
     );
     if (inspect.dataDirHasServerData) {
       throw new Error(
-        `${targetName} already has bb server data in ${inspect.dataDir}`,
+        `${targetName} already has ${BRAND_PRODUCT} server data in ${inspect.dataDir}`,
       );
     }
     if (!inspect.portAvailable) {

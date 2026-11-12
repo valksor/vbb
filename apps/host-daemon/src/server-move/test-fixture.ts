@@ -325,7 +325,7 @@ export async function writeBbAppRuntime(args: {
   serverPort: number;
 }): Promise<void> {
   await writeFileWithDirs(
-    join(args.dataDir, "bb-app-runtime.json"),
+    join(args.dataDir, "vbb-runtime.json"),
     JSON.stringify({
       entryPath: LAUNCHER_ENTRY_PATH,
       pid: process.pid,

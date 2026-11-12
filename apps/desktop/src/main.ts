@@ -87,10 +87,12 @@ import {
   startBbAppProcess,
 } from "./bb-process.js";
 import { openExistingServerDialog } from "./existing-server-dialog.js";
+import { readForeignRuntimeDetails } from "./foreign-runtime.js";
 import {
-  readForeignRuntimeDetails,
-  stopForeignRuntime,
-} from "./foreign-runtime.js";
+  createDesktopDbBackupWatcher,
+  formatDesktopPortConflict,
+  refuseWhenDaemonPortHeldByOthers,
+} from "./desktop-startup.fork.js";
 import {
   createLocalViewUrl,
   STARTUP_ACTION_CHANNEL,
@@ -315,8 +317,6 @@ import {
 
 const OWNED_RUNTIME_STOP_TIMEOUT_MS = 6_000;
 const OWNED_RUNTIME_KILL_TIMEOUT_MS = 1_000;
-const FOREIGN_RUNTIME_STOP_TIMEOUT_MS = 15_000;
-const FOREIGN_RUNTIME_KILL_TIMEOUT_MS = 3_000;
 const WINDOWS_INSTALLER_WAIT_TIMEOUT_MS = 10 * 60 * 1000;
 const REMOTE_SYSTEM_CONFIG_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const CONNECT_ACCOUNT_API_HANDLE = "connect";
@@ -462,6 +462,7 @@ let builtinServerUrl: string = DEFAULT_BB_SERVER_URL;
 let desktopBridgePath: string | null = null;
 let desktopUserDataPath: string | null = null;
 let builtinDataDir: string | null = null;
+let builtinDaemonPort: number | null = null;
 let serverMoveNoticeStore: ServerMoveNoticeStore | null = null;
 let machineServiceNoticeStore: ServerMoveNoticeStore | null = null;
 let movedMachineConnection: Promise<void> | null = null;
@@ -1448,7 +1449,7 @@ async function activateLocalServerMove(move: DesktopServerMove): Promise<void> {
   localServerMove = move;
   stopServerMovedWatcher();
   desktopLogger.info(
-    `[desktop] this computer's bb server moved to ${move.toHostName}; the app now opens that server and runs this computer as a regular machine`,
+    `[desktop] this computer's vbb server moved to ${move.toHostName}; the app now opens that server and runs this computer as a regular machine`,
   );
   await applyServerMove({
     move,
@@ -1651,7 +1652,7 @@ async function handleWatchedServerMove(move: DesktopServerMove): Promise<void> {
     await activateLocalServerMove(move);
   } catch (error) {
     desktopLogger.warn(
-      `[desktop] could not switch to the moved bb server: ${error instanceof Error ? error.message : String(error)}`,
+      `[desktop] could not switch to the moved vbb server: ${error instanceof Error ? error.message : String(error)}`,
     );
     return;
   }
@@ -1686,7 +1687,7 @@ function ensureDesktopMachineEnrolled(): void {
   }
   if (!cache.canPersist()) {
     desktopLogger.info(
-      "[desktop] no OS keychain available — keeping the local bb server for bb Connect sessions",
+      "[desktop] no OS keychain available — keeping the local vbb server for bb Connect sessions",
     );
     return;
   }
@@ -1741,7 +1742,7 @@ async function runStartupAction(
       actions: [],
       details: error instanceof Error ? error.message : String(error),
       logs: "",
-      title: "Could not open bb",
+      title: "Could not open vbb",
     });
   } finally {
     startupActionPending = false;
@@ -1857,7 +1858,7 @@ async function loadServerMovedView(move: DesktopServerMove): Promise<void> {
       ? "The old copy on this computer is locked after the move."
       : "The old copy on this computer was deleted.",
     logs: "",
-    title: `bb moved to ${move.toHostName}`,
+    title: `vbb moved to ${move.toHostName}`,
   });
 }
 
@@ -1899,10 +1900,10 @@ async function applyServerTarget(): Promise<void> {
           { id: "choose-server", label: "Choose server…" },
         ],
         details:
-          `Could not connect to the local bb server on ${process.platform === "darwin" ? "this Mac" : "this computer"}. ` +
-          "Check that the port is free or that a compatible bb server is running.",
+          `Could not connect to the local vbb server on ${process.platform === "darwin" ? "this Mac" : "this computer"}. ` +
+          "Check that the port is free or that a compatible vbb server is running.",
         logs: "",
-        title: "Could not connect to bb server",
+        title: "Could not connect to vbb server",
       });
       refreshApplicationMenu();
       return;
@@ -2139,7 +2140,7 @@ async function loadLogViewerWindow(
     minHeight: 520,
     minWidth: 840,
     show: false,
-    title: "bb - Local Logs",
+    title: "vbb - Local Logs",
     titleBarStyle: "default",
     webPreferences: {
       contextIsolation: true,
@@ -2240,14 +2241,16 @@ async function loadWindowUrl(args: LoadWindowUrlArgs): Promise<void> {
   await desktopWindowFactory.loadUrl({ url: args.url });
 }
 
-async function loadLoadingView(): Promise<void> {
+async function loadLoadingView(
+  message = "Starting local services and opening the vbb workspace.",
+): Promise<void> {
   bbAppLoaded = false;
   await loadWindowUrl({
     url: createLocalViewUrl({
       viewModel: {
         kind: "loading",
-        message: "Starting local services and opening the bb workspace.",
-        title: "Opening bb",
+        message,
+        title: "Opening vbb",
       },
     }),
   });
@@ -2259,8 +2262,8 @@ async function loadWindowsInstallerWaitView(): Promise<void> {
     url: createLocalViewUrl({
       viewModel: {
         kind: "loading",
-        message: "bb opens when the installer is done.",
-        title: "Finishing the bb update",
+        message: "vbb opens when the installer is done.",
+        title: "Finishing the vbb update",
       },
     }),
   });
@@ -2668,7 +2671,7 @@ function reportOwnedRuntimeExit({ bbProcess, runtime }: OwnedRuntime): void {
       )}.`,
       logs: bbProcess.logs.text(),
       actions: [],
-      title: "bb stopped",
+      title: "vbb stopped",
     });
   });
 }
@@ -2685,14 +2688,14 @@ async function waitForWindowsInstallerToFinish(): Promise<boolean> {
     }),
     onWaiting: () => {
       desktopLogger.info(
-        "[desktop] bb-app exited while a bb installer is running; waiting for it to finish",
+        "[desktop] bb-app exited while a vbb installer is running; waiting for it to finish",
       );
       void loadWindowsInstallerWaitView();
     },
     timeoutMs: WINDOWS_INSTALLER_WAIT_TIMEOUT_MS,
   });
   if (result !== "not-running") {
-    desktopLogger.info(`[desktop] bb installer wait ended: ${result}`);
+    desktopLogger.info(`[desktop] vbb installer wait ended: ${result}`);
   }
   return result === "finished" && !quitting;
 }
@@ -2718,11 +2721,31 @@ async function waitForOwnedRuntimeReady(
 async function startOwnedRuntime(
   args: StartOwnedRuntimeArgs,
 ): Promise<DesktopRuntime | null> {
+  const daemonPortConflict = await refuseWhenDaemonPortHeldByOthers({
+    daemonPort: builtinDaemonPort,
+    dataDir: builtinDataDir,
+  });
+  if (daemonPortConflict !== null) {
+    await loadStartupError({
+      details: daemonPortConflict.details,
+      logs: "",
+      actions: [],
+      title: daemonPortConflict.title,
+    });
+    return null;
+  }
   const ownedRuntime = await spawnOwnedRuntime(args);
   const { bbProcess, runtime } = ownedRuntime;
 
+  const backupWatcher = createDesktopDbBackupWatcher({
+    dataDir: builtinDataDir,
+    onProgress: (message) => {
+      void loadLoadingView(message);
+    },
+  });
   const raceResult = await Promise.race<StartupRaceResult>([
     waitForCompatibleServer({
+      ...(backupWatcher === undefined ? {} : { backupWatcher }),
       intervalMs: STARTUP_POLL_INTERVAL_MS,
       serverUrl: args.serverUrl,
       timeoutMs: STARTUP_TIMEOUT_MS,
@@ -2749,7 +2772,7 @@ async function startOwnedRuntime(
       )}.`,
       logs: bbProcess.logs.text(),
       actions: [],
-      title: "Could not start bb",
+      title: "Could not start vbb",
     });
     return null;
   }
@@ -2759,14 +2782,17 @@ async function startOwnedRuntime(
     return runtime;
   }
 
+  const portConflict =
+    raceResult.result.kind === "incompatible"
+      ? formatDesktopPortConflict(args.serverUrl, raceResult.result.reason)
+      : null;
   await loadStartupError({
     details:
-      raceResult.result.kind === "incompatible"
-        ? `Port ${args.serverUrl} is responding, but it does not look like bb: ${raceResult.result.reason}.`
-        : `Timed out waiting for bb at ${args.serverUrl}: ${raceResult.result.reason}.`,
+      portConflict?.details ??
+      `Timed out waiting for vbb at ${args.serverUrl}: ${raceResult.result.reason}.`,
     logs: bbProcess.logs.text(),
     actions: [],
-    title: "Could not start bb",
+    title: portConflict?.title ?? "Could not start vbb",
   });
   await stopOwnedRuntime();
   return null;
@@ -2788,24 +2814,7 @@ function shouldAskBeforeAttaching(): boolean {
   return (process.env.BB_DESKTOP_APP_URL ?? "").trim().length === 0;
 }
 
-async function waitForServerToStop(serverUrl: string): Promise<boolean> {
-  const deadline = Date.now() + FOREIGN_RUNTIME_STOP_TIMEOUT_MS;
-  while (Date.now() <= deadline) {
-    const probe = await probeBbServer({
-      serverUrl,
-      timeoutMs: ATTACH_PROBE_TIMEOUT_MS,
-    });
-    if (probe.kind === "unavailable") {
-      return true;
-    }
-    await new Promise<void>((resolvePromise) => {
-      setTimeout(resolvePromise, STARTUP_POLL_INTERVAL_MS);
-    });
-  }
-  return false;
-}
-
-type ExistingServerDecision = "attach" | "quit" | "start-fresh";
+type ExistingServerDecision = "attach" | "quit";
 
 async function decideOnExistingServer(
   probe: CompatibleServerProbeResult,
@@ -2830,59 +2839,7 @@ async function decideOnExistingServer(
     serverUrl: probe.serverUrl,
   });
 
-  if (choice === "quit") {
-    return "quit";
-  }
-  if (choice === "connect" || details === null) {
-    return "attach";
-  }
-
-  const stopResult = await stopForeignRuntime({
-    details,
-    killTimeoutMs: FOREIGN_RUNTIME_KILL_TIMEOUT_MS,
-    timeoutMs: FOREIGN_RUNTIME_STOP_TIMEOUT_MS,
-  });
-  if (stopResult.kind === "unverified") {
-    await loadStartupError({
-      details:
-        `The bb at ${probe.serverUrl} records process ${String(stopResult.pid)}, but that ` +
-        "process no longer matches the record. bb did not stop it. Stop it yourself, then open bb again.",
-      logs: "",
-      actions: [],
-      title: "Could not stop the running bb",
-    });
-    return "quit";
-  }
-  if (stopResult.kind === "still-running") {
-    await loadStartupError({
-      details: `bb could not stop process ${String(stopResult.pid)}, even after SIGKILL.`,
-      logs: "",
-      actions: [],
-      title: "Could not stop the running bb",
-    });
-    return "quit";
-  }
-  if (stopResult.kind === "replaced") {
-    await loadStartupError({
-      details:
-        `Another bb started at ${probe.serverUrl} while the question was open, so bb stopped nothing. ` +
-        "Open bb again to see the copy that runs now.",
-      logs: "",
-      actions: [],
-      title: "Could not stop the running bb",
-    });
-    return "quit";
-  }
-  if (!(await waitForServerToStop(probe.serverUrl))) {
-    await loadStartupError({
-      details: `The bb at ${probe.serverUrl} stopped, but the address is still in use.`,
-      logs: "",
-      actions: [],
-      title: "Could not stop the running bb",
-    });
-    return "quit";
-  }
-  return "start-fresh";
+  return choice === "connect" ? "attach" : "quit";
 }
 
 async function initializeRuntime(args: InitializeRuntimeArgs): Promise<void> {
@@ -2897,21 +2854,6 @@ async function initializeRuntime(args: InitializeRuntimeArgs): Promise<void> {
       app.quit();
       return;
     }
-    if (decision === "start-fresh") {
-      await loadLoadingView();
-      const freshRuntime = await startOwnedRuntime({
-        bridgePath: args.bridgePath,
-        serverUrl: args.serverUrl,
-        userDataPath: args.userDataPath,
-      });
-      if (freshRuntime !== null) {
-        await loadBbApp(freshRuntime.serverUrl);
-        startSystemConfigSync(freshRuntime.serverUrl);
-        refreshApplicationMenu();
-      }
-      return;
-    }
-
     setCurrentRuntime({
       bbProcess: null,
       ownership: "attached",
@@ -2930,11 +2872,15 @@ async function initializeRuntime(args: InitializeRuntimeArgs): Promise<void> {
   }
 
   if (existingProbe.kind === "incompatible") {
+    const portConflict = formatDesktopPortConflict(
+      args.serverUrl,
+      existingProbe.reason,
+    );
     await loadStartupError({
-      details: `Port ${args.serverUrl} is already in use, but it is not a compatible bb server: ${existingProbe.reason}.`,
+      details: portConflict.details,
       logs: "",
       actions: [],
-      title: "Port conflict",
+      title: portConflict.title,
     });
     return;
   }
@@ -3077,7 +3023,7 @@ async function runDesktopApp(): Promise<void> {
     "server-url-dialog-preload.cjs",
   );
   const {
-    context: { serverUrl },
+    context: { daemonPort, serverUrl },
   } = await resolveBbAppRuntimeState({
     entrypointUrl: pathToFileURL(bridgePath).href,
     env: process.env,
@@ -3086,6 +3032,7 @@ async function runDesktopApp(): Promise<void> {
     serverUrlMode: "local",
   });
   builtinServerUrl = serverUrl;
+  builtinDaemonPort = daemonPort;
   desktopBridgePath = bridgePath;
   const desktopVersion = getDesktopVersion(process.env.BB_DESKTOP_VERSION);
   const desktopPlatform = resolveBbDesktopPlatform(process.platform);
@@ -3499,6 +3446,6 @@ void runDesktopApp().catch((error) => {
     details: message,
     logs: "",
     actions: [],
-    title: "Could not open bb",
+    title: "Could not open vbb",
   });
 });

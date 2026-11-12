@@ -39,6 +39,7 @@ async function buildPublicSdkDeclarations() {
 const entrypoints = [
   ["bb-app", "bb-app.js"],
   ["bb", "bb.js"],
+  ["vbb.fork", "vbb.js"],
   ["bb-server", "bb-server.js"],
   ["bb-host-daemon", "bb-host-daemon.js"],
 ];

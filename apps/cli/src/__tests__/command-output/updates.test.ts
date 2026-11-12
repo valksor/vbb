@@ -63,7 +63,7 @@ const version = {
   source: "npm" as const,
   updateAvailable: true,
   isDevelopment: false,
-  upgradeCommand: "npx bb-app@latest",
+  upgradeCommand: "npx @valksor/vbb@latest",
 };
 
 function providerStatus(args: {
@@ -134,9 +134,9 @@ describe("bb updates command output", () => {
     await runCommand(["updates"], register);
 
     const output = collectLogPayloads(vi.mocked(console.log)).join("\n");
-    expect(output).toContain("bb-app");
+    expect(output).toContain("vbb");
     expect(output).toContain("0.0.32 -> 0.0.33");
-    expect(output).toContain("Update available (run: npx bb-app@latest)");
+    expect(output).toContain("Update available (run: npx @valksor/vbb@latest)");
     expect(output).toContain("workstation · Codex");
     expect(output).toContain("0.140.0 -> 0.141.0");
     expect(output).toContain("workstation · Claude Code");
@@ -162,7 +162,7 @@ describe("bb updates command output", () => {
       const output = collectLogPayloads(vi.mocked(console.log)).join("\n");
       expect(output).toContain("Latest unknown");
       expect(output).not.toContain("Up to date");
-      expect(output).not.toContain("npx bb-app@latest");
+      expect(output).not.toContain("npx @valksor/vbb@latest");
       if (installKind === "source") {
         expect(output).toContain("source checkout aaaaaaaaaa");
         expect(output).toContain("update this checkout with Git");
@@ -170,7 +170,7 @@ describe("bb updates command output", () => {
     },
   );
 
-  it("bb updates --json prints the aggregate", async () => {
+  it("vbb updates --json prints the aggregate", async () => {
     const status = providerStatus({ codexNeedsUpdate: false });
     stubServerApi({
       "v1.system.version.$get": vi.fn(async () => version),
@@ -189,7 +189,7 @@ describe("bb updates command output", () => {
     expect(payload.machines[1].providerStatus).toBeNull();
   });
 
-  it("bb updates apply runs each available provider update", async () => {
+  it("vbb updates apply runs each available provider update", async () => {
     const job = {
       id: "job_1",
       hostId: hosts[0].id,
@@ -233,7 +233,7 @@ describe("bb updates command output", () => {
     ]);
   });
 
-  it("bb updates apply --json exits non-zero when an update fails", async () => {
+  it("vbb updates apply --json exits non-zero when an update fails", async () => {
     const job = {
       id: "job_1",
       hostId: hosts[0].id,
@@ -288,7 +288,7 @@ describe("bb updates command output", () => {
     });
   });
 
-  it("bb updates apply does not call machines it could not check up to date", async () => {
+  it("vbb updates apply does not call machines it could not check up to date", async () => {
     stubServerApi({
       "v1.hosts.$get": vi.fn(async () => hosts),
       "v1.hosts.:id.provider-clis.status.$get": vi.fn(async () => {
@@ -301,14 +301,14 @@ describe("bb updates command output", () => {
     );
 
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
-      "No updates bb can apply on the machines it could check.",
+      "No updates vbb can apply on the machines it could check.",
     ]);
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("Couldn't check 1 machine for updates."),
     );
   });
 
-  it("bb updates apply reports when everything is current", async () => {
+  it("vbb updates apply reports when everything is current", async () => {
     stubServerApi({
       "v1.hosts.$get": vi.fn(async () => hosts),
       "v1.hosts.:id.provider-clis.status.$get": vi.fn(async () =>
@@ -340,7 +340,7 @@ describe("bb updates command output", () => {
     vi.mocked(console.log).mockClear();
     await runCommand(["updates", "apply"], register);
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
-      "No updates bb can apply. Run bb updates status for manual updates.",
+      "No updates bb can apply. Run vbb updates status for manual updates.",
     ]);
   });
 
@@ -355,7 +355,7 @@ describe("bb updates command output", () => {
 
     const output = collectLogPayloads(vi.mocked(console.log)).join("\n");
     expect(output).toContain("0.0.32 -> 0.0.33");
-    expect(output).toContain("Update available (run: bb updates app apply)");
+    expect(output).toContain("Update available (run: vbb updates app apply)");
   });
 });
 
@@ -392,14 +392,14 @@ function appUpdateStatus(
   };
 }
 
-describe("bb updates app command output", () => {
+describe("vbb updates app command output", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
     registerUpdatesCommands(program, () => "http://server");
 
   it.each([false, true])(
-    "bb updates app shows the available version and how to apply it (desktop: %s)",
+    "vbb updates app shows the available version and how to apply it (desktop: %s)",
     async (desktop) => {
       const getStatus = vi.fn(async () =>
         appUpdateStatus(
@@ -417,13 +417,13 @@ describe("bb updates app command output", () => {
 
       expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
         "bb-app 0.0.32 -> 0.0.33",
-        "Run bb updates app apply to update and restart bb.",
+        "Run vbb updates app apply to update and restart bb.",
       ]);
       expect(getStatus).toHaveBeenCalledWith({ query: { force: "true" } });
     },
   );
 
-  it("bb updates app does not call a failed check up to date", async () => {
+  it("vbb updates app does not call a failed check up to date", async () => {
     stubServerApi({
       "v1.system.app-update.$get": vi.fn(async () => ({
         activity: { phase: "idle" },
@@ -445,7 +445,7 @@ describe("bb updates app command output", () => {
     expect(output).not.toContain("up to date");
   });
 
-  it("bb updates app lists incoming commits and blockers for a source checkout", async () => {
+  it("vbb updates app lists incoming commits and blockers for a source checkout", async () => {
     stubServerApi({
       "v1.system.app-update.$get": vi.fn(async () =>
         appUpdateStatus({
@@ -479,7 +479,7 @@ describe("bb updates app command output", () => {
     ]);
   });
 
-  it("bb updates app apply confirms before interrupting threads, then follows the restart", async () => {
+  it("vbb updates app apply confirms before interrupting threads, then follows the restart", async () => {
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
@@ -536,7 +536,7 @@ describe("bb updates app command output", () => {
     ]);
   });
 
-  it("bb updates app apply exits non-zero when the update fails", async () => {
+  it("vbb updates app apply exits non-zero when the update fails", async () => {
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
@@ -572,7 +572,7 @@ describe("bb updates app command output", () => {
     );
   });
 
-  it("bb updates app apply refuses to interrupt threads without a terminal or --yes", async () => {
+  it("vbb updates app apply refuses to interrupt threads without a terminal or --yes", async () => {
     Object.defineProperty(process.stdin, "isTTY", {
       value: false,
       configurable: true,
@@ -595,7 +595,7 @@ describe("bb updates app command output", () => {
     );
   });
 
-  it("bb updates app apply says running threads resume after the update when restarts resume them", async () => {
+  it("vbb updates app apply says running threads resume after the update when restarts resume them", async () => {
     Object.defineProperty(process.stdin, "isTTY", {
       value: false,
       configurable: true,
@@ -620,7 +620,7 @@ describe("bb updates app command output", () => {
     );
   });
 
-  it("bb updates app apply --when-idle schedules the update and returns while threads run", async () => {
+  it("vbb updates app apply --when-idle schedules the update and returns while threads run", async () => {
     const apply = vi.fn(async () => appUpdateStatus());
     const schedule = vi.fn(async () =>
       appUpdateStatus({
@@ -645,11 +645,11 @@ describe("bb updates app command output", () => {
     expect(apply).not.toHaveBeenCalled();
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
       "bb will update to 0.0.33 when all threads are idle (2 running).",
-      "Run bb updates app apply --yes to update now, or bb updates app cancel to skip this version.",
+      "Run vbb updates app apply --yes to update now, or vbb updates app cancel to skip this version.",
     ]);
   });
 
-  it("bb updates app shows how long an automatic update waits for idle", async () => {
+  it("vbb updates app shows how long an automatic update waits for idle", async () => {
     stubServerApi({
       "v1.system.app-update.$get": vi.fn(async () =>
         appUpdateStatus({
@@ -667,11 +667,11 @@ describe("bb updates app command output", () => {
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
       "bb-app 0.0.32 -> 0.0.33",
       "bb will update to 0.0.33 once no thread has run for 15 minutes (1 running).",
-      "Run bb updates app apply --yes to update now, or bb updates app cancel to skip this version.",
+      "Run vbb updates app apply --yes to update now, or vbb updates app cancel to skip this version.",
     ]);
   });
 
-  it("bb updates app cancel stops a scheduled update, even mid-download", async () => {
+  it("vbb updates app cancel stops a scheduled update, even mid-download", async () => {
     const cancel = vi.fn(async () => appUpdateStatus());
     const statuses = [
       appUpdateStatus({
@@ -704,7 +704,7 @@ describe("bb updates app command output", () => {
     ]);
   });
 
-  it("bb updates app auto turns automatic updates on and off and reports the setting", async () => {
+  it("vbb updates app auto turns automatic updates on and off and reports the setting", async () => {
     const setAuto = vi.fn(async (request: { json: { enabled: boolean } }) =>
       appUpdateStatus({ autoUpdate: request.json.enabled }),
     );
@@ -730,7 +730,7 @@ describe("bb updates app command output", () => {
     ]);
   });
 
-  it("bb updates app apply --when-idle stops following once a starting thread puts the update back to waiting", async () => {
+  it("vbb updates app apply --when-idle stops following once a starting thread puts the update back to waiting", async () => {
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
@@ -777,11 +777,11 @@ describe("bb updates app command output", () => {
       "Updating bb to 0.0.33",
       "Downloading bb-app 0.0.33…",
       "bb will update to 0.0.33 when all threads are idle (1 running).",
-      "Run bb updates app apply --yes to update now, or bb updates app cancel to skip this version.",
+      "Run vbb updates app apply --yes to update now, or vbb updates app cancel to skip this version.",
     ]);
   });
 
-  it("bb updates app apply --yes --no-wait starts the update and returns", async () => {
+  it("vbb updates app apply --yes --no-wait starts the update and returns", async () => {
     const apply = vi.fn(async () => appUpdateStatus());
     stubServerApi({
       "v1.system.app-update.$get": vi.fn(async () =>
@@ -799,11 +799,11 @@ describe("bb updates app command output", () => {
       json: { confirmInterruptingThreads: true },
     });
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
-      "Updating bb to 0.0.33. Run bb updates app to follow it.",
+      "Updating bb to 0.0.33. Run vbb updates app to follow it.",
     ]);
   });
 
-  it("bb updates app apply explains when bb cannot update itself", async () => {
+  it("vbb updates app apply explains when bb cannot update itself", async () => {
     stubServerApi({
       "v1.system.app-update.$get": vi.fn(async () =>
         appUpdateStatus({
@@ -816,11 +816,11 @@ describe("bb updates app command output", () => {
       runCommand(["updates", "app", "apply"], register),
     ).rejects.toThrow("process.exit:1");
     expect(vi.mocked(console.error)).toHaveBeenCalledWith(
-      "Error: In-app updates are off. Start bb with `npx bb-app start` or `pnpm start`, without `--no-in-app-updates`, to turn them on.",
+      "Error: In-app updates are off. Start vbb with `npx @valksor/vbb start` or `pnpm start`, without `--no-in-app-updates`, to turn them on.",
     );
   });
 
-  it("bb updates app dismiss acknowledges an unseen result", async () => {
+  it("vbb updates app dismiss acknowledges an unseen result", async () => {
     const acknowledge = vi.fn(async () => appUpdateStatus());
     stubServerApi({
       "v1.system.app-update.$get": vi.fn(async () =>

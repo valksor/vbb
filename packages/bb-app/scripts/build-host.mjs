@@ -13,6 +13,10 @@ import {
   copyDirectory,
   pruneUnreferencedChunks,
 } from "../../../scripts/build-utils.mjs";
+import {
+  buildLicenseText,
+  generateThirdPartyNotices,
+} from "../../../scripts/prepare-vbb-publish.fork.mjs";
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(scriptsDir, "..");
@@ -67,6 +71,14 @@ await buildNodeEsmEntry({
 });
 await buildNodeEsmEntry({
   cleanDist: false,
+  entryPoint: resolve(packageRoot, "src", "bin", "vbb.fork.ts"),
+  executable: true,
+  outfile: resolve(hostPackageRoot, "dist", "vbb.js"),
+  packageRoot: hostPackageRoot,
+  sourcemap: false,
+});
+await buildNodeEsmEntry({
+  cleanDist: false,
   entryPoint: resolve(packageRoot, "src", "bin", "bb-host-daemon.ts"),
   executable: true,
   outfile: resolve(hostPackageRoot, "dist", "bb-host-daemon.js"),
@@ -83,6 +95,15 @@ await chmod(resolve(hostDaemonTarget, "bb"), 0o755);
 await copyFile(
   resolve(hostDaemonSource, "bb.cmd"),
   resolve(hostDaemonTarget, "bb.cmd"),
+);
+await copyFile(
+  resolve(hostDaemonSource, "vbb"),
+  resolve(hostDaemonTarget, "vbb"),
+);
+await chmod(resolve(hostDaemonTarget, "vbb"), 0o755);
+await copyFile(
+  resolve(hostDaemonSource, "vbb.cmd"),
+  resolve(hostDaemonTarget, "vbb.cmd"),
 );
 await copyDirectory({
   from: resolve(hostDaemonSource, "bb-chunks"),
@@ -104,10 +125,18 @@ await copyFile(
   resolve(hostPackageRoot, "README.md"),
 );
 await writeFile(
+  resolve(hostPackageRoot, "LICENSE"),
+  buildLicenseText(await readFile(resolve(workspaceRoot, "LICENSE"), "utf8")),
+);
+await writeFile(
+  resolve(hostPackageRoot, "THIRD_PARTY_NOTICES"),
+  await generateThirdPartyNotices({ repoRoot: workspaceRoot }),
+);
+await writeFile(
   resolve(hostPackageRoot, "package.json"),
   `${JSON.stringify(
     {
-      name: sourcePackageJson.name,
+      name: "bb-app",
       version: sourcePackageJson.version,
       description: "bb enrolled host runtime",
       type: "module",
@@ -116,8 +145,15 @@ await writeFile(
         bb: "dist/bb.js",
         "bb-app": "dist/bb-app.js",
         "bb-host-daemon": "dist/bb-host-daemon.js",
+        vbb: "dist/vbb.js",
       },
-      files: ["dist", "host-daemon", "README.md"],
+      files: [
+        "dist",
+        "host-daemon",
+        "README.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES",
+      ],
       engines: sourcePackageJson.engines,
       dependencies,
     },

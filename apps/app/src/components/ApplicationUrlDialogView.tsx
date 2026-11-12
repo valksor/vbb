@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { useState, useSyncExternalStore } from "react";
 import { Checkbox } from "@bb/shared-ui/checkbox";
 import { Button } from "@bb/shared-ui/button";
@@ -50,7 +51,7 @@ export function ApplicationUrlDialogView() {
               setRememberedConfirmation(checked === true ? confirmation : null)
             }
           />
-          Always allow {confirmation?.target.scheme} links for this BB site on
+          Always allow {confirmation?.target.scheme} links for this {BRAND_PRODUCT} site on
           this device
         </label>
         <DialogFooter>

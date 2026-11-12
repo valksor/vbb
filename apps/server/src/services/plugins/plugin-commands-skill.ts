@@ -1,3 +1,4 @@
+import { BRAND_CLI, brandCommand } from "@bb/config/brand";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pluginCliCall } from "@bb/domain/plugin-cli";
@@ -32,7 +33,7 @@ function renderPluginCommandsSkill(
       `## ${invocation} — ${contribution.summary}`,
       "",
       `Contributed by plugin \`${contribution.pluginId}\`. Run \`${invocation} --help\` for details.`,
-      `\`bb plugin run ${contribution.pluginId} <args...>\` is always available.`,
+      `\`${brandCommand(`plugin run ${contribution.pluginId} <args...>`)}\` is always available.`,
     ];
     if (contribution.commands.length > 0) {
       lines.push("");
@@ -54,7 +55,7 @@ function renderPluginCommandsSkill(
     "",
     "# Plugin Commands",
     "",
-    "Installed BB plugins contribute commands; core-name collisions use the explicit plugin-id form while others use a top-level `bb` subcommand.",
+    `Installed BB plugins contribute commands; core-name collisions use the explicit plugin-id form while others use a top-level \`${BRAND_CLI}\` subcommand.`,
     `Combined stdout and stderr is capped at ${PLUGIN_CLI_OUTPUT_MAX_BYTES} UTF-8 bytes. Above-limit`,
     "results fail atomically as `plugin_cli_output_too_large` and are never clipped;",
     "use pagination or file/streaming commands for large results.",

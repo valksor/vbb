@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import {
   ConfirmDeleteDialog,
   ConfirmDeleteDialogContent,
@@ -51,7 +52,7 @@ export function useStartAppUpdate(): StartAppUpdate {
       }}
     >
       <ConfirmDeleteDialogContent
-        title="Update bb now?"
+        title={`Update ${BRAND_PRODUCT} now?`}
         description={runningThreadsWarning(
           confirmingThreads ?? 0,
           threadsResumeAfterRestart,

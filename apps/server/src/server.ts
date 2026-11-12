@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/config/brand";
 import { createPluginUpdateJobs } from "./services/plugins/plugin-update-jobs.js";
 import { registerPluginUpdateJobRoutes } from "./routes/plugin-update-jobs.js";
 import {
@@ -553,6 +554,7 @@ export function createApp(
     });
     return context.json({
       ok: true,
+      product: BRAND_PRODUCT,
       ...(deps.config.launchId === undefined
         ? {}
         : { launchId: deps.config.launchId }),
@@ -814,13 +816,15 @@ export function createApp(
   });
   // Messages queued while a thread awaited user interaction stop waiting once
   // that interaction settles (#1650); the idle drain then delivers them.
-  deps.pendingInteractions.setThreadInteractionSettledListener((interaction) => {
-    requestQueuedMessageDispatch(deps, {
-      kind: "interaction-settled",
-      threadId: interaction.threadId,
-    });
-    haltThreadForUnansweredQuestion(deps, interaction);
-  });
+  deps.pendingInteractions.setThreadInteractionSettledListener(
+    (interaction) => {
+      requestQueuedMessageDispatch(deps, {
+        kind: "interaction-settled",
+        threadId: interaction.threadId,
+      });
+      haltThreadForUnansweredQuestion(deps, interaction);
+    },
+  );
   installLateAnswerRecovery(deps);
   setPluginThreadEventEmitter(pluginService.events);
   setPathPluginPreserver(deps.db, (directory) =>
@@ -1070,7 +1074,7 @@ export function createApp(
       } satisfies PluginListResponse),
     );
   } else {
-    app.get("/", (context) => context.text("bb server"));
+    app.get("/", (context) => context.text(`${BRAND_PRODUCT} server`));
   }
 
   return {

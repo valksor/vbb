@@ -21,16 +21,21 @@ const LOCAL_URL = "http://localhost:3000/";
 function renderConditions(args: {
   cliCommandSupported: boolean;
   performanceDiagnosticsAvailable: boolean;
+  telemetryAvailable?: boolean | "absent";
 }): string[] {
   const { queryClient, wrapper } = createQueryClientTestHarness({
     queries: { staleTime: Infinity },
   });
-  queryClient.setQueryData(
-    systemConfigQueryKey(),
-    makeSystemConfig({
-      performanceDiagnosticsAvailable: args.performanceDiagnosticsAvailable,
-    }),
-  );
+  const config = makeSystemConfig({
+    performanceDiagnosticsAvailable: args.performanceDiagnosticsAvailable,
+    telemetryAvailable:
+      args.telemetryAvailable === "absent" ||
+      args.telemetryAvailable === undefined
+        ? false
+        : args.telemetryAvailable,
+  });
+  if (args.telemetryAvailable === "absent") delete config.telemetryAvailable;
+  queryClient.setQueryData(systemConfigQueryKey(), config);
   queryClient.setQueryData(systemCliCommandQueryKey(), {
     installedPath: null,
     onPath: false,
@@ -99,4 +104,23 @@ describe("useSettingsSearchConditions", () => {
       "threadLists",
     ]);
   });
+
+  it.each([
+    [true, ["telemetry"]],
+    [false, []],
+    ["absent", ["telemetry"]],
+  ] as const)(
+    "meets the telemetry condition only when the server reports it (%s)",
+    (telemetryAvailable, expected) => {
+      jsdom.reconfigure({ url: LOCAL_URL });
+
+      expect(
+        renderConditions({
+          cliCommandSupported: false,
+          performanceDiagnosticsAvailable: false,
+          telemetryAvailable,
+        }),
+      ).toEqual(expected);
+    },
+  );
 });

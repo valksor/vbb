@@ -16,6 +16,7 @@ import { z } from "zod";
 import { action, CliExitError } from "../action.js";
 import { createCliBbSdk } from "../client.js";
 import { getErrorMessage } from "./helpers.js";
+import { BRAND_NPX } from "@bb/config/brand";
 
 const RUN_IN_TERMINAL_LANGUAGES = ["sh", "bash", "zsh", "shell"] as const;
 
@@ -229,7 +230,9 @@ async function resolveDaemonPorts(
   }
 }
 
-function resolveConfiguredHostDaemonPort(env: NodeJS.ProcessEnv): number | null {
+function resolveConfiguredHostDaemonPort(
+  env: NodeJS.ProcessEnv,
+): number | null {
   const raw = env["BB_HOST_DAEMON_PORT"];
   if (raw === undefined || raw === "") {
     return null;
@@ -315,23 +318,21 @@ function runTargetHint(targets: readonly WorkspaceOpenTarget[]): string {
     .filter((target) => target.capabilities.runCommand === true)
     .map((target) => target.id);
   if (runCapableIds.length === 0) {
-    return "Run-capable targets appear when the daemon enables runCommandEnabled (`npx bb-app client run-command on`) and a supported terminal is installed.";
+    return `Run-capable targets appear when the daemon enables runCommandEnabled (\`${BRAND_NPX} client run-command on\`) and a supported terminal is installed.`;
   }
   return `Open targets that can run commands: ${runCapableIds.join(", ")}.`;
 }
 
 async function openInTargetFailure(res: Response): Promise<CliExitError> {
   const text = await res.text().catch(() => "");
-  const parsed = openInTargetErrorResponseSchema.safeParse(
-    parseJsonBody(text),
-  );
+  const parsed = openInTargetErrorResponseSchema.safeParse(parseJsonBody(text));
   if (
     parsed.success &&
     parsed.data.code === OPEN_IN_TARGET_RUN_COMMAND_DISABLED_ERROR_CODE
   ) {
     return new CliExitError(parsed.data.message, 1, {
       code: OPEN_IN_TARGET_RUN_COMMAND_DISABLED_ERROR_CODE,
-      hint: "Enable it with `npx bb-app client run-command on`.",
+      hint: `Enable it with \`${BRAND_NPX} client run-command on\`.`,
     });
   }
   if (parsed.success) {

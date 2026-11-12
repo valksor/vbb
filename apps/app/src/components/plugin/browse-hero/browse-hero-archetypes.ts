@@ -1,3 +1,4 @@
+import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import type { IconName } from "@bb/shared-ui/icon";
 import type { ShowcaseArchetype } from "@/components/showcase-hero/showcase-archetype";
 import { CREATE_PLUGIN_PROMPT } from "@bb/client-core";
@@ -16,7 +17,7 @@ const ARCHETYPE_SOURCE: readonly Omit<ShowcaseArchetype, "id">[] = [
   {
     noun: "a live dashboard",
     title: "Live dashboard",
-    hook: "Put the numbers your team actually checks on the bb homepage.",
+    hook: `Put the numbers your team actually checks on the ${BRAND_PRODUCT} homepage.`,
     capability: "homepageSection",
     icon: "ChartColumn",
     accentToken: "--success",
@@ -56,7 +57,7 @@ const ARCHETYPE_SOURCE: readonly Omit<ShowcaseArchetype, "id">[] = [
   {
     noun: "a support inbox",
     title: "Support inbox",
-    hook: "Triage user reports into fixes without leaving bb.",
+    hook: `Triage user reports into fixes without leaving ${BRAND_PRODUCT}.`,
     capability: "navPanel + service + messageAction",
     icon: "Mail",
     accentToken: "--destructive-text",
@@ -109,7 +110,7 @@ export const UTILITY_EXAMPLES: readonly UtilityExample[] = [
     label: "CLI command",
     icon: "Terminal",
     brief:
-      "adds a bb CLI command that deploys the current branch to staging and reports status",
+      `adds a ${BRAND_PRODUCT} CLI command that deploys the current branch to staging and reports status`,
   },
   {
     id: "background-service",

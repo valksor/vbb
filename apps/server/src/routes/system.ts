@@ -1,3 +1,4 @@
+import { BRAND_CLI, BRAND_PRODUCT } from "@bb/config/brand";
 import { operationComplete } from "../services/lib/operation-response.js";
 import { withReportedProviderId } from "../services/system/provider-telemetry.js";
 import { rememberPluginRecommendation } from "../services/plugins/plugin-use-telemetry.js";
@@ -239,6 +240,7 @@ export function registerSystemRoutes(
           ? null
           : deps.hub.getDaemonPlatformForHost(primaryHostId),
       voiceTranscriptionEnabled: resolveVoiceTranscriptionEnabled(deps),
+      telemetryAvailable: deps.telemetry.featureFlagIdentity() !== null,
       dataDir: deps.config.dataDir,
     };
   }
@@ -747,7 +749,7 @@ function assertCliCommandChangeAllowed(
     throw new ApiError(
       403,
       "forbidden",
-      "Machine credentials cannot change the bb command on the bb server's computer",
+      `Machine credentials cannot change the ${BRAND_CLI} command on the ${BRAND_PRODUCT} server's computer`,
     );
   }
 }
@@ -759,7 +761,7 @@ function assertAppUpdateAllowed(
     throw new ApiError(
       403,
       "forbidden",
-      "Machine credentials cannot update the bb server",
+      `Machine credentials cannot update the ${BRAND_PRODUCT} server`,
     );
   }
 }
