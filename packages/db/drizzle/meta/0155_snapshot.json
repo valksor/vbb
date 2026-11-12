@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e38205e3-c87f-475f-bb00-bc647481a692",
+  "id": "22ced34f-cd84-4356-9c85-9fab177bb483",
   "prevId": "b6d871fd-4795-4342-910c-c93e087aadbc",
   "tables": {
     "app_settings": {
@@ -3166,14 +3166,6 @@
             "host_id"
           ],
           "isUnique": true
-        },
-        "project_sources_default_project_idx": {
-          "name": "project_sources_default_project_idx",
-          "columns": [
-            "project_id"
-          ],
-          "isUnique": true,
-          "where": "\"project_sources\".\"is_default\" = 1"
         }
       },
       "foreignKeys": {
@@ -4344,6 +4336,72 @@
         "thread_dynamic_context_file_states_thread_id_threads_id_fk": {
           "name": "thread_dynamic_context_file_states_thread_id_threads_id_fk",
           "tableFrom": "thread_dynamic_context_file_states",
+          "tableTo": "threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "thread_execution_reports": {
+      "name": "thread_execution_reports",
+      "columns": {
+        "thread_id": {
+          "name": "thread_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reasoning_level": {
+          "name": "reasoning_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "permission_mode": {
+          "name": "permission_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "service_tier": {
+          "name": "service_tier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "thread_execution_reports_thread_id_threads_id_fk": {
+          "name": "thread_execution_reports_thread_id_threads_id_fk",
+          "tableFrom": "thread_execution_reports",
           "tableTo": "threads",
           "columnsFrom": [
             "thread_id"

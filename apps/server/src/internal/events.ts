@@ -46,6 +46,10 @@ import {
   maybePruneActiveThreadEventHistory,
 } from "../services/system/event-pruning.js";
 import {
+  partitionExecutionReports,
+  recordForkIngestInTransaction,
+} from "./events.fork.js";
+import {
   executeTurnEndFollowUpBestEffort,
   idleFollowUpForTurnEnd,
   planTurnEnd,
@@ -237,6 +241,7 @@ function resolveProviderIdentifiers(event: HostDaemonEventEnvelope["event"]): {
     case "provider/modelFallback":
     case "provider/rateLimits/updated":
     case "provider.env-resolved":
+    case "thread/execution/reported":
     case "thread/compacted":
     case "thread/context/cleared":
     case "thread/goal/updated":
@@ -829,8 +834,10 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
           hostId: session.hostId,
           events,
         });
+      const { entries: reportFreeEntries, reports: executionReports } =
+        partitionExecutionReports(ownedEntries);
       const { entries, droppedLifecycleEvents } =
-        dropInteractionLifecycleEvents(ownedEntries);
+        dropInteractionLifecycleEvents(reportFreeEntries);
       if (droppedLifecycleEvents.length > 0) {
         deps.logger.warn(
           {
@@ -882,7 +889,15 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
       let appendResult: AppendDaemonEventsResult;
       try {
         appendResult = deps.db.transaction(
-          (tx) => appendDaemonEventsInTransaction(tx, eventInputs),
+          (tx) => {
+            const result = appendDaemonEventsInTransaction(tx, eventInputs);
+            recordForkIngestInTransaction(tx, deps, {
+              entries: labelledEntries,
+              executionReports,
+              result,
+            });
+            return result;
+          },
           { behavior: "immediate" },
         );
       } catch (error) {

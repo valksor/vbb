@@ -439,6 +439,7 @@ type PathThreadInteractionId = {
 };
 
 export const publicApiRoutes = {
+  ...forkTopLevelRoutes,
   promptHistory: {
     list: defineRoute({
       path: "/prompt-history",
@@ -1329,6 +1330,7 @@ export const publicApiRoutes = {
   },
 
   threads: {
+    ...forkThreadRoutes,
     list: defineRoute({
       path: "/threads",
       method: "get",
@@ -2248,3 +2250,7 @@ export type PublicApiSchema = ApiSchemaFromRouteDescriptors<
 >;
 
 export type PublicApiRoutes = Hono<{}, PublicApiSchema, "/">;
+import {
+  forkThreadRoutes,
+  forkTopLevelRoutes,
+} from "./public-api.fork.js";

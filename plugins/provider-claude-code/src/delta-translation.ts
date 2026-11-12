@@ -47,6 +47,7 @@ import {
   type ClaudeResultMessage,
 } from "./schemas.js";
 import { buildClaudeProviderErrorInfo } from "./error-info.js";
+import { translateClaudeExecution } from "./execution-report.js";
 import { forkedSkillPresentation } from "./presentation.js";
 import {
   foldClaudeTaskToolResult,
@@ -65,6 +66,7 @@ import {
   translateClaudeTaskMessage,
   type ClaudeTaskMap,
 } from "./task-translation.js";
+import { claudeTaskOutputFileMethods } from "./task-translation.output-file.fork.js";
 import {
   extractAssistantText,
   extractClaudeCommandExecutionOutput,
@@ -752,6 +754,11 @@ export function createClaudeDeltaTranslator(
       ];
     }
 
+    const execution = translateClaudeExecution(event);
+    if (execution !== null) {
+      return execution;
+    }
+
     const modelFallbackMessage =
       claudeModelFallbackSystemMessageSchema.safeParse(event);
     if (modelFallbackMessage.success) {
@@ -817,6 +824,7 @@ export function createClaudeDeltaTranslator(
       tasks: state.tasksById,
       turnStartSuppressed: isTurnStartSuppressed(state),
       hasForwardedToolUse: (toolUseId) => state.startedTools.has(toolUseId),
+      forwardedToolUse: (toolUseId) => state.startedTools.get(toolUseId),
     });
     if (taskDeltas !== null) {
       return withMirror(state, taskDeltas);
@@ -1527,6 +1535,9 @@ export function createClaudeDeltaTranslator(
       commandDescriptionsEnabled = enabled;
     },
     hasOpenTurn,
+    ...claudeTaskOutputFileMethods(
+      (threadId) => stateFor({ threadId }).tasksById,
+    ),
     setClaudeModelContextWindowHint,
     setClaudeReportedContextWindow,
     translate,

@@ -1,4 +1,5 @@
 export * from "./api-client.js";
+export * from "./api/spend.js";
 export * from "./api-types.js";
 export * from "./api/thread-tabs.js";
 export * from "./common.js";
@@ -23,3 +24,7 @@ export type {
 } from "@bb/domain";
 
 export * from "./api/machine-environment.js";
+export * from "./api/maintenance.fork.js";
+export * from "./api/branch-promotion.fork.js";
+export * from "./api/execution-profile.js";
+export * from "./api/background-task-output.js";

@@ -59,6 +59,7 @@ import {
 } from "../../services/threads/thread-data.js";
 import { listThreadPromptHistory } from "../../services/prompt-history.js";
 import { tryResolveExistingThreadExecutionPlan } from "../../services/threads/thread-execution-plan.js";
+import { registerForkThreadDataRoutes } from "./data.fork.js";
 import {
   parseBoundedPositiveOptionalInteger,
   parseInteger,
@@ -150,6 +151,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
     onValidationError: (msg) => new ApiError(400, "invalid_request", msg),
   });
   const routes = publicApiRoutes.threads;
+  registerForkThreadDataRoutes(app, deps);
   const timelineWindows = createThreadTimelineWindows(deps);
   const conversationOutlineCache = createThreadDerivedCache<
     ThreadConversationOutlineResponse["items"]

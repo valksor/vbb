@@ -18,6 +18,7 @@ import {
   threadEventTurnStatusSchema,
   threadEventWarningCategorySchema,
   threadUsageCostSchema,
+  threadExecutionReportSchema,
   workflowProgressSnapshotSchema,
 } from "@bb/domain";
 import { z } from "zod";
@@ -61,6 +62,7 @@ export const deltaBackgroundTaskShapeSchema = z.object({
   familyId: z.string().min(1),
   taskType: z.string(),
   description: z.string(),
+  command: z.string().optional(),
   status: threadEventItemStatusSchema,
   taskStatus: backgroundTaskStatusSchema,
   skipTranscript: z.boolean(),
@@ -393,6 +395,11 @@ export const threadDeltaSchema = z.discriminatedUnion("kind", [
     fallbackModel: z.string().min(1),
     reason: z.enum(["refusal", "provider"]),
     message: z.string(),
+  }),
+
+  z.object({
+    kind: z.literal("thread.execution"),
+    execution: threadExecutionReportSchema,
   }),
 
   z.object({

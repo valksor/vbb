@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createInterface } from "node:readline";
+import { resolvedSessionSettings } from "./fake-codex-app-server.fork.mjs";
 
 let threadCounter = 0;
 let turnCounter = 0;
@@ -530,7 +531,7 @@ async function handleRequest(message) {
       threadCounter += 1;
       const threadId = `codex-fx-${processInstanceId}-${threadCounter}`;
       notify("thread/started", { thread: { id: threadId } });
-      respond(id, { thread: { id: threadId } });
+      respond(id, { thread: { id: threadId }, ...resolvedSessionSettings(params) });
       if (script?.initialGoalStatus) {
         notify("thread/goal/updated", {
           threadId,
@@ -588,6 +589,7 @@ async function handleRequest(message) {
             ? {}
             : { daybreakEnabled: script.resumedDaybreakEnabled }),
         },
+        ...resolvedSessionSettings(params),
       });
       return;
     }
@@ -618,6 +620,7 @@ async function handleRequest(message) {
         ? `usage-replay-fork-${processInstanceId}-${threadCounter}`
         : `codex-fx-${processInstanceId}-fork-${threadCounter}`;
       respond(id, {
+        ...resolvedSessionSettings(params),
         modelProvider: params.modelProvider,
         thread: { id: threadId },
       });
