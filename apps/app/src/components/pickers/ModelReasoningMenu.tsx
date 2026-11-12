@@ -1,7 +1,9 @@
 import {
   Fragment,
+  useCallback,
   useEffect,
   useRef,
+  useState,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -47,6 +49,9 @@ import {
 } from "./model-load-error-message";
 import type { ModelNavRow, MoreModelsOpenedBy } from "./ModelReasoningPicker";
 import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
+import { CollapsedSelectSection } from "./ModelReasoningMenu.fork";
+
+const MAX_TOGGLE_SELECT_ITEMS = 6;
 
 const MENU_ROW_FOCUS_VISIBLE_CLASS =
   "focus-visible:bg-state-hover focus-visible:text-foreground";
@@ -138,6 +143,23 @@ export function ModelReasoningMenu({
   )
     ? serviceTierValue
     : DEFAULT_SERVICE_TIER;
+  const [openSelectSectionId, setOpenSelectSectionId] = useState<string | null>(
+    null,
+  );
+  const handleSelectSectionOpenChange = useCallback(
+    (sectionId: string, next: boolean) => {
+      setOpenSelectSectionId(next ? sectionId : null);
+      if (next) {
+        onMoreModelsOpenedByChange(null);
+      }
+    },
+    [onMoreModelsOpenedByChange],
+  );
+  useEffect(() => {
+    if (moreModelsOpenedBy !== null) {
+      setOpenSelectSectionId(null);
+    }
+  }, [moreModelsOpenedBy]);
 
   return (
     <MenuHoverProvider>
@@ -429,6 +451,25 @@ export function ModelReasoningMenu({
               </Fragment>
             );
           }
+          if (section.items.length > MAX_TOGGLE_SELECT_ITEMS) {
+            return (
+              <Fragment key={section.id}>
+                <div className="shrink-0 border-t border-border" />
+                <div className="shrink-0 p-1">
+                  <CollapsedSelectSection
+                    section={section}
+                    note={note}
+                    inline={isCompactViewport}
+                    open={openSelectSectionId === section.id}
+                    onOpenChange={(next) =>
+                      handleSelectSectionOpenChange(section.id, next)
+                    }
+                    onSelect={(value) => onAgentOptionChange(section.id, value)}
+                  />
+                </div>
+              </Fragment>
+            );
+          }
           return (
             <Fragment key={section.id}>
               <div className="shrink-0 border-t border-border" />
@@ -488,7 +529,7 @@ export function ModelReasoningMenu({
   );
 }
 
-function MenuSectionLabel({
+export function MenuSectionLabel({
   children,
   className,
 }: {
