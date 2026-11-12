@@ -22,6 +22,12 @@ import {
   type AnnotationChipPlacement,
 } from "./annotation";
 import anatomy from "./anatomy-manifest.json";
+import {
+  ComposerAsideBadge,
+  ComposerAsideFixture,
+  composerRowClassName,
+  pendingInteractionClassName,
+} from "./wireframes.fork";
 
 export interface SurfaceMapState {
   activeId: string | null;
@@ -106,7 +112,7 @@ function engagedRingClass(outlined: boolean) {
     : undefined;
 }
 
-function Mark({
+export function Mark({
   id,
   label,
   className,
@@ -237,7 +243,7 @@ export const useBrowserLayoutEffect =
 const CHIP_SIZE = 20;
 const CHIP_GAP = 8;
 
-function MeasuredBadge({
+export function MeasuredBadge({
   id,
   label,
   anchor,
@@ -431,7 +437,7 @@ function MiniIcon({ icon, className }: { icon: IconName; className?: string }) {
   );
 }
 
-function PluginGlyph({ className }: { className?: string }) {
+export function PluginGlyph({ className }: { className?: string }) {
   return (
     <Icon
       name="Plug02"
@@ -1068,6 +1074,7 @@ export function AppShellWireframe({
           />
         </>
       ) : null}
+      <ComposerAsideBadge scene={scene} />
       {scene === "desktop" || scene === "panel" ? (
         <RightPanelTabLaneBadges key={rightPanelTab} mobile={mobile} />
       ) : null}
@@ -1373,11 +1380,11 @@ function AppShellWireframeBody({
             </div>
           </div>
 
-          <div className="space-y-2 border-t border-border-hairline p-4">
+          <div className={composerRowClassName(mobile)}>
             <Mark
               id="pending-interaction"
               label="A plugin ask-the-user form, shown in place of the composer"
-              className="block border border-border bg-card p-3"
+              className={pendingInteractionClassName(mobile)}
             >
               <span className="flex items-center gap-1.5 text-foreground">
                 <PluginGlyph className="size-3.5" />
@@ -1393,6 +1400,7 @@ function AppShellWireframeBody({
                 </span>
               </span>
             </Mark>
+            <ComposerAsideFixture mobile={mobile} />
           </div>
         </div>
 

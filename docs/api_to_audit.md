@@ -378,6 +378,13 @@ chats and other plugins' embedded chats.
 Before stabilizing, decide whether surfaces should instead follow panel
 capability (whether the surface's panel can host the tab the action opens), and
 whether more surfaces (New thread previews, plugin documents) need names.
+## `bb.ui.requestInput` `experimental_holdToolCall`
+
+See [fork additions](./api_to_audit.fork.md#bbuirequestinput-experimental_holdtoolcall).
+
+## `bb.ui.requestInput` `experimental_requireAppAnswer`
+
+See [fork additions](./api_to_audit.fork.md).
 
 ## `app.commands.register`
 
@@ -969,6 +976,10 @@ policy asks without replaying the event log. Attempt caps are entirely the
 plugin's; core enforces no ceiling beyond one live retry row per original
 request.
 
+## `experimental_thread.turnWatchdog` (`PluginThreadEventPayloads`)
+
+See [fork additions](./api_to_audit.fork.md).
+
 ## `bb.experimental_environments` (`register`, `recheck`)
 
 Registers an environment provider: a named place threads run. Ids are flat
@@ -1321,7 +1332,7 @@ two declarations or become one list of typed roots; confirm that a flat
 ## `PluginProviderDeclaration.experimental_resolvesNativeRoots`
 
 Declares that the plugin's `bb.host` entry serves
-`resolveNativeRoots({ providerId, cwd })`. bb scans the answer beside the
+`resolveNativeRoots({ providerId, cwd, bridgeOptions? })`. bb scans the answer beside the
 declared roots (cached ten seconds). A failed answer yields no resolved roots
 and never fails the listing.
 
@@ -1341,6 +1352,9 @@ The two Zod schemas are exported too
 (`experimental_nativeRootsResolveInputSchema`,
 `experimental_nativeRootsResolveOutputSchema`); the first-party providers'
 resolver tests validate against them.
+
+For fork bridge options and their compatibility limit, see [fork
+additions](./api_to_audit.fork.md#experimental_nativerootshostcontract-get-bbplugin-sdkhost).
 
 Docs: `providers.md`.
 
@@ -1567,6 +1581,14 @@ Docs: `backend-sdk.md`, `bb guide thread-messaging`.
    sent; decide whether any of them should inform the title.
 2. **Result shape.** The call returns the updated thread; decide whether callers
    need the generating service or a preview that does not apply the title.
+
+## `bb.sdk.threads.experimental_backgroundTaskOutput`
+
+See [fork additions](./api_to_audit.fork.md).
+
+## `bb.sdk.threads.experimental_executionProfile`
+
+See [fork additions](./api_to_audit.fork.md#bbsdkthreadsexperimental_executionprofile).
 
 ## `PluginSettingDescriptor.experimental_optionLabels`
 
@@ -2496,6 +2518,9 @@ hash>` when the icon has one); a host glyph name
    host should resolve declared glyph names for providers the way it does for
    plugin branding, and decide the logo route's cache policy, before either
    freezes into clients.
+
+   For fork data-URI provider icons, see [fork
+   additions](./api_to_audit.fork.md#bbprovidersregister-experimental_bridgeoptions-experimental_visibility-and-the-experimental_providerbridge-artifact-export).
 3. **Collision semantics.** Ids are first-come collision-rejected: a staged
    collision fails the whole plugin load; a post-activation registration
    throws to the plugin. A disabled first-party plugin leaves its id claimable
@@ -3859,6 +3884,9 @@ Docs: `frontend-thread-header-row.md`.
    header actions on phones and in narrow split panes.
 4. **Window title.** Decide whether a plugin should be able to set the window
    title for a thread, or whether it stays core-owned.
+## `app.slots.experimental_composerAside` (`@get-bb/plugin-sdk/app`)
+
+See [fork additions](./api_to_audit.fork.md).
 
 ## `app.slots.experimental_threadRowMetadata` / `experimental_ThreadRowMetadata` (`@get-bb/plugin-sdk/app`)
 
@@ -4925,6 +4953,10 @@ runs one case table through both the core and the plugin inputs.
 2. **Unread grouping.** The thread-list plugin's read-status grouping keeps
    its own "unread and done" predicate. Decide whether that predicate belongs
    in the SDK next to this function.
+
+## `PluginSidebarThread.pendingInteractionKind` / `PluginThreadStatusThread.pendingInteractionKind` (`@get-bb/plugin-sdk/app`)
+
+See [fork additions](./api_to_audit.fork.md).
 
 ## `HostsArea.experimental_reconcile`
 

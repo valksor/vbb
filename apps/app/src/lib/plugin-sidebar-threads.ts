@@ -32,6 +32,7 @@ export function toThreadStatusThread(
     runtimeStatus: entry.runtime.displayStatus,
     queuedWork: entry.queuedWork,
     hasPendingInteraction: entry.hasPendingInteraction,
+    pendingInteractionKind: entry.pendingInteractionKind,
     activity,
     isUnread: !isThreadRead(entry),
     parentThreadId: entry.parentThreadId,

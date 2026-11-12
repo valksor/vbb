@@ -23,6 +23,10 @@ running instance, pass the same `--data-dir` and `--server-port` to
 `bb-app config` or `bb-app env` so they write the right file and refresh the
 right server.
 
+## Provider plugin profiles
+
+See [fork provider profiles](./configuration.fork.md#provider-plugin-profiles).
+
 Launcher status output is plain when stdout is redirected, including in CI.
 Set `FORCE_COLOR=1` to request color or `NO_COLOR=1` to disable it; `NO_COLOR`
 takes precedence. In-place progress updates require a stdout TTY.
@@ -730,6 +734,10 @@ every mapping for that server.
 }
 ```
 
+### Run Command Gate
+
+See [fork Run Command Gate](./configuration.fork.md#run-command-gate).
+
 ## Provider availability
 
 The core `disabledProviderIds` list disables individual providers by id. Change
@@ -766,6 +774,8 @@ selection), `reasoningCli` (launch-time reasoning flags), `nativeReasoning`
 (permission-mode launch flags), `supportsManualCompaction` (bb hides
 `/compact` otherwise), `providerUsage`, and `dialect` (`cursor`, `opencode`,
 `omp`, or `grok`).
+
+For fork custom-agent icons, see [fork additions](./configuration.fork.md#custom-acp-agents).
 
 Changes apply immediately, with no restart. A custom agent's command is local
 code execution and only works with a co-located daemon. The `customAcpAgents`
@@ -805,6 +815,9 @@ and `bb provider models`; the provider catalog wins on an id collision, and
 `claude-code` and `codex` accept unlisted ids, an ACP agent can reject one at
 session start, and OpenCode rejects ids outside its own catalog, so add
 OpenCode models (and default agents) to the OpenCode config instead.
+
+For fork Claude Code profile provider IDs, see [fork
+additions](./configuration.fork.md#custom-models).
 
 ## Agent Instructions
 
@@ -1002,6 +1015,9 @@ list|get|set|reset` or `sdk.system.uiPreferences` (see
 | `threadContextCard.pinned`            | `true` (default) keeps a thread pane's thread context card open beside the transcript when the pane is wide enough; `false` opens it only from the header                                                     |
 | `threadContextCard.collapsedSections` | Folded thread context card sections (`<pluginId>/<sectionId>`, or `bb--core/<sectionId>` for bb's own); sections start open and the list is shared by every thread                                            |
 | `infoPanel.collapsedSections`         | Collapsed thread Info panel sections (`commits`, `uncommittedChanges`, `childThreads`, `forks`, `threadStorage`, or `<pluginId>/<sectionId>`)                                                                 |
+
+For fork UI preferences, including composer selection and quick replies, see
+[fork additions](./configuration.fork.md#ui-preferences).
 
 A legacy `__builtin__` thread list selection resolves to the bundled plugin.
 A provider key whose plugin is disabled or uninstalled behaves as
@@ -1231,6 +1247,10 @@ Timeline builds slower than 150 ms log `Thread timeline build blocked the event
 loop` with main-thread CPU time and context-switch counts, and event-loop
 stalls over 500 ms log `Event loop stalled`, both at `info`.
 
+## Provider Turn Stall Watchdog
+
+See [fork additions](./configuration.fork.md).
+
 ## Plugins
 
 Plugins are on by default. Builtin plugins ship with bb; the official plugins
@@ -1329,6 +1349,9 @@ Two host-daemon environment variables reach the Claude Code bridge:
 `CLAUDE_CODE_OAUTH_TOKEN` authenticates a machine with no interactive login,
 such as a CI runner (mint it with `claude setup-token`). See the
 `claude-code-provider` skill.
+
+See [fork additions](./configuration.fork.md).
+
 
 ### Account Pooler [Experimental]
 
@@ -1654,10 +1677,15 @@ The data directory holds all bb-managed state: the SQLite database, logs, host
 identity, thread storage, custom themes, and plugins. It defaults to `~/.bb/`
 for the packaged app. Use `--data-dir` for fully isolated instances.
 
+For fork maintenance paths and owner-secret configuration, see [fork
+additions](./configuration.fork.md#maintenance).
+
 Other launcher flags: `--no-in-app-updates` ([In-App Updates](#in-app-updates))
 and `--perf-diagnostics` ([Experiments](#experiments)).
 
 ## Source Development
+
+For fork desktop headless mode, see [fork additions](./configuration.fork.md#desktop-headless-mode).
 
 `pnpm mobile:apk:dev` builds the standalone Android development app, **bb dev**,
 with orange icons and package `app.getbb.mobile.dev`. Output is

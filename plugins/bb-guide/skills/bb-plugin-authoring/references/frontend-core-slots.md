@@ -246,7 +246,8 @@ experimental_Original }` — draws the sidebar navigation. Registration:
 - `experimental_threadList`, `experimental_threadRowMetadata`,
   `experimental_threadInfoRow`, `experimental_threadInfoSection`,
   `experimental_threadContextCardRow`, `experimental_threadContextCardSection`,
-  `experimental_threadAction` (menu entries and header buttons), and
+  `experimental_threadAction` (menu entries and header buttons),
+  `experimental_composerAside`, and
   `experimental_browserToolbarAction` are covered in frontend-registration.md;
   `experimental_threadHeaderRow` and `experimental_threadHeaderTitle` in
   frontend-thread-header-row.md.

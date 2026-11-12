@@ -40,6 +40,7 @@ export function makePluginRegistrationSet(
     threadInfoSections: [],
     threadHeaderRows: [],
     threadHeaderTitles: [],
+    composerAsides: [],
     threadContextCardRows: [],
     threadContextCardSections: [],
     threadActions: [],

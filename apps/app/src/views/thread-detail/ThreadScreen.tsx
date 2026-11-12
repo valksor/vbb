@@ -85,6 +85,7 @@ import {
   type ThreadDetailSentMessageEdit,
 } from "./ThreadDetailPromptArea";
 import type { SendMessageMutationLike } from "./threadDetailMutationTypes";
+import { withComposerAside } from "./ThreadScreen.fork";
 
 const THREAD_DETAIL_COMPOSER_ID = "thread-detail-follow-up-composer";
 const EMPTY_CHILD_THREAD_ITEMS: readonly ChildThreadPendingAttentionSource[] =
@@ -112,6 +113,7 @@ export interface ThreadScreenTimelineHost {
 }
 
 export interface ThreadScreenComposerHost {
+  aside?: ReactNode;
   environmentCheckout: WorkspaceCheckoutDisplay | undefined;
   environmentChrome: EnvironmentSummaryChrome | undefined;
   contextEnvironmentId: string | null;
@@ -235,6 +237,7 @@ function useChildThreadsSection(
           threadId: entry.id,
         }),
         hasPendingInteraction: entry.hasPendingInteraction,
+        pendingInteractionKind: entry.pendingInteractionKind,
       }));
     if (activeItems.length === 0) return null;
     return { items: activeItems };
@@ -637,7 +640,7 @@ export function ThreadScreen({
   );
 
   const chrome = composer?.environmentChrome;
-  const promptArea = composer ? (
+  const basePromptArea = composer ? (
     <ThreadDetailPromptArea
       composerId={
         presentation.kind === "page"
@@ -682,6 +685,7 @@ export function ThreadScreen({
       thread={thread}
     />
   ) : null;
+  const promptArea = withComposerAside(basePromptArea, composer?.aside);
 
   switch (presentation.kind) {
     case "page":

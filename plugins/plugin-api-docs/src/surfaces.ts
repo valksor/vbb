@@ -1,3 +1,5 @@
+import { COMPOSER_ASIDE_SURFACE } from "./surfaces.fork";
+
 export interface PluginSurface {
   id: string;
   title: string;
@@ -447,7 +449,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Add a form that asks the person a question and returns the answer to the agent. With this, a plugin can:",
         bullets: [
           "Replace the prompt box with your form, even after the turn has ended",
-          "Return the answer or cancellation to the agent and keep a record in the thread",
+          "Record replies or cancellations and optionally require an app header, without verifying identity.",
           "Show bb's answer shortcuts and respond to its answer, submit, switch, and cancel keys",
           "Dictate editable answers and wait for voice input before navigating or submitting",
         ],
@@ -492,6 +494,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         firstParty: ["Automations", "GitHub PR Status"],
         experimental: true,
       },
+      COMPOSER_ASIDE_SURFACE,
       {
         id: "code-renderers",
         title: "Code & diff renderers",
@@ -841,6 +844,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "ContextCategory",
           "ContextEntry",
           "PluginProviderDeclaration",
+          "PluginProviderDeclaration.experimental_bridgeOptions",
           "AvailableModel",
           "AvailableModel.reasoningDiscovery",
           "ModelServiceTier",
@@ -1121,12 +1125,14 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Add tools, skills, and instructions to every agent session. With this, a plugin can:",
         bullets: [
           "Give agents native tools that work like bb's built-in ones",
+          "Hold a native tool call while a plugin interaction is pending",
           "Choose per thread which tools and skills are available",
           "Add instructions to the system prompt when a session starts",
         ],
         apiSymbols: [
           "PluginAgents",
           "PluginAgentToolContext",
+          "PluginUi",
           "PluginRowPresentation",
           "PluginRowLabels",
         ],
@@ -1290,7 +1296,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         bullets: [
           "React when threads start, finish, fail, change parent, or are read, archived, unarchived, or deleted",
           "Follow queued messages, including ones cancelled before dispatch",
-          "Get the provider's error and rate-limit windows when a turn fails",
+          "Get a failed turn's error and rate limits, or learn when the stall watchdog flags or stops a turn",
           "Observe successful environment removal with its previous machine and path",
         ],
         apiSymbols: [
@@ -1663,6 +1669,8 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Retry failed environment cleanup with recover: true after inspecting processes using the workspace",
         ],
         reference: [
+          "Read a local Bash background command's output tail through threads.experimental_backgroundTaskOutput({ threadId, itemId, tailBytes?, signal? }); it returns available, pending, busy, or unavailable with text, truncation, and byte count. The background command panel and bb thread background --task use the same method.",
+          "Inspect requested and provider-reported execution through threads.experimental_executionProfile({ threadId, signal? }); executed is null until a provider reports it, and reportedAt is the server receipt time. bb thread show uses the inherited method and omits it for an older server that returns 404.",
           "Normalize and resolve host paths with experimental_normalizeHostPath(path) and experimental_resolveHostPath({ rootPath, path }) from @get-bb/plugin-sdk; invalid paths return null",
           "Recognize drive roots (including C:) and UNC paths with either Windows separator, regardless of the server OS; reject rootless backslashes and drive-relative paths such as C:foo during resolution",
           "Join relative paths, obtain dirname/basename, derive a slash-separated relative path within a root, and create case-insensitive Windows comparison keys with the experimental host-path helpers; invalid absolute inputs return null",
@@ -1701,6 +1709,8 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "PluginBbSdk.threads.experimental_listCascade",
           "PluginBbSdk.threads.experimental_regenerateTitle",
           "PluginBbSdk.threads.experimental_headState",
+          "PluginBbSdk.threads.experimental_backgroundTaskOutput",
+          "PluginBbSdk.threads.experimental_executionProfile",
         ],
         firstParty: [
           "Account Pooler [Experimental]",
