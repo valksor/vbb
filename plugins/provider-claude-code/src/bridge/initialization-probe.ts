@@ -13,6 +13,7 @@ import { resolveClaudeCodeExecutable } from "./session-options.js";
 interface ClaudeProbeArgs {
   env: NodeJS.ProcessEnv;
   cwd: string;
+  settingsFile?: string | null;
 }
 
 async function* promptWithoutMessages(
@@ -48,6 +49,7 @@ async function withInitializedClaude<T>(
         persistSession: false,
         settingSources: ["user", "project", "local"],
         ...strictMcpConfig,
+        ...(args.settingsFile == null ? {} : { settings: args.settingsFile }),
         ...(pathToClaudeCodeExecutable ? { pathToClaudeCodeExecutable } : {}),
       },
     });

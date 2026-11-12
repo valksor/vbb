@@ -16,4 +16,4 @@ servers, plugins and statusLine apply as usual), has no Auto mode or Fast tier (
 suffix), sends the whole conversation (prompts, file contents, tool and Bash
 output) plus CLAUDE.md, memory, and bb's injected context to the endpoint's
 operator (the plugin-wide memoryEnabled setting turns memory off for every
-profile), and lets tool subprocesses in its threads read the token. The claude-code-provider skill covers setup and limits.
+profile), and lets tool subprocesses in its threads read the token. Either kind of profile takes an optional `icon` (`glm` or `work`) that replaces the Claude mark. The claude-code-provider skill covers setup and limits.

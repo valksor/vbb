@@ -3,6 +3,11 @@ import { type AvailableModel } from "@get-bb/plugin-sdk/provider-bridge";
 import { z } from "zod";
 import { buildClaudeCodeModels } from "../model-list.js";
 import { probeClaudeInitialization } from "./initialization-probe.js";
+import {
+  probeTokenProfileModels,
+  type ModelProbeTarget,
+  type TokenProfileSettingsSource,
+} from "./model-list.token.fork.js";
 
 const CLAUDE_MODELS_URL_ENV = "BB_CLAUDE_MODELS_URL";
 const CLAUDE_MODELS_TIMEOUT_MS = 10_000;
@@ -122,6 +127,7 @@ async function probeClaudeCodeModels(env: NodeJS.ProcessEnv): Promise<{
   const initialization = await probeClaudeInitialization({
     env,
     cwd: process.cwd(),
+    settingsFile: null,
   });
   if (initialization.models.length === 0) {
     throw new Error("Claude Code reported no models.");
@@ -136,7 +142,9 @@ async function probeClaudeCodeModels(env: NodeJS.ProcessEnv): Promise<{
 
 export async function listClaudeCodeBridgeModels(
   env: NodeJS.ProcessEnv,
+  tokenProfile: TokenProfileSettingsSource | null = null,
 ): ReturnType<typeof probeClaudeCodeModels> {
+  if (tokenProfile !== null) return probeTokenProfileModels(env, tokenProfile);
   try {
     return await probeClaudeCodeModels(env);
   } catch (error) {
@@ -152,64 +160,48 @@ export async function listClaudeCodeBridgeModels(
   }
 }
 
-type ClaudeCodeModelCatalog = Awaited<
-  ReturnType<typeof listClaudeCodeBridgeModels>
->;
+type ClaudeCodeModelCatalog = Awaited<ReturnType<typeof listClaudeCodeBridgeModels>>;
 
 interface ClaudeCodeBridgeModelListMemoOptions {
-  list: (
-    envVars: Readonly<Record<string, string>>,
-  ) => Promise<ClaudeCodeModelCatalog>;
+  list?: (target: ModelProbeTarget) => Promise<ClaudeCodeModelCatalog>;
   now?: () => number;
   ttlMs: number;
 }
 
 export function createClaudeCodeBridgeModelListMemo({
-  list,
+  list = ({ env, tokenProfile }) => listClaudeCodeBridgeModels(env, tokenProfile),
   now = Date.now,
   ttlMs,
 }: ClaudeCodeBridgeModelListMemoOptions): (
-  envVars: Readonly<Record<string, string>>,
+  buildTarget: () => ModelProbeTarget,
 ) => Promise<ClaudeCodeModelCatalog> {
-  const entries = new Map<
-    string,
-    {
-      settled: { catalog: ClaudeCodeModelCatalog; expiresAt: number } | null;
-      pending: Promise<ClaudeCodeModelCatalog> | null;
-    }
-  >();
-  return (envVars) => {
+  const entries = new Map<string, {
+    settled: { catalog: ClaudeCodeModelCatalog; expiresAt: number } | null;
+    pending: Promise<ClaudeCodeModelCatalog> | null;
+  }>();
+  return (buildTarget) => {
+    const target = buildTarget();
     const currentTime = now();
     for (const [key, entry] of entries) {
-      if (
-        entry.pending === null &&
-        (entry.settled === null || entry.settled.expiresAt <= currentTime)
-      ) {
+      if (entry.pending === null && (entry.settled === null || entry.settled.expiresAt <= currentTime)) {
         entries.delete(key);
       }
     }
-    const key = JSON.stringify(
-      Object.entries(envVars).sort(([left], [right]) =>
-        left.localeCompare(right),
-      ),
-    );
+    const key = JSON.stringify([
+      Object.entries(target.env).sort(([left], [right]) => left.localeCompare(right)),
+      target.tokenProfile === null ? null : [target.tokenProfile.settingsDir, Object.entries(target.tokenProfile.env).sort(([left], [right]) => left.localeCompare(right))],
+    ]);
     const entry = entries.get(key) ?? { settled: null, pending: null };
     entries.set(key, entry);
-    if (entry.settled !== null) {
-      return Promise.resolve(entry.settled.catalog);
-    }
-    if (entry.pending !== null) {
-      return entry.pending;
-    }
-    const probe = list(envVars)
+    if (entry.settled !== null) return Promise.resolve(entry.settled.catalog);
+    if (entry.pending !== null) return entry.pending;
+    const probe = list(target)
       .then((catalog) => {
         entry.settled = { catalog, expiresAt: now() + ttlMs };
         return catalog;
       })
       .finally(() => {
-        if (entry.pending === probe) {
-          entry.pending = null;
-        }
+        if (entry.pending === probe) entry.pending = null;
       });
     entry.pending = probe;
     return probe;

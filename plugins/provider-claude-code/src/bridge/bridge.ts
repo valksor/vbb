@@ -3,6 +3,12 @@
 import { experimental_selectedSkillMentions as selectedSkillMentions } from "@get-bb/plugin-sdk/provider-bridge";
 import { ClaudeContextUsageCollector } from "./context-usage.js";
 import { readIsolatedClaudeContextUsage } from "./context-usage-probe.js";
+import {
+  createThreadBashOutputFollower,
+  observeBashOutputAfterEmit,
+  observeBashOutputBeforeEmit,
+} from "./bridge.bash-output.fork.js";
+import type { ClaudeBashOutputFollower } from "./bash-output-follower.js";
 
 import {
   type PendingInteractionGrantedPermissionProfile,
@@ -68,7 +74,6 @@ import { MissingClaudeCliError } from "./missing-cli-error.js";
 import { claudeConfigDirectory, forkClaudeSession } from "./session-fork.js";
 import {
   createClaudeCodeBridgeModelListMemo,
-  listClaudeCodeBridgeModels,
 } from "./model-list.js";
 import {
   PROVIDER_COMMANDS_STATE_KIND,
@@ -97,6 +102,15 @@ import {
   getClaudeProviderInstallationStatus,
   getClaudeProviderUsage,
 } from "./provider-maintenance.js";
+import {
+  applyActiveProfileSessionEnv,
+  buildModelProbeTarget,
+  currentProfile,
+  noteProfileRequest,
+  refreshTokenProfileEnv,
+  rejectForkWithoutProfileToken,
+  tokenProfileSettingsSource,
+} from "./bridge.profile.fork.js";
 import {
   buildChromeExtraArgs,
   buildClaudeFeatureEnv,
@@ -258,6 +272,7 @@ interface ClaudeSessionRestart {
 interface ThreadSession {
   commandListGeneration: number;
   contextUsageCollector: ClaudeContextUsageCollector;
+  bashOutputFollower: ClaudeBashOutputFollower;
   session: SdkSession;
   attachment: ThreadAttachment;
   sessionSerial: number;
@@ -448,6 +463,7 @@ function resolvePendingSessionWork(
   message: string,
 ): void {
   threadSession.contextUsageCollector.cancel();
+  threadSession.bashOutputFollower.stopAll();
   toolCallTracker.resolvePendingToolCalls(threadSession, message);
   resolvePendingInteractiveRequests(threadSession, message);
 }
@@ -511,8 +527,9 @@ function applyContextWindowSetting(
   if (disabled === undefined || sessionOptions.disable1MContext === disabled) {
     return;
   }
+  const sessionEnv = readSessionEnv(attachment);
   sessionOptions.disable1MContext = disabled;
-  refreshSessionEnv(attachment);
+  refreshSessionEnv(attachment, sessionEnv);
   if (attachment.residentSession) {
     attachment.residentSession.restartBeforeNextTurn = {
       reason: "Claude Code 1M context setting changed",
@@ -529,8 +546,9 @@ function applyArtifactSetting(
   if (enabled === undefined || sessionOptions.artifactsEnabled === enabled) {
     return;
   }
+  const sessionEnv = readSessionEnv(attachment);
   sessionOptions.artifactsEnabled = enabled;
-  refreshSessionEnv(attachment);
+  refreshSessionEnv(attachment, sessionEnv);
   if (attachment.residentSession) {
     attachment.residentSession.restartBeforeNextTurn = {
       reason: "Claude Artifacts setting changed",
@@ -539,11 +557,18 @@ function applyArtifactSetting(
   }
 }
 
-function refreshSessionEnv(attachment: ThreadAttachment): void {
+function readSessionEnv(attachment: ThreadAttachment): NodeJS.ProcessEnv {
+  return buildSessionEnv(
+    readConfigEnvOverrides(attachment.sessionConstructionConfig.config),
+  );
+}
+
+function refreshSessionEnv(
+  attachment: ThreadAttachment,
+  sessionEnv: NodeJS.ProcessEnv,
+): void {
   attachment.sessionOptions.env = {
-    ...buildSessionEnv(
-      readConfigEnvOverrides(attachment.sessionConstructionConfig.config),
-    ),
+    ...sessionEnv,
     ...buildClaudeFeatureEnv(
       attachment.sessionConstructionConfig.sessionOptions,
     ),
@@ -586,7 +611,7 @@ async function applyPermissionSettings(
       ...attachment.liveSettings,
       permissionMode: params.permissionMode,
     },
-    attachment.sessionOptions.env ?? {},
+    attachment.sessionOptions.env,
   );
   const permissionSettings = {
     sandbox: rebuilt.sandbox ?? { enabled: false },
@@ -877,7 +902,6 @@ const listCommandsMemoized = createClaudeCodeBridgeCommandListMemo({
   ttlMs: PROVIDER_CATALOG_MEMO_TTL_MS,
 });
 const listModelsMemoized = createClaudeCodeBridgeModelListMemo({
-  list: (envVars) => listClaudeCodeBridgeModels(buildSessionEnv(envVars)),
   ttlMs: PROVIDER_CATALOG_MEMO_TTL_MS,
 });
 
@@ -1197,6 +1221,10 @@ function createThreadSession(attachment: ThreadAttachment): ThreadSession {
   const threadSession: ThreadSession = {
     commandListGeneration: 0,
     contextUsageCollector: new ClaudeContextUsageCollector(),
+    bashOutputFollower: createThreadBashOutputFollower(
+      attachment,
+      sendThreadDeltas,
+    ),
     session,
     attachment,
     sessionSerial,
@@ -1467,6 +1495,7 @@ function buildTrackedSessionOptions(
       permissionMode: params.approvedPlanPermissionMode,
     },
     env,
+    tokenProfileSettingsSource(bridgeTempDir),
   );
   sessionOptions.permissionMode = params.permissionMode;
   const disallowedTools = subagentDisallowedTools(
@@ -1481,6 +1510,7 @@ function buildTrackedSessionOptions(
 }
 
 function replaceThreadSession(args: ReplaceThreadSessionArgs): ThreadSession {
+  refreshTokenProfileEnv(args.attachment);
   args.threadSession.closing = true;
   resolvePendingSessionWork(args.threadSession, args.restart.reason);
   emitSessionReplacement({
@@ -1660,6 +1690,12 @@ function createOnSdkMessage(
       };
     }
     trackSdkAssistantPermissionEscalation(threadSession, message);
+    observeBashOutputBeforeEmit(
+      threadSession,
+      args.threadIdRef.current,
+      message,
+      sendThreadDeltas,
+    );
     emitForSession(threadSession, args.threadIdRef.current, "sdk/message", {
       threadId: args.threadIdRef.current,
       message,
@@ -1673,6 +1709,12 @@ function createOnSdkMessage(
       threadSession.commandListGeneration += 1;
       publishProviderCommands(threadSession, message.commands);
     }
+    observeBashOutputAfterEmit(
+      threadSession,
+      args.threadIdRef.current,
+      message,
+      sendThreadDeltas,
+    );
     if (
       message.type === "result" ||
       (message.type === "system" &&
@@ -1831,6 +1873,7 @@ function buildSessionEnv(
     CLAUDE_CODE_ENTRYPOINT: "cli",
   };
   delete sessionEnv.CLAUDE_AGENT_SDK_CLIENT_APP;
+  applyActiveProfileSessionEnv(sessionEnv);
   return sessionEnv;
 }
 
@@ -1861,12 +1904,13 @@ function applyTurnEnvironment(
   if (attachment.envSignature === signature) {
     return;
   }
+  const sessionEnv = buildSessionEnv(envOverrides);
   attachment.envSignature = signature;
   attachment.sessionConstructionConfig = {
     ...attachment.sessionConstructionConfig,
     config,
   };
-  refreshSessionEnv(attachment);
+  refreshSessionEnv(attachment, sessionEnv);
   if (attachment.residentSession) {
     attachment.residentSession.restartBeforeNextTurn = {
       reason:
@@ -2335,6 +2379,7 @@ function createCanUseTool(threadIdRef: ThreadIdRef): CanUseTool {
 }
 
 async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
+  noteProfileRequest(request.params);
   switch (request.method) {
     case "initialize":
       const result: InitializeResult = {
@@ -2358,7 +2403,13 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
       try {
         sendResult(
           request.id,
-          await listModelsMemoized(request.params.envVars ?? {}),
+          await listModelsMemoized(() => {
+            const envVars = request.params.envVars ?? {};
+            const target = buildModelProbeTarget(() => buildSessionEnv(envVars), bridgeTempDir);
+            return target.tokenProfile === null
+              ? { ...target, env: buildSessionEnv(envVars) }
+              : target;
+          }),
         );
       } catch (error) {
         if (error instanceof MissingClaudeCliError) {
@@ -2397,7 +2448,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
       sendResult(
         request.id,
         await getClaudeProviderHealth(
-          buildSessionEnv(request.params.envVars ?? {}),
+          buildSessionEnv(request.params.envVars ?? {}), currentProfile(),
         ),
       );
       break;
@@ -2405,7 +2456,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
       sendResult(
         request.id,
         await getClaudeProviderUsage(
-          buildSessionEnv(request.params.envVars ?? {}),
+          buildSessionEnv(request.params.envVars ?? {}), currentProfile(),
         ),
       );
       break;
@@ -2604,6 +2655,7 @@ async function handleThreadFork(
   params: ThreadForkParams,
 ): Promise<void> {
   const threadId = params.threadId;
+  if (rejectForkWithoutProfileToken(id, sendError)) return;
 
   const existing = threadAttachments.get(threadId);
   if (existing) {

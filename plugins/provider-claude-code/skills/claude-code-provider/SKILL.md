@@ -54,9 +54,11 @@ with `bb plugin config provider-claude-code set <key> <value>`.
   description of the command instead; approval prompts and the expanded row
   still show the command. It takes effect from each thread's next message;
   existing rows keep their titles.
-- bb passes only `BB_CLAUDE_CODE_EXECUTABLE` and `CLAUDE_CODE_OAUTH_TOKEN` to
-  the CLI. Mint the token with `claude setup-token` for machines with no
-  interactive login.
+- The Claude bridge inherits the host daemon's environment minus `BB_*`
+  variables, so `BB_CLAUDE_CODE_EXECUTABLE` picks the `claude` binary and
+  `CLAUDE_CODE_OAUTH_TOKEN` authenticates a machine with no interactive login
+  (mint it with `claude setup-token`). Profile providers strip credential and
+  routing variables; see [Profiles](./SKILL.fork.md#profiles).
 - Claude Code's own slash commands, including bundled skills such as
   `/simplify` and `/code-review`, appear in the composer's `/` menu,
   `bb project commands`, and `bb thread commands`. The provider reads them from
@@ -69,6 +71,16 @@ with `bb plugin config provider-claude-code set <key> <value>`.
 - Structured plan, message editing, and compaction are supported through the
   corresponding `bb thread` commands. Unlisted model IDs are accepted by the
   provider; verify actual availability on the target host.
+
+## Profiles
+
+For login profile configuration and troubleshooting, read
+[Profiles](./SKILL.fork.md#profiles) before acting.
+
+## Token profiles
+
+For token profile configuration and troubleshooting, read [Token
+profiles](./SKILL.fork.md#token-profiles) before acting.
 
 Inspect the thread and provider state after a change; do not restart unrelated
 threads or change settings merely to answer a question.

@@ -27,6 +27,10 @@ import {
   probeClaudeInitialization,
   probeClaudeUsage,
 } from "./initialization-probe.js";
+import { claudeConfigDirLoginCommand } from "../config-dir.js";
+import { applyProfileSessionEnv, type ActiveProfile } from "./profile-env.js";
+import { tokenProfileHealth } from "./provider-maintenance.profile.fork.js";
+import { zaiTokenProfileUsage } from "./provider-maintenance.zai.fork.js";
 
 const CLAUDE_NPM_PACKAGE = "@anthropic-ai/claude-code";
 const CLAUDE_INSTALL_SCRIPT_URL = "https://claude.ai/install.sh";
@@ -245,7 +249,7 @@ function buildClaudeProviderInstallationRun(
 }
 
 function probeArgs(env: NodeJS.ProcessEnv) {
-  return { env, cwd: process.cwd() };
+  return { env, cwd: process.cwd(), settingsFile: null };
 }
 
 async function readAccountProfile(env: NodeJS.ProcessEnv) {
@@ -319,6 +323,8 @@ function healthResult(
     planLabel?: string | null;
     installedVersion?: string | null;
     statusMessage?: string | null;
+    configDir?: string | null;
+    loginCommand?: string | null;
   } = {},
 ): ProviderHealthResult {
   return {
@@ -332,32 +338,52 @@ function healthResult(
       minimumSupportedVersion: null,
       canInstall: true,
       canUpdate: status !== "not_installed",
-      loginCommand: "claude auth login",
+      loginCommand:
+        args.loginCommand !== undefined
+          ? args.loginCommand
+          : args.configDir == null
+            ? "claude auth login"
+            : claudeConfigDirLoginCommand(args.configDir),
     },
   };
 }
 
 export async function getClaudeProviderHealth(
-  env: NodeJS.ProcessEnv,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  profile: ActiveProfile | null = null,
 ): Promise<ProviderHealthResult> {
+  const env = { ...baseEnv };
+  applyProfileSessionEnv(env, profile);
+  const configDir = profile?.kind === "login" ? profile.configDir : null;
   const command = await claudeExecutable(env);
   if ((await resolveExecutablePath(command, env)) === null) {
-    return healthResult("not_installed");
+    return healthResult("not_installed", {
+      configDir,
+      ...(profile?.kind === "token" ? { loginCommand: null } : {}),
+    });
   }
   const version = await readCliVersion(command, env);
+  if (profile?.kind === "token") {
+    return tokenProfileHealth(profile, version, healthResult);
+  }
   try {
     const { account } = await probeClaudeInitialization(probeArgs(env));
     return isSignedIn(account)
       ? healthResult("ready", {
           ...accountFields(
-            profileAccount(account, await readAccountProfile(process.env)),
+            profileAccount(account, await readAccountProfile(env)),
           ),
           installedVersion: version,
+          configDir,
         })
-      : healthResult("unauthenticated", { installedVersion: version });
+      : healthResult("unauthenticated", {
+          installedVersion: version,
+          configDir,
+        });
   } catch (error) {
     return healthResult("unknown", {
       installedVersion: version,
+      configDir,
       statusMessage: error instanceof Error ? error.message : String(error),
     });
   }
@@ -471,8 +497,12 @@ function normalizeUsage(raw: unknown, account: AccountInfo): ProviderUsage {
 }
 
 export async function getClaudeProviderUsage(
-  env: NodeJS.ProcessEnv,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  profile: ActiveProfile | null = null,
 ): Promise<ProviderUsageResult> {
+  if (profile?.kind === "token") return zaiTokenProfileUsage(profile);
+  const env = { ...baseEnv };
+  applyProfileSessionEnv(env, profile);
   const command = await claudeExecutable(env);
   if ((await resolveExecutablePath(command, env)) === null) {
     return { supported: true, usage: { status: "not_installed" } };
@@ -496,8 +526,8 @@ export async function getClaudeProviderUsage(
   if (!isSignedIn(probe.account) || !usage.rate_limits_available) {
     return { supported: true, usage: { status: "unauthenticated" } };
   }
-  const profile = await readAccountProfile(args.env);
-  const account = profileAccount(probe.account, profile);
+  const accountProfile = await readAccountProfile(args.env);
+  const account = profileAccount(probe.account, accountProfile);
   if (usage.rate_limits === null) {
     return {
       supported: true,

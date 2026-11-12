@@ -160,6 +160,13 @@ The `profiles` setting defaults to an empty JSON array. Its entries are
 `{id, displayName, authTokenFile, env}` token profiles. Each entry registers a
 native `claude-code-<id>` provider.
 
+Either kind of profile takes an optional `icon` with the value `glm` or `work`.
+A profile with an icon shows that mark in the normal text color instead of the
+Claude mark and its color. Without `icon`, a profile and the default provider keep
+the Claude mark. A save with any other value, including a value that is not a
+string, is refused and lists the accepted names. Reverting to a bb version
+without this field makes a profile with `icon` invalid, so remove `icon` first.
+
 The Claude Code bridge inherits the host daemon's environment minus `BB_*`
 variables. `BB_CLAUDE_CODE_EXECUTABLE` picks the `claude` binary, and
 `CLAUDE_CODE_OAUTH_TOKEN` authenticates a machine with no interactive login,

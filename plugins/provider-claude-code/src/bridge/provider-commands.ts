@@ -137,7 +137,11 @@ export async function listClaudeCodeBridgeCommands(
   cwd: string,
   env: NodeJS.ProcessEnv,
 ): Promise<ClaudeProviderCommandsState> {
-  const initialization = await probeClaudeInitialization({ env, cwd });
+  const initialization = await probeClaudeInitialization({
+    env,
+    cwd,
+    settingsFile: null,
+  });
   return toProviderCommandsState(initialization.commands);
 }
 

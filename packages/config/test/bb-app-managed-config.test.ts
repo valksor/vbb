@@ -132,4 +132,5 @@ describe("parseBbAppManagedConfig", () => {
       }),
     ).toThrow(/Unrecognized key/u);
   });
+
 });

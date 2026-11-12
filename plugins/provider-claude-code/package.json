@@ -12,7 +12,8 @@
     "name": "Claude Code provider",
     "description": "Run bb threads with Claude Code.",
     "branding": {
-      "icon": "./icons/claude-code.svg"
+      "icon": "./icons/claude-code.svg",
+      "experimental_icons": { "glm": "./icons/glm.svg", "work": "./icons/work.svg" }
     },
     "server": "./server.ts",
     "host": "./src/host.ts",

@@ -108,6 +108,10 @@ export const claudeTurnSteerParamsSchema = claudeTurnStartParamsSchema
   .omit({ config: true })
   .extend({ expectedTurnId: z.string() });
 
+const modelListParamsSchema = z
+  .object({ providerOptions: z.record(z.string(), z.unknown()).optional() })
+  .passthrough();
+
 const claudeCodeCommandSchema = z.discriminatedUnion("method", [
   z.object({
     method: z.literal("initialize"),

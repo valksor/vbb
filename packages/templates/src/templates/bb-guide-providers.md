@@ -129,9 +129,11 @@ example under ~/.agents/skills) is listed once, as shared.
 ACP agents (acp-*), including custom agents set in the ACP providers plugin's
 customAgents setting, are documented in the acp-provider skill.
 
+<!-- bb-fork-template: bb-guide-providers -->
+
 Top-level customModels in the app data-dir config.json adds extra picker
-entries. Each entry has a providerId (a built-in provider id or any acp-*
-provider id), a model id, and an optional displayName. bb skips an invalid
+entries. Each entry has a providerId (a built-in provider id, any acp-*
+provider id, or a claude-code-<id> Claude Code profile id), a model id, and an optional displayName. bb skips an invalid
 entry with a warning. The entry then appears in bb provider models output and
 in the model picker, but the provider must still accept the id: claude-code
 and codex accept unlisted ids, while an ACP agent can reject an id it does

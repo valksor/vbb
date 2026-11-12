@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+  <title>Work</title>
+  <path fill-rule="evenodd" d="M9 3.5h6a1 1 0 0 1 1 1V6h4a2 2 0 0 1 2 2v3H2V8a2 2 0 0 1 2-2h4V4.5a1 1 0 0 1 1-1Zm1 1V6h4V4.5h-4Z"/>
+  <path d="M2 12.5h8v1.5a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-1.5h8V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.5Z"/>
+</svg>
