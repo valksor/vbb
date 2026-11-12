@@ -194,6 +194,7 @@ async function runProfileWorker(): Promise<void> {
     for (const fields of summarizeStallWindows(
       attributionProfile,
       stalls,
+      { startMs: 0, endMs: 0 },
       codeOwners,
     )) {
       respond(

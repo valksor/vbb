@@ -22,6 +22,10 @@ bb.events.on("message.dispatched", ({ entry }) => { ... });
 bb.events.on("turn.failed", (event) => { ... });                           // ids + failure facts
 bb.events.on("message.cancelled", ({ entry }) => { ... });                 // row deleted before dispatch
 bb.events.on("experimental_thread.settled", (event) => { ... });           // one terminal outcome, below
+bb.events.on("experimental_thread.turnWatchdog", ({ thread, elapsedMs, thresholdMs, action }) => {
+  if (action === "notify") { ... }
+  if (action === "interrupt") { ... }
+});
 ```
 
 **Events are announcements core makes.** Handlers run fire-and-forget after
@@ -37,7 +41,7 @@ still exists (`"cancelled"`, `entry`; check `entry.originPluginId` to see
 whether it was your message). `switch` on `event.outcome` with no default so a
 new outcome fails your typecheck instead of leaving a run open.
 
-Nineteen events. The seven `thread.*` ones are thread lifecycle.
+Twenty events. The seven `thread.*` ones are thread lifecycle.
 `interaction.pending` fires after core commits a pending interaction row. The
 three `message.*` ones fire when a dispatch is queued behind a wait (again when
 its wait or `sendAt` is rewritten), when a queued row's waits all clear and it
@@ -223,7 +227,8 @@ Register resource operations with `bb.experimental_environments.register`.
 Core owns launch attempts, cancellation, retry timing, attachment, retirement,
 and removal; providers must not keep duplicate launch records or call
 `sdk.environments.delete` to drive retirement. `icon` accepts host glyphs,
-plugin-relative assets, and this plugin's declared namespaced icons, and
+plugin-relative assets, and this plugin's declared namespaced icons (only agent
+providers also accept a base64 image data URI), and
 `app.slots.experimental_providerIcon` with `providerKind: "environment"` can
 override it. The `@get-bb/plugin-sdk/environment-provider` entry exports the
 operation types.

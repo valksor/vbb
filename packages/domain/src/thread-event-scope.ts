@@ -63,7 +63,7 @@ interface ThreadEventScopePolicyDefinitionEntry {
   type: ThreadEventType;
 }
 
-const threadEventScopeDefinitionByType = {
+export const threadEventScopeDefinitionByType = {
   "thread/started": {
     policy: "thread",
     rationale: "Thread lifecycle event; it creates the thread timeline itself.",
@@ -162,6 +162,11 @@ const threadEventScopeDefinitionByType = {
     rationale:
       "Provider model fallback signals can occur while a turn is active or at session scope before a turn is established.",
   },
+  "thread/execution/reported": {
+    policy: "thread",
+    rationale:
+      "What the provider reports it runs with is session state, reported when a session is constructed, before or between turns.",
+  },
   "provider/unhandled": {
     policy: "thread-or-turn",
     rationale:
@@ -222,7 +227,7 @@ const threadEventScopeDefinitionByType = {
   "system/provider-turn-watchdog": {
     policy: "thread",
     rationale:
-      "Legacy persisted watchdog diagnostics are decoded for old timelines only; there is no current producer.",
+      "Provider turn watchdog diagnostics describe server lifecycle ownership for the whole thread.",
   },
 } as const satisfies ThreadEventScopePolicyDefinitionByType;
 
@@ -243,7 +248,7 @@ function buildThreadEventScopePolicyByType(): ThreadEventScopePolicyByType {
   return policies as ThreadEventScopePolicyByType;
 }
 
-const threadEventScopePolicyByType = buildThreadEventScopePolicyByType();
+export const threadEventScopePolicyByType = buildThreadEventScopePolicyByType();
 
 export function threadScope(): ThreadEventScope {
   return { kind: "thread" };

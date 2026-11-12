@@ -1225,6 +1225,7 @@ function createFakePluginHostInternal(
     "message.cancelled": [],
     "experimental_thread.settled": [],
     "thread.unarchived": [],
+    "experimental_thread.turnWatchdog": [],
   };
   function deliverThreadEvent<E extends PluginThreadEventName>(
     event: E,
@@ -1815,6 +1816,8 @@ function createFakePluginHostInternal(
           "experimental_thread.settled":
             threadEventHandlers["experimental_thread.settled"].length,
           "thread.unarchived": threadEventHandlers["thread.unarchived"].length,
+          "experimental_thread.turnWatchdog":
+            threadEventHandlers["experimental_thread.turnWatchdog"].length,
         };
       },
       get hooks() {

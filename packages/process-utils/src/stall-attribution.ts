@@ -12,6 +12,14 @@ type StallWindow = StallWindowBatch["windows"][number];
 
 export const PROFILE_SAMPLING_INTERVAL_MS = 10;
 const MAX_SAMPLE_MS = 2 * PROFILE_SAMPLING_INTERVAL_MS;
+const MAX_CLOCK_OFFSET_DRIFT_MS = 50;
+
+export function clockOffsetMs(
+  monotonicNowNs: bigint,
+  profileTimeUs: number,
+): number {
+  return Number(monotonicNowNs) / 1e6 - profileTimeUs / 1_000;
+}
 
 export function createStallSampleSummarizer(
   profile: Profiler.Profile,
@@ -125,10 +133,16 @@ export function createStallSampleSummarizer(
 export function summarizeStallWindows(
   profile: Profiler.Profile,
   batch: StallWindowBatch,
-  codeOwners: readonly ProfileCodeOwner[],
+  offsets: { startMs: number; endMs: number },
+  codeOwners: readonly ProfileCodeOwner[] = [],
 ) {
   if (batch.windows.length === 0) return [];
-  const summarize = createStallSampleSummarizer(profile, codeOwners);
+  const sleptDuringProfile =
+    Math.abs(offsets.endMs - offsets.startMs) > MAX_CLOCK_OFFSET_DRIFT_MS;
+  const summarize = createStallSampleSummarizer(
+    sleptDuringProfile ? { ...profile, samples: [], timeDeltas: [] } : profile,
+    codeOwners,
+  );
   return batch.windows.map((window) => ({
     pid: process.pid,
     startedAt: new Date(batch.epochOffsetMs + window.startedAt).toISOString(),
@@ -140,6 +154,9 @@ export function summarizeStallWindows(
     nativeFramesMayIncludeWaiting: true,
     maxSampleWeightMs: MAX_SAMPLE_MS,
     droppedWindows: batch.droppedWindows,
-    ...summarize(window),
+    ...summarize({
+      startedAt: window.startedAt - offsets.endMs,
+      endedAt: window.endedAt - offsets.endMs,
+    }),
   }));
 }

@@ -8,6 +8,7 @@ import type {
   ThreadEventItemPresentation,
   UserQuestionInteractionLifecycle,
 } from "@bb/domain";
+import { stalledTurnDisplay } from "./parse-operation-message.fork.js";
 import {
   THREAD_CONTEXT_CLEAR_OPERATION,
   THREAD_CONTEXT_CLEARED_DETAIL,
@@ -132,6 +133,8 @@ function threadInterruptedTitle(
       return "Stopped — host daemon restarted";
     case "provider-turn-idle":
       return "Stopped — provider turn stopped responding";
+    case "question-unanswered":
+      return "Stopped — question unanswered, waiting for you";
     default:
       return assertNever(reason);
   }
@@ -633,11 +636,10 @@ export function parseOperationMessage(
   if (decoded.type === "system/provider-turn-watchdog") {
     return op(decoded, meta, "provider-turn-watchdog", {
       opType: "operation",
-      title: "Provider turn stopped responding",
+      ...stalledTurnDisplay(decoded),
       detail: `No provider activity for ${Math.round(
         decoded.elapsedMs / 1_000,
       )}s after ${decoded.lastActivityEventType}`,
-      status: "error",
     });
   }
 
