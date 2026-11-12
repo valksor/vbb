@@ -299,6 +299,7 @@ async function createFactoryHarness(
       return "window-fallback";
     },
     displayWorkAreas: [{ height: 900, width: 1440, x: 0, y: 0 }],
+    headless: false,
     icon: undefined,
     isMac: true,
     isLinuxTransparent: false,

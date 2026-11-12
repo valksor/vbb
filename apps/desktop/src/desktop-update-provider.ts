@@ -2,12 +2,17 @@ import {
   createBbDesktopVersionFeedFileName,
   type BbDesktopVersionFeedPlatform,
 } from "@bb/desktop-contract";
+import {
+  forkDesktopUpdateSupport,
+  localDesktopReleaseInfo,
+  resolveDesktopLocalBuild,
+} from "../scripts/desktop-local-build.fork.mjs";
 
 type DesktopReleaseChannel = "latest" | "nightly";
 
 interface DesktopReleaseInfo {
-  appId: "dev.bb.desktop" | "dev.bb.desktop.nightly";
-  applicationName: "bb" | "bb Nightly";
+  appId: "dev.bb.desktop" | "dev.bb.desktop.local" | "dev.bb.desktop.nightly";
+  applicationName: "bb" | "bb Nightly" | "bb Local";
   channel: DesktopReleaseChannel;
   iconFileName: "icon.png" | "icon-nightly.png";
   releaseTag: "desktop-latest" | "desktop-nightly";
@@ -16,6 +21,7 @@ interface DesktopReleaseInfo {
 
 export function createDesktopReleaseInfo(
   channel: DesktopReleaseChannel,
+  localBuild = false,
 ): DesktopReleaseInfo {
   const nightly = channel === "nightly";
   const releaseTag = nightly ? "desktop-nightly" : "desktop-latest";
@@ -27,6 +33,7 @@ export function createDesktopReleaseInfo(
     iconFileName: nightly ? "icon-nightly.png" : "icon.png",
     releaseTag,
     updateReleaseBaseUrl: `https://github.com/get-bb/bb/releases/download/${releaseTag}/`,
+    ...(localBuild ? localDesktopReleaseInfo() : {}),
   };
 }
 
@@ -48,8 +55,12 @@ function resolveBuiltDesktopReleaseChannel(
 export const DESKTOP_RELEASE_CHANNEL = resolveBuiltDesktopReleaseChannel(
   process.env.BB_DESKTOP_RELEASE_CHANNEL,
 );
+const DESKTOP_LOCAL_BUILD = resolveDesktopLocalBuild({
+  BB_DESKTOP_LOCAL_BUILD: process.env.BB_DESKTOP_LOCAL_BUILD,
+});
 export const DESKTOP_RELEASE_INFO = createDesktopReleaseInfo(
   DESKTOP_RELEASE_CHANNEL,
+  DESKTOP_LOCAL_BUILD,
 );
 const DESKTOP_UPDATE_RELEASE_BASE_URL =
   DESKTOP_RELEASE_INFO.updateReleaseBaseUrl;
@@ -86,6 +97,10 @@ interface ResolveDesktopUpdateSupportArgs {
 export function resolveDesktopUpdateSupport(
   args: ResolveDesktopUpdateSupportArgs,
 ): DesktopUpdateSupport {
+  const forkSupport = forkDesktopUpdateSupport(args.env);
+  if (DESKTOP_LOCAL_BUILD || forkSupport !== null) {
+    return { autoUpdate: false, versionCheck: false };
+  }
   if (args.platform === "macos" || args.platform === "windows") {
     return { autoUpdate: true, versionCheck: true };
   }

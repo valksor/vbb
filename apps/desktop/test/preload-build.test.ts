@@ -15,7 +15,7 @@ import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createPackagedAppLaunchArguments } from "../scripts/packaged-app-launch.mjs";
+import { createSmokeEnv, smokeLaunchArguments } from "./preload-build.fork.js";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(__filename);
@@ -373,26 +373,13 @@ describe("desktop build", () => {
       const stdout: string[] = [];
       const stderr: string[] = [];
       const childEnv: NodeJS.ProcessEnv = {
-        ...process.env,
-        BB_DATA_DIR: join(smokeRoot, "data"),
-        BB_DESKTOP_AUTO_UPDATE: "0",
-        BB_DESKTOP_OPEN_DEVTOOLS: "0",
-        BB_DESKTOP_VERSION_CHECK: "0",
+        ...createSmokeEnv({ dataDir: join(smokeRoot, "data") }),
         BB_SERVER_PORT: String(smokeServer.port),
       };
-      delete childEnv.BB_DESKTOP_APP_URL;
-      delete childEnv.BB_DESKTOP_NODE_EXEC_PATH;
-      delete childEnv.ELECTRON_RUN_AS_NODE;
 
       const child = spawn(
         electronBinary,
-        [
-          ...createPackagedAppLaunchArguments({
-            platform: process.platform,
-            userDataDir: join(smokeRoot, "user-data"),
-          }),
-          ".",
-        ],
+        [...smokeLaunchArguments(join(smokeRoot, "user-data")), "."],
         {
           cwd: desktopPackageRoot,
           env: childEnv,
@@ -450,10 +437,7 @@ describe("desktop build", () => {
           const retry = spawn(
             electronBinary,
             [
-              ...createPackagedAppLaunchArguments({
-                platform: process.platform,
-                userDataDir: retryProfile,
-              }),
+              ...smokeLaunchArguments(retryProfile),
               resolve(
                 desktopPackageRoot,
                 "test/fixtures/startup-retry-smoke.cjs",
