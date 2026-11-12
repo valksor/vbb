@@ -11,9 +11,12 @@ import {
 } from "@get-bb/plugin-sdk/internal/thread-status";
 import { pluginIconName } from "@/components/plugin/PluginIcon";
 import {
+  SIDEBAR_ACTIVITY_STATUS_COLOR_CLASSES,
+  SIDEBAR_RUNTIME_STATUS_COLOR_CLASS,
   SIDEBAR_STATUS_ICON_CLASS,
   SIDEBAR_SUCCESS_STATUS_COLOR_CLASS,
   SIDEBAR_SUCCESS_STATUS_DOT_CLASS,
+  SIDEBAR_WAITING_STATUS_COLOR_CLASS,
   SIDEBAR_WORKING_STATUS_COLOR_CLASS,
 } from "@bb/shared-ui/sidebar-row-classes";
 
@@ -24,8 +27,10 @@ const WORKING_ACTIVITY_ICONS = {
   "plan-mode": "ListTodo",
 } satisfies Partial<Record<PluginSidebarThreadIndicator, IconName>>;
 
-const WAITING_ICONS = {
+export const WAITING_ICONS = {
   "waiting-for-input": "CircleQuestion",
+  "waiting-for-plan-approval": "FileQuestion",
+  "waiting-for-answer": "MessageQuestion",
   "queued-waiting": "Clock",
 } satisfies Partial<Record<PluginSidebarThreadIndicator, IconName>>;
 
@@ -139,6 +144,15 @@ export function ThreadStatusGlyph({
         />
       );
     case "waiting-for-input":
+    case "waiting-for-plan-approval":
+    case "waiting-for-answer":
+      return (
+        <Icon
+          name={WAITING_ICONS[indicator]}
+          className={cn(SIDEBAR_WAITING_STATUS_COLOR_CLASS, iconSizeClass)}
+          aria-label={threadIndicatorLabel(indicator) ?? undefined}
+        />
+      );
     case "queued-waiting":
       return (
         <Icon
@@ -158,7 +172,7 @@ export function ThreadStatusGlyph({
           name={WORKING_ACTIVITY_ICONS[indicator]}
           className={cn(
             "animate-shine-icon",
-            SIDEBAR_WORKING_STATUS_COLOR_CLASS,
+            SIDEBAR_ACTIVITY_STATUS_COLOR_CLASSES[indicator],
             iconSizeClass,
           )}
           aria-label={threadIndicatorLabel(indicator) ?? undefined}
@@ -170,7 +184,7 @@ export function ThreadStatusGlyph({
           name="Loading"
           className={cn(
             "animate-spin motion-reduce:animate-none",
-            SIDEBAR_WORKING_STATUS_COLOR_CLASS,
+            SIDEBAR_RUNTIME_STATUS_COLOR_CLASS,
             iconSizeClass,
           )}
           aria-label={threadIndicatorLabel(indicator) ?? undefined}

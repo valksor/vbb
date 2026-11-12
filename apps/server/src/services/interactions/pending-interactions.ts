@@ -61,6 +61,17 @@ import {
   toPendingInteraction,
 } from "./pending-interaction-serialization.js";
 import {
+  assertPluginAnswerOriginAllowed,
+  type PluginAnswerOrigin,
+} from "./pending-interactions-app-answer.fork.js";
+import { heldToolCallTurnId } from "./pending-interactions-halt.fork.js";
+import {
+  lateAnswerOrConflict,
+  recoverLateAnswer,
+  type UnclaimedPluginAnswerDeliverer,
+} from "./pending-interactions-late-answer.fork.js";
+import { oldestPendingInteractionKind } from "./pending-interactions-notifications.fork.js";
+import {
   isHostUnavailableReportCode,
   LIVE_DAEMON_COMMAND_TIMEOUT_MS,
   startLiveHostCommand,
@@ -89,7 +100,9 @@ type RegisterPendingInteractionResult =
 
 interface CreateInteractionArgs<TExisting> {
   thread: Thread;
-  input: CreatePendingInteractionInput;
+  input:
+    | CreatePendingInteractionInput
+    | ((tx: DbTransaction) => CreatePendingInteractionInput);
   findExisting?: (tx: DbTransaction) => TExisting | null;
   onAnnounceFailed?: (interaction: PendingInteraction) => void;
 }
@@ -157,6 +170,8 @@ interface RequestPluginInteractionArgs {
   describeSubmission: DescribePluginSubmission | null;
   timeoutMs: number;
   signal?: AbortSignal;
+  holdToolCall?: boolean;
+  requireAppAnswer?: boolean;
   owner: PluginInteractionOwner;
 }
 
@@ -170,6 +185,7 @@ interface PluginInteractionWaiter {
   timer: ReturnType<typeof setTimeout>;
   removeAbortListener: () => void;
   describeSubmission: DescribePluginSubmission | null;
+  requireAppAnswer: boolean;
   submitting: boolean;
 }
 
@@ -279,7 +295,9 @@ interface InterruptPendingInteractionsForThreadIdsLifecycleArgs {
 type CreateLifecycleDeps = LoggedWorkSessionDeps &
   Pick<AppDeps, "terminalSessions">;
 
-function buildResolveConflictError(interaction: PendingInteraction): ApiError {
+export function buildResolveConflictError(
+  interaction: PendingInteraction,
+): ApiError {
   return new ApiError(
     409,
     "invalid_request",
@@ -332,7 +350,9 @@ function buildInteractiveResolveCommand(
 
 type PendingInteractionLifecycleArgs = CreateLifecycleDeps;
 
-export type ThreadInteractionSettledListener = (threadId: string) => void;
+export type ThreadInteractionSettledListener = (
+  interaction: PendingInteraction,
+) => void;
 
 function buildInteractionChangeMetadata({
   db,
@@ -345,6 +365,7 @@ function buildInteractionChangeMetadata({
   return {
     hasPendingInteraction:
       getActivePendingInteractionForThread(db, threadId) !== null,
+    pendingInteractionKind: oldestPendingInteractionKind(db, threadId),
     projectId: thread.projectId,
   };
 }
@@ -371,6 +392,8 @@ export class PendingInteractionLifecycle {
   private pluginDirectory: PendingInteractionPluginDirectory | null = null;
   private started = false;
   private interactionSettledListener: ThreadInteractionSettledListener | null =
+    null;
+  private unclaimedPluginAnswerDeliverer: UnclaimedPluginAnswerDeliverer | null =
     null;
 
   constructor(args: PendingInteractionLifecycleArgs) {
@@ -414,6 +437,12 @@ export class PendingInteractionLifecycle {
     listener: ThreadInteractionSettledListener,
   ): void {
     this.interactionSettledListener = listener;
+  }
+
+  setUnclaimedPluginAnswerDeliverer(
+    deliverer: UnclaimedPluginAnswerDeliverer,
+  ): void {
+    this.unclaimedPluginAnswerDeliverer = deliverer;
   }
 
   listPendingThreadInteractions(threadId: string): PendingInteraction[] {
@@ -551,12 +580,12 @@ export class PendingInteractionLifecycle {
 
     const { interaction } = this.createInteraction({
       thread,
-      input: {
+      input: (tx) => ({
         originKind: "plugin",
         pluginId: args.pluginId,
         rendererId: args.rendererId,
         threadId: args.threadId,
-        turnId: null,
+        turnId: heldToolCallTurnId(tx, args),
         expiresAt: Date.now() + args.timeoutMs,
         payload: JSON.stringify({
           kind: "plugin",
@@ -564,7 +593,7 @@ export class PendingInteractionLifecycle {
           data: args.payload,
           presentation: args.presentation,
         }),
-      },
+      }),
       onAnnounceFailed: (created) => {
         setPendingInteractionInterrupted(this.deps.db, {
           id: created.id,
@@ -608,6 +637,7 @@ export class PendingInteractionLifecycle {
         removeAbortListener: () =>
           args.signal?.removeEventListener("abort", abort),
         describeSubmission: args.describeSubmission,
+        requireAppAnswer: args.requireAppAnswer === true,
         submitting: false,
       });
     });
@@ -627,7 +657,13 @@ export class PendingInteractionLifecycle {
     const stored = this.deps.db.transaction((tx) => {
       const existing = args.findExisting?.(tx) ?? null;
       return existing === null
-        ? { row: createPendingInteraction(tx, args.input), existing }
+        ? {
+            row: createPendingInteraction(
+              tx,
+              typeof args.input === "function" ? args.input(tx) : args.input,
+            ),
+            existing,
+          }
         : { row: null, existing };
     });
     if (stored.row === null) {
@@ -671,6 +707,7 @@ export class PendingInteractionLifecycle {
     interactionId: string;
     threadId: string;
     value: JsonValue;
+    answeredVia: PluginAnswerOrigin;
   }): Promise<PendingInteraction> {
     const current = this.getThreadInteraction(args);
     if (isPluginExtensionPendingInteraction(current)) {
@@ -687,12 +724,15 @@ export class PendingInteractionLifecycle {
     interactionId: string;
     threadId: string;
     value: JsonValue;
+    answeredVia: PluginAnswerOrigin;
   }): Promise<PendingInteraction> {
     const current = this.getThreadInteraction(args);
     if (!isPluginPendingInteraction(current)) {
       throw new ApiError(400, "invalid_request", "Plugin interaction expected");
     }
-    if (current.status !== "pending") throw buildResolveConflictError(current);
+    if (current.status !== "pending") {
+      return recoverLateAnswer(this.lateAnswerHost(), current, args.value);
+    }
     const waiter = this.pluginWaiters.get(current.id);
     if (waiter === undefined) {
       const interrupted = this.cancelPluginInteraction({
@@ -702,6 +742,11 @@ export class PendingInteractionLifecycle {
       });
       throw buildResolveConflictError(interrupted);
     }
+    assertPluginAnswerOriginAllowed(this.deps, {
+      interaction: current,
+      requireAppAnswer: waiter.requireAppAnswer,
+      answeredVia: args.answeredVia,
+    });
     if (waiter.submitting) {
       throw new ApiError(
         409,
@@ -717,12 +762,17 @@ export class PendingInteractionLifecycle {
       logger: this.deps.logger,
     });
     if (this.pluginWaiters.get(current.id) !== waiter) {
-      throw buildResolveConflictError(this.requireInteraction(current.id));
+      return lateAnswerOrConflict(
+        this.lateAnswerHost(),
+        this.requireInteraction(current.id),
+        args.value,
+      );
     }
     const updated = setPendingInteractionResolved(this.deps.db, {
       id: current.id,
       resolution: JSON.stringify({
         kind: "plugin_submitted",
+        answeredVia: args.answeredVia,
         ...(description === undefined ? {} : { description }),
       }),
     });
@@ -1208,7 +1258,7 @@ export class PendingInteractionLifecycle {
       deps: this.deps,
       threadId: interaction.threadId,
     });
-    this.notifyInteractionSettled(interaction.threadId);
+    this.notifyInteractionSettled(interaction);
   }
 
   private settleInteractionTerminalStateInTransaction(
@@ -1225,21 +1275,32 @@ export class PendingInteractionLifecycle {
       deps,
       threadId: interaction.threadId,
     });
-    this.notifyInteractionSettled(interaction.threadId);
+    this.notifyInteractionSettled(interaction);
   }
 
-  private notifyInteractionSettled(threadId: string): void {
+  private notifyInteractionSettled(interaction: PendingInteraction): void {
     if (!this.interactionSettledListener) {
       return;
     }
     try {
-      this.interactionSettledListener(threadId);
+      this.interactionSettledListener(interaction);
     } catch (error) {
       this.deps.logger.warn(
-        { err: error, threadId },
+        { err: error, threadId: interaction.threadId },
         "Pending interaction settled listener failed",
       );
     }
+  }
+
+  private lateAnswerHost() {
+    return {
+      deliverer: this.unclaimedPluginAnswerDeliverer,
+      logger: this.deps.logger,
+      requireInteraction: (interactionId: string) =>
+        this.requireInteraction(interactionId),
+      settle: (interaction: PendingInteraction) =>
+        this.settlePluginInteractionTerminalSideEffects(interaction),
+    };
   }
 
   private cancelPluginInteractionFromCallback(args: {

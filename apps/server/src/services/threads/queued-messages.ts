@@ -15,6 +15,7 @@ import {
   releaseQueuedThreadMessageEditHold,
   releaseStaleQueuedMessageClaims,
   type DbQueryConnection,
+  type DbTransaction,
   type QueuedThreadMessageExecution,
   type QueuedThreadMessageGroupClaimPolicy,
   type QueuedThreadMessageGroupEligibility,
@@ -60,6 +61,8 @@ import {
   QUEUED_MESSAGE_CLAIM_LOST_CODE,
 } from "./queue-waits.js";
 import { recordQueuedMessageDrainFailure } from "./queue-drain-failure.js";
+import { isAutomaticQueuedDispatchHeld } from "./queue-quiesce.fork.js";
+import { clearUserQueuedContinuations } from "./worktree-promotion.js";
 import {
   captureUserMessageSentTelemetry,
   ensureThreadQueueIsWritable,
@@ -160,6 +163,7 @@ export function createAutomaticQueuedMessageGroupEligibility(
 export interface CreateQueuedMessageForThreadArgs {
   payload: CreateQueuedMessageRequest;
   thread: Thread;
+  withinTransaction?: (tx: DbTransaction) => void;
 }
 
 function admitQueuedMessage(
@@ -216,6 +220,8 @@ export async function createQueuedMessageForThread(
           throw new ApiError(404, "thread_not_found", "Thread not found");
         }
         const { hasProviderSession } = admitQueuedMessage(tx, currentThread);
+        clearUserQueuedContinuations(tx, thread.id, senderThreadId);
+        args.withinTransaction?.(tx);
         const queuedMessage = createQueuedThreadMessageInTransaction(tx, {
           threadId: thread.id,
           content: input,
@@ -675,6 +681,7 @@ export async function sendNextQueuedMessageIfPresent(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: { threadId: string },
 ): Promise<boolean> {
+  if (isAutomaticQueuedDispatchHeld(deps)) return false;
   const initialThread = getThread(deps.db, args.threadId);
   if (!isQueuedMessageAutoSendCandidate(initialThread)) {
     return false;

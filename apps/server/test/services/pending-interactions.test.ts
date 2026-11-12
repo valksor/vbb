@@ -6,7 +6,11 @@ import {
   pendingInteractions as pendingInteractionTable,
   setPendingInteractionResolving,
 } from "@bb/db";
-import { turnScope, type PendingInteractionCreate } from "@bb/domain";
+import {
+  threadChangeMetadataSchema,
+  turnScope,
+  type PendingInteractionCreate,
+} from "@bb/domain";
 import {
   handleDaemonSocketClosed,
   handleHostSessionOpened,
@@ -15,6 +19,7 @@ import { onDaemonSocketOpen } from "../../src/ws/daemon-protocol.js";
 import { toPendingInteraction } from "../../src/services/interactions/pending-interaction-serialization.js";
 import { PendingInteractionLifecycle } from "../../src/services/interactions/pending-interactions.js";
 import type { AppDeps } from "../../src/types.js";
+import type { NotificationHub } from "../../src/ws/hub.js";
 import {
   seedEnvironment,
   seedHostSession,
@@ -64,6 +69,37 @@ function registerPendingInteraction(
   return lifecycle.registerPendingInteraction({
     interaction,
   });
+}
+
+function requireRegisteredInteraction(
+  outcome: ReturnType<
+    PendingInteractionLifecycle["registerPendingInteraction"]
+  >,
+) {
+  if (outcome.outcome === "rejected") {
+    throw new Error(
+      `Expected interaction registration to succeed: ${outcome.reason}`,
+    );
+  }
+  return outcome.interaction;
+}
+
+type NotifyThreadCall = Parameters<NotificationHub["notifyThread"]>;
+
+function lastInteractionChangeCall(
+  calls: NotifyThreadCall[],
+): NotifyThreadCall {
+  const interactionCalls = calls.filter(
+    (call) => call[1].length === 1 && call[1][0] === "interactions-changed",
+  );
+  expect(interactionCalls).not.toHaveLength(0);
+  return interactionCalls[interactionCalls.length - 1]!;
+}
+
+function countInteractionChangeCalls(calls: NotifyThreadCall[]): number {
+  return calls.filter(
+    (call) => call[1].length === 1 && call[1][0] === "interactions-changed",
+  ).length;
 }
 
 function seedPluginInteractionThread(deps: AppDeps, suffix: string) {
@@ -201,6 +237,7 @@ describe("pending interaction lifecycle", () => {
         threadId: thread.id,
         interactionId: interaction!.id,
         value: { values: { API_KEY: "sentinel-secret-value" } },
+        answeredVia: "api",
       });
 
       await expect(pending).resolves.toEqual({
@@ -213,7 +250,9 @@ describe("pending interaction lifecycle", () => {
         .where(eq(pendingInteractionTable.id, interaction!.id))
         .all();
       expect(JSON.stringify(stored)).not.toContain("sentinel-secret-value");
-      expect(stored?.resolution).toBe('{"kind":"plugin_submitted"}');
+      expect(stored?.resolution).toBe(
+        '{"kind":"plugin_submitted","answeredVia":"api"}',
+      );
       expect(
         JSON.stringify(harness.db.select().from(eventTable).all()),
       ).not.toContain("sentinel-secret-value");
@@ -239,6 +278,7 @@ describe("pending interaction lifecycle", () => {
           threadId: thread.id,
           interactionId: interaction!.id,
           value: { values: { API_KEY: "sentinel-secret-value" } },
+          answeredVia: "api",
         }),
       ).resolves.toMatchObject({ status: "resolved" });
       await expect(pending).resolves.toEqual({
@@ -286,12 +326,14 @@ describe("pending interaction lifecycle", () => {
           threadId: thread.id,
           interactionId: interaction!.id,
           value: { values: { API_KEY: "sentinel-secret-value" } },
+          answeredVia: "api",
         });
       expect(describeSubmission).toHaveBeenCalledExactlyOnceWith({
         values: { API_KEY: "sentinel-secret-value" },
       });
       expect(resolved.resolution).toEqual({
         kind: "plugin_submitted",
+        answeredVia: "api",
         description: {
           title: "Added API_KEY to .env",
           detail: "- API_KEY",
@@ -351,6 +393,7 @@ describe("pending interaction lifecycle", () => {
         threadId: thread.id,
         interactionId: interaction!.id,
         value: "first",
+        answeredVia: "api" as const,
       };
       const first =
         harness.deps.pendingInteractions.respondToPluginInteraction(args);
@@ -358,6 +401,7 @@ describe("pending interaction lifecycle", () => {
         harness.deps.pendingInteractions.respondToPluginInteraction({
           ...args,
           value: "second",
+          answeredVia: "api",
         });
       const rejection = expect(second).rejects.toMatchObject({ status: 409 });
       finishDescription({ title: "Added secrets" });
@@ -404,8 +448,12 @@ describe("pending interaction lifecycle", () => {
           threadId: thread.id,
           interactionId: interaction!.id,
           value: { values: {} },
+          answeredVia: "api",
         });
-      expect(resolved.resolution).toEqual({ kind: "plugin_submitted" });
+      expect(resolved.resolution).toEqual({
+        kind: "plugin_submitted",
+        answeredVia: "api",
+      });
       await expect(pending).resolves.toMatchObject({ outcome: "submitted" });
     });
   });
@@ -498,23 +546,28 @@ describe("pending interaction lifecycle", () => {
           }),
         },
       );
-      if (created.outcome === "rejected") {
-        throw new Error(
-          `Expected interaction registration to succeed: ${created.reason}`,
-        );
-      }
+      const interaction = requireRegisteredInteraction(created);
 
       expect(notifyThread).toHaveBeenCalledWith(
         thread.id,
         ["interactions-changed"],
-        { hasPendingInteraction: true, projectId: project.id },
+        {
+          hasPendingInteraction: true,
+          pendingInteractionKind: "approval",
+          projectId: project.id,
+        },
       );
+      expect(lastInteractionChangeCall(notifyThread.mock.calls)[2]).toEqual({
+        hasPendingInteraction: true,
+        pendingInteractionKind: "approval",
+        projectId: project.id,
+      });
 
       harness.db.transaction((tx) =>
         harness.deps.pendingInteractions.completeResolvingInteractionInTransaction(
           { db: tx, hub: harness.deps.hub },
           {
-            interactionId: created.interaction.id,
+            interactionId: interaction.id,
             resolution: createAllowOnceResolution(),
           },
         ),
@@ -523,8 +576,22 @@ describe("pending interaction lifecycle", () => {
       expect(notifyThread).toHaveBeenCalledWith(
         thread.id,
         ["interactions-changed"],
-        { hasPendingInteraction: false, projectId: project.id },
+        {
+          hasPendingInteraction: false,
+          pendingInteractionKind: null,
+          projectId: project.id,
+        },
       );
+      expect(countInteractionChangeCalls(notifyThread.mock.calls)).toBe(2);
+      expect(
+        threadChangeMetadataSchema.parse(
+          lastInteractionChangeCall(notifyThread.mock.calls)[2],
+        ),
+      ).toEqual({
+        hasPendingInteraction: false,
+        pendingInteractionKind: null,
+        projectId: project.id,
+      });
     });
   });
 
@@ -1752,6 +1819,7 @@ describe("pending interaction lifecycle", () => {
         threadId: thread.id,
         interactionId: pluginInteraction!.id,
         value: { values: { API_KEY: "x" } },
+        answeredVia: "api",
       });
       await pending;
       const pluginEvents = lifecycleEvents().filter(
@@ -1789,6 +1857,7 @@ describe("pending interaction lifecycle", () => {
       expect(JSON.stringify(pluginEvents)).not.toContain("SENTINEL_FIELD");
       expect(pluginEvents[1]?.interaction.resolution).toEqual({
         kind: "plugin_submitted",
+        answeredVia: "api",
       });
     });
   });
@@ -2007,6 +2076,7 @@ describe("pending interaction lifecycle", () => {
           threadId: thread.id,
           interactionId: created.interaction.id,
           value: oversized,
+          answeredVia: "api",
         }),
       ).rejects.toThrow(
         expect.objectContaining({
@@ -2048,6 +2118,7 @@ describe("pending interaction lifecycle", () => {
           threadId: thread.id,
           interactionId: created.interaction.id,
           value: { TOKEN: "sentinel-x" },
+          answeredVia: "api",
         });
       expect(responding).toMatchObject({
         id: created.interaction.id,
@@ -2466,6 +2537,7 @@ it("rejects a late answer when an abort callback settled the waiter but failed t
         threadId: thread.id,
         interactionId: interaction!.id,
         value: "lost answer",
+        answeredVia: "api",
       }),
     ).rejects.toThrow();
     expect(

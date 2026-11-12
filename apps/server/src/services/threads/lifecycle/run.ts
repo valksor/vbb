@@ -106,6 +106,8 @@ export function pendingInteractionStopReason(
       return "Thread stopped because the machine was removed";
     case "manual-stop":
       return "Thread stopped by user request";
+    case "question-unanswered":
+      return "Thread stopped after a question went unanswered";
     case "host-daemon-restarted":
       return "Host daemon restarted while awaiting user interaction";
     case "host-connection-lost":

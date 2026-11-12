@@ -44,6 +44,7 @@ import { registerEnvironmentRoutes } from "./routes/environments.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerHostRoutes } from "./routes/hosts.js";
 import { registerProjectRoutes } from "./routes/projects.js";
+import { registerSpendRoutes } from "./routes/spend.js";
 import { registerThreadSectionRoutes } from "./routes/thread-sections.js";
 import { registerSystemRoutes } from "./routes/system.js";
 import { registerUiPreferenceRoutes } from "./routes/ui-preferences.js";
@@ -77,6 +78,8 @@ import { setPluginMachineProviderBridge } from "./services/plugins/plugin-machin
 import { invalidateEnvironmentProviderMachineAvailability } from "./services/environments/provider-machine-availability.js";
 import { requestHostDerivedStateRefreshForPluginChange } from "./services/hosts/host-derived-state.js";
 import { requestQueuedMessageDispatch } from "./services/threads/queued-message-dispatch.js";
+import { haltThreadForUnansweredQuestion } from "./services/threads/halt-unanswered-question.fork.js";
+import { installLateAnswerRecovery } from "./services/interactions/late-answer-delivery.fork.js";
 import { registerInternalEventRoutes } from "./internal/events.js";
 import { registerInternalHostRoutes } from "./internal/hosts.js";
 import { registerInternalInteractiveRequestRoutes } from "./internal/interactive-requests.js";
@@ -811,12 +814,14 @@ export function createApp(
   });
   // Messages queued while a thread awaited user interaction stop waiting once
   // that interaction settles (#1650); the idle drain then delivers them.
-  deps.pendingInteractions.setThreadInteractionSettledListener((threadId) => {
+  deps.pendingInteractions.setThreadInteractionSettledListener((interaction) => {
     requestQueuedMessageDispatch(deps, {
       kind: "interaction-settled",
-      threadId,
+      threadId: interaction.threadId,
     });
+    haltThreadForUnansweredQuestion(deps, interaction);
   });
+  installLateAnswerRecovery(deps);
   setPluginThreadEventEmitter(pluginService.events);
   setPathPluginPreserver(deps.db, (directory) =>
     pluginService.preservePathPluginsInside(directory),
@@ -901,6 +906,7 @@ export function createApp(
     warn: (message) => deps.logger.warn(message),
   });
   registerProjectRoutes(publicApi, deps);
+  registerSpendRoutes(publicApi, deps);
   registerPromptHistoryRoutes(publicApi, deps);
   registerThreadSectionRoutes(publicApi, deps);
   registerFileRoutes(publicApi, deps);

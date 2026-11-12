@@ -38,6 +38,7 @@ import {
 } from "@bb/host-daemon-contract";
 import type {
   ProvisioningTranscriptEntry,
+  SystemThreadInterruptedReason,
   Thread,
   ThreadStatus,
 } from "@bb/domain";
@@ -780,10 +781,11 @@ interface PreStartStopResult {
 function requestThreadStopInTransaction(
   deps: CommandResultSettlementDeps,
   threadId: string,
+  reason: SystemThreadInterruptedReason,
 ): PreStartStopResult {
   const requested = runThreadLifecycleInTransaction(deps, threadId, {
     type: "stop.requested",
-    reason: "manual-stop",
+    reason,
     now: Date.now(),
   });
   const thread = requested.thread;
@@ -885,10 +887,10 @@ function requestThreadStopInTransaction(
   };
 }
 
-async function requestThreadStop(
+export async function requestThreadStop(
   deps: LoggedPendingInteractionWorkSessionDeps,
   threadId: string,
-  options: { skipSendStop: boolean },
+  options: { skipSendStop: boolean; reason: SystemThreadInterruptedReason },
 ): Promise<ThreadLifecycleOutcome> {
   const notifications = new NotificationBuffer();
   const result = deps.db.transaction(
@@ -896,6 +898,7 @@ async function requestThreadStop(
       requestThreadStopInTransaction(
         { ...deps, db: tx, hub: notifications },
         threadId,
+        options.reason,
       ),
     { behavior: "immediate" },
   );
@@ -942,7 +945,10 @@ export function requestThreadStopForCurrentState(
   deps: LoggedPendingInteractionWorkSessionDeps,
   thread: Pick<StopTarget, "id">,
 ): void {
-  void requestThreadStop(deps, thread.id, { skipSendStop: false }).catch(
+  void requestThreadStop(deps, thread.id, {
+    skipSendStop: false,
+    reason: "manual-stop",
+  }).catch(
     (error) =>
       deps.logger.warn(
         { err: error, threadId: thread.id },
@@ -1012,7 +1018,10 @@ async function stopThreadUntilSettled(
   environment: StopEnvironment | null,
 ): Promise<ThreadStopFailure | null> {
   if (environment === null) {
-    await requestThreadStop(deps, threadId, { skipSendStop: false });
+    await requestThreadStop(deps, threadId, {
+      skipSendStop: false,
+      reason: "manual-stop",
+    });
     return null;
   }
   for (let round = 0; round < MAX_EXPLICIT_THREAD_STOP_ROUNDS; round += 1) {
@@ -1021,6 +1030,7 @@ async function stopThreadUntilSettled(
     }
     const requested = await requestThreadStop(deps, threadId, {
       skipSendStop: true,
+      reason: "manual-stop",
     });
     if (requested.stopRoute === "pre-start") {
       return null;

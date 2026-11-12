@@ -1,14 +1,11 @@
-import type {
-  BbPluginApi,
-  PluginAgentToolResult,
-  PluginInteractionCancelReason,
-} from "@get-bb/plugin-sdk";
+import type { BbPluginApi, PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import {
   ASK_USER_QUESTION_RENDERER_ID,
   interactionResponseSchema,
   toolInputSchema,
 } from "./contracts.js";
-import { TOOL_DESCRIPTION, buildTimeoutMessage } from "./tool-definition.js";
+import { cancelledResult, okText } from "./server.fork.js";
+import { TOOL_DESCRIPTION } from "./tool-definition.js";
 import {
   assertInteractionPayloadFits,
   buildInteractionPayload,
@@ -36,24 +33,6 @@ function questionTimeoutMs(value: string): number {
     throw new Error(`Unsupported question timeout: ${value}`);
   }
   return timeoutMs;
-}
-
-function cancelledMessage(
-  reason: PluginInteractionCancelReason,
-  askedAt: number,
-): string {
-  switch (reason) {
-    case "user":
-      return "The user dismissed the question without answering. Proceed with your best judgement, or ask again in your reply.";
-    case "timeout":
-      return buildTimeoutMessage(Date.now() - askedAt);
-    case "request-aborted":
-    case "thread-stopped":
-    case "thread-deleted":
-    case "plugin-disposed":
-    case "server-restarted":
-      return `The question closed before the user answered (${reason}); the user has not responded. Ask again in your reply if you still need the answer.`;
-  }
 }
 
 function errorResult(message: string): PluginAgentToolResult {
@@ -118,7 +97,7 @@ export default function plugin(bb: BbPluginApi) {
               );
             },
           },
-          { signal: ctx.signal },
+          { signal: ctx.signal, experimental_holdToolCall: true },
         );
       } catch (error) {
         return errorResult(
@@ -127,18 +106,18 @@ export default function plugin(bb: BbPluginApi) {
       }
 
       if (result.outcome === "cancelled") {
-        return errorResult(cancelledMessage(result.reason, askedAt));
+        return cancelledResult(result.reason, Date.now() - askedAt);
       }
 
       const parsed = interactionResponseSchema.safeParse(result.value);
       if (!parsed.success) {
-        return errorResult(
+        return okText(
           "The answer could not be read. Ask the question again in your reply instead.",
         );
       }
       const toolResult = buildToolResult(payload, parsed.data);
       if (Object.keys(toolResult.answers).length === 0) {
-        return errorResult(
+        return okText(
           "The user submitted no answers. Proceed with your best judgement, or ask again in your reply.",
         );
       }

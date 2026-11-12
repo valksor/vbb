@@ -36,6 +36,7 @@ import {
   CORE_PLUGIN_ID,
   type EnvironmentStatus,
   type PendingInteraction,
+  type ThreadPendingInteractionKind,
   type ThreadRuntimeDisplayStatus,
 } from "@bb/domain";
 import {
@@ -58,6 +59,11 @@ import { CONTEXT_CARD_SEGMENT_CLASS } from "@bb/shared-ui/chrome-style-tokens";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { useThreadContextKind } from "@/components/plugin/thread-context-card-pane";
 import { Icon, type IconName } from "@bb/shared-ui/icon";
+import {
+  WaitingKindIcon,
+  continueInNewThreadAction,
+  sharedWaitingKind,
+} from "./ThreadPromptContextBanner.fork";
 import {
   AnimatedBody,
   AnimatedDisclosureBody,
@@ -90,6 +96,7 @@ interface ThreadPromptChildThreadItem {
   title: string;
   href: string;
   hasPendingInteraction: boolean;
+  pendingInteractionKind: ThreadPendingInteractionKind | null;
 }
 
 export interface ChildThreadQuestion {
@@ -113,6 +120,7 @@ export interface ThreadPromptArchivedSection {
 export interface ThreadPromptEnvironmentGoneSection {
   status: Extract<EnvironmentStatus, "destroyed"> | MachineRemovalStatus;
   onRestore?: () => void;
+  onContinueInNewThread?: () => void;
   restorePending?: boolean;
 }
 
@@ -341,10 +349,9 @@ function ChildThreadsBody({
         const content = (
           <>
             {item.hasPendingInteraction ? (
-              <Icon
-                name="CircleQuestion"
+              <WaitingKindIcon
+                kind={item.pendingInteractionKind}
                 className="size-3.5 shrink-0 text-muted-foreground/75 no-underline"
-                aria-label="Needs input"
               />
             ) : (
               <Icon
@@ -414,7 +421,13 @@ function ChildQuestionSummary({
   );
 }
 
-function ChildThreadsHeaderIcon({ needsInput }: { needsInput: boolean }) {
+function ChildThreadsHeaderIcon({
+  needsInput,
+  sharedKind,
+}: {
+  needsInput: boolean;
+  sharedKind: ThreadPendingInteractionKind | null;
+}) {
   return needsInput ? (
     <span className="relative mr-1 inline-flex shrink-0">
       <Icon
@@ -423,10 +436,9 @@ function ChildThreadsHeaderIcon({ needsInput }: { needsInput: boolean }) {
         aria-hidden="true"
       />
       <span className="absolute -bottom-1.5 -right-1.5 inline-flex rounded-full bg-background">
-        <Icon
-          name="CircleQuestion"
+        <WaitingKindIcon
+          kind={sharedKind}
           className="size-3 text-foreground/80"
-          aria-label="Needs input"
         />
       </span>
     </span>
@@ -442,10 +454,12 @@ function ChildThreadsHeaderIcon({ needsInput }: { needsInput: boolean }) {
 function ChildQuestionBackHeader({
   backButtonRef,
   needsInput,
+  sharedKind,
   onBack,
 }: {
   backButtonRef: RefObject<HTMLButtonElement | null>;
   needsInput: boolean;
+  sharedKind: ThreadPendingInteractionKind | null;
   onBack: () => void;
 }) {
   return (
@@ -468,7 +482,7 @@ function ChildQuestionBackHeader({
         className="size-3.5 shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
-      <ChildThreadsHeaderIcon needsInput={needsInput} />
+      <ChildThreadsHeaderIcon needsInput={needsInput} sharedKind={sharedKind} />
       <span
         className={activityTextClass(
           "active",
@@ -773,6 +787,7 @@ function ActiveChildThreadsCard({
   };
   const showBackHeader = currentQuestion !== undefined && items.length > 1;
   const needsInput = items.some((item) => item.hasPendingInteraction);
+  const sharedKind = sharedWaitingKind(items);
   return (
     <PromptStackCard
       rootRef={cardRef}
@@ -785,6 +800,7 @@ function ActiveChildThreadsCard({
         <ChildQuestionBackHeader
           backButtonRef={backButtonRef}
           needsInput={needsInput}
+          sharedKind={sharedKind}
           onBack={backToChildThreads}
         />
       ) : (
@@ -808,7 +824,10 @@ function ActiveChildThreadsCard({
             ),
           )}
         >
-          <ChildThreadsHeaderIcon needsInput={needsInput} />
+          <ChildThreadsHeaderIcon
+            needsInput={needsInput}
+            sharedKind={sharedKind}
+          />
           {collapsedQuestion ? (
             <span className="flex min-w-0 flex-1 text-left">
               <ChildQuestionSummary
@@ -1001,6 +1020,8 @@ interface ReadOnlyContextBannerProps {
   description: string | null;
   hasParentThread: boolean;
   statusAction: ReactNode;
+  extraStatusAction: ReactNode;
+  isEnvironmentGone: boolean;
   expandedSegment: string | null;
   onToggleSegment: (key: string) => void;
 }
@@ -1012,6 +1033,8 @@ function ReadOnlyContextBanner({
   description,
   hasParentThread,
   statusAction,
+  extraStatusAction,
+  isEnvironmentGone,
   expandedSegment,
   onToggleSegment,
 }: ReadOnlyContextBannerProps) {
@@ -1023,7 +1046,9 @@ function ReadOnlyContextBanner({
   const statusIcon = (
     <Icon name={iconName} className="size-3.5 shrink-0" aria-hidden="true" />
   );
-  const showStatusAction = statusAction !== null && !hasParentThread;
+  const showStatusAction =
+    (statusAction !== null || extraStatusAction !== null) &&
+    (!hasParentThread || isEnvironmentGone);
   const parentSegment = (part: ThreadContextSegmentPart) =>
     hasParentThread ? (
       <ThreadContextSegmentMount
@@ -1076,7 +1101,10 @@ function ReadOnlyContextBanner({
           />
         )}
         {showStatusAction ? (
-          <BannerActionSlot>{statusAction}</BannerActionSlot>
+          <BannerActionSlot hideInTiny={!isEnvironmentGone}>
+            {statusAction}
+            {extraStatusAction}
+          </BannerActionSlot>
         ) : null}
       </div>
       {description === null ? null : (
@@ -1194,7 +1222,7 @@ export function ThreadPromptContextBanner({
                 pendingLabel="Unarchiving..."
                 onClick={archivedSection.onUnarchive}
               />
-            ) : environmentGoneSection?.onRestore ? (
+            ) : !archivedSection && environmentGoneSection?.onRestore ? (
               <PendingBannerActionButton
                 pending={Boolean(environmentGoneSection.restorePending)}
                 label="Restore workspace"
@@ -1204,6 +1232,8 @@ export function ThreadPromptContextBanner({
             ) : null
           }
           hasParentThread={core.parentThread !== null}
+          extraStatusAction={continueInNewThreadAction(environmentGoneSection)}
+          isEnvironmentGone={environmentGoneSection !== null}
           expandedSegment={expandedSegment}
           onToggleSegment={onToggleSegment}
         />

@@ -311,7 +311,9 @@ function moveForCompletion(status: HeldTurnCompletionStatus): ThreadStatusMove {
 function moveForInterruption(
   reason: RuntimeInterruptionReason,
 ): ThreadStatusMove {
-  return reason === "manual-stop" || reason === "host-removed"
+  return reason === "manual-stop" ||
+    reason === "host-removed" ||
+    reason === "question-unanswered"
     ? "stop.settled"
     : "run.failed";
 }
@@ -329,6 +331,7 @@ function interruptionFailureMessage(
   switch (reason) {
     case "host-removed":
     case "manual-stop":
+    case "question-unanswered":
       return null;
     case "host-daemon-restarted":
       return {
