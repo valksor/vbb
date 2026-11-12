@@ -4,7 +4,6 @@ import { atomFamily } from "jotai-family";
 import { useCallback } from "react";
 import {
   sessionOptionSelectionsSchema,
-  type PermissionMode,
   type ReasoningLevel,
   type ServiceTier,
   type SessionOptionSelections,
@@ -20,7 +19,6 @@ import {
 const MODEL_STORAGE_KEY = "bb.promptbox.model";
 const SERVICE_TIER_STORAGE_KEY = "bb.promptbox.service-tier";
 const REASONING_STORAGE_KEY = "bb.promptbox.reasoning";
-const PERMISSION_MODE_STORAGE_KEY = "bb.promptbox.permission-mode";
 const ENVIRONMENT_STORAGE_KEY = "bb.promptbox.environment";
 const MACHINE_STORAGE_KEY = "bb.promptbox.machine";
 const SESSION_OPTIONS_STORAGE_KEY = "bb.promptbox.session-options";
@@ -28,12 +26,10 @@ const PROVIDER_SELECTION_STORAGE_VERSION = "1";
 
 export type StoredServiceTier = "" | ServiceTier;
 export type StoredReasoningLevel = "" | ReasoningLevel;
-export type StoredPermissionMode = "" | PermissionMode;
 
 type StringSelectionSetter = (value: string) => void;
 type StoredServiceTierSetter = (value: StoredServiceTier) => void;
 type StoredReasoningLevelSetter = (value: StoredReasoningLevel) => void;
-type StoredPermissionModeSetter = (value: StoredPermissionMode) => void;
 
 interface PersistedStringSelectionField {
   setValue: StringSelectionSetter;
@@ -50,11 +46,6 @@ interface PersistedReasoningLevelSelectionField {
   value: StoredReasoningLevel;
 }
 
-interface PersistedPermissionModeSelectionField {
-  setValue: StoredPermissionModeSetter;
-  value: StoredPermissionMode;
-}
-
 interface PromptBoxProviderModelReasoningPreference {
   providerId: string;
   model: string;
@@ -65,16 +56,8 @@ function isReasoningLevel(value: string): value is ReasoningLevel {
   return value !== "";
 }
 
-function isPermissionMode(value: string): value is PermissionMode {
-  return value === "accept-edits" || value === "auto" || value === "full";
-}
-
 function isStoredReasoningLevel(value: string): value is StoredReasoningLevel {
   return value === "" || isReasoningLevel(value);
-}
-
-function isStoredPermissionMode(value: string): value is StoredPermissionMode {
-  return value === "" || isPermissionMode(value);
 }
 
 const stringSelectionStorage = createTabScopedStorage<string>(
@@ -193,28 +176,6 @@ export function usePromptBoxSessionOptionsPreference(providerId: string): {
   return { setValue, value };
 }
 
-const permissionModePreferenceStorage =
-  createTabScopedStorage<StoredPermissionMode>(
-    {
-      parse: (storedValue, initialValue) => {
-        if (storedValue === "workspace-write") {
-          return "accept-edits";
-        }
-        return storedValue !== null && isStoredPermissionMode(storedValue)
-          ? storedValue
-          : initialValue;
-      },
-      serialize: (value) => value,
-    },
-    { persistInitialValue: true },
-  );
-
-const permissionModeAtom = atomWithStorage<StoredPermissionMode>(
-  PERMISSION_MODE_STORAGE_KEY,
-  "",
-  permissionModePreferenceStorage,
-  { getOnInit: true },
-);
 const environmentSelectionAtom = atomWithStorage<string>(
   ENVIRONMENT_STORAGE_KEY,
   "",
@@ -326,17 +287,6 @@ export function useSetPromptBoxProviderModelReasoningPreference(): (
     },
     [store],
   );
-}
-
-export function usePromptBoxPermissionModePreference(): PersistedPermissionModeSelectionField {
-  const [value, setAtomValue] = useAtom(permissionModeAtom);
-  const setValue = useCallback(
-    (nextValue: StoredPermissionMode) => {
-      setAtomValue(nextValue);
-    },
-    [setAtomValue],
-  );
-  return { setValue, value };
 }
 
 export function usePromptBoxEnvironmentPreference(

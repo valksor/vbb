@@ -96,6 +96,7 @@ interface ThreadTellCommandOptions {
   model?: string;
   permissionMode?: string;
   reasoningLevel?: string;
+  savePermissionDefault?: boolean;
   serviceTier?: string;
   mode?: string;
   plan?: boolean;
@@ -136,6 +137,7 @@ interface PostThreadMessageArgs {
   model?: string;
   permissionMode?: PermissionMode;
   reasoningLevel?: ReasoningLevel;
+  savePermissionDefault: boolean;
   serviceTier?: ServiceTier;
   senderThreadId?: string;
   plan?: boolean;
@@ -567,6 +569,10 @@ export function registerActionsCommands(
     )
     .option("--permission-mode <mode>", PERMISSION_MODE_HELP)
     .option(
+      "--save-permission-default",
+      "Also save --permission-mode as the project's default for new threads; only a top-level thread started in its own environment saves it",
+    )
+    .option(
       "--mode <mode>",
       "Message mode: steer (default), queue, or auto (steer a live turn, else start one)",
     )
@@ -601,14 +607,24 @@ export function registerActionsCommands(
             inline: inlineMessage,
             inlineLabel: "<message>",
           });
+          const permissionMode = parsePermissionMode(opts.permissionMode);
+          if (
+            opts.savePermissionDefault === true &&
+            permissionMode === undefined
+          ) {
+            throw new Error(
+              "--save-permission-default requires --permission-mode",
+            );
+          }
           const response = await postThreadMessage({
             getUrl,
             threadId: id,
             message,
             mode: resolveThreadMessageMode(opts.mode),
             model: opts.model,
-            permissionMode: parsePermissionMode(opts.permissionMode),
+            permissionMode,
             reasoningLevel: parseReasoningLevel(opts.reasoningLevel),
+            savePermissionDefault: opts.savePermissionDefault === true,
             serviceTier: parseServiceTier(opts.serviceTier),
             senderThreadId: resolveSenderThreadId(id),
             plan: opts.plan,
@@ -764,6 +780,7 @@ async function postThreadMessage(
             : "queue-if-active",
       ...(args.model ? { model: args.model } : {}),
       ...(args.permissionMode ? { permissionMode: args.permissionMode } : {}),
+      ...(args.savePermissionDefault ? { rememberPermissionMode: true } : {}),
       ...(args.reasoningLevel ? { reasoningLevel: args.reasoningLevel } : {}),
       ...(args.serviceTier ? { serviceTier: args.serviceTier } : {}),
       ...(args.senderThreadId ? { senderThreadId: args.senderThreadId } : {}),

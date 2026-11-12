@@ -14,6 +14,7 @@ import {
 import {
   describeSessionOptionConflict,
   modelSessionOptionConflict,
+  type PermissionMode,
   type Project,
   type SessionOptionSelections,
   type Thread,
@@ -85,6 +86,7 @@ type ThreadCreateDeps = LoggedPendingInteractionWorkSessionDeps;
 interface CreateProvisioningThreadArgs {
   environmentId: string | null;
   defaultModel: string | null;
+  defaultPermissionMode: PermissionMode | null;
   fork: ThreadForkPoint | null;
   request: ThreadCreateServiceRequest;
   providerInput?: ThreadCreateServiceRequestInput["input"];
@@ -522,6 +524,9 @@ async function createPendingThreadAndAttemptFirstDispatch(
       ...(args.defaultModel !== null
         ? { defaultModel: args.defaultModel }
         : {}),
+      ...(args.defaultPermissionMode !== null
+        ? { defaultPermissionMode: args.defaultPermissionMode }
+        : {}),
       hostId: hostIdForEnvironmentIntent(deps, args.environmentIntent),
       threadId: thread.id,
     };
@@ -716,6 +721,7 @@ export async function createThreadFromRequest(
   await deps.providerRegistry.whenRegistrationsSettled();
   const {
     defaultModel: inheritedDefaultModel,
+    defaultPermissionMode,
     providerId,
     providerFallbackCandidates,
     requestedModel,
@@ -877,6 +883,7 @@ export async function createThreadFromRequest(
     environmentId,
     environmentIntent,
     defaultModel,
+    defaultPermissionMode,
     fork,
     ...(options.providerInput !== undefined
       ? { providerInput: options.providerInput }

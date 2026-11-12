@@ -913,6 +913,22 @@ on the machine's page in Settings → Machines; it is deliberately absent from
 the SDK and CLI, and machine credentials cannot change it. Read it with
 `bb machine list --json`.
 
+**Permission mode default.** Each project saves one permission mode, which
+every new thread in it starts with, whatever the provider. A project with no
+saved mode starts at `auto`. A thread created from the app saves its mode, and
+so does a change of mode in a thread's follow-up composer in the app or
+`bb thread tell --permission-mode <mode> --save-permission-default`. Only a
+send you make yourself to a top-level thread that was not started in a reused
+environment saves it; agent sends, plugin sends, retries, and queue edits do
+not. Automations, plugins, and `bb thread create` without `--permission-mode`
+start with the saved mode. If the provider lacks the saved mode, the thread
+uses the highest supported mode below it, else the lowest above it (a provider
+that supports `accept-edits` and `full` starts at `accept-edits` when the saved
+mode is `auto`). The machine's permission ceiling still applies. A save in a
+project that has no saved defaults also stores the thread's provider, model,
+reasoning level, and service tier as the project's create defaults. The browser
+no longer keeps a permission mode of its own.
+
 **Machine server access.** `machineServerUrl` (Settings → Machines → Server URL
 reachable by machines; HTTP or HTTPS without embedded credentials) falls back
 to `BB_EXTERNAL_URL` when unset. `defaultMachineAccess` selects the access

@@ -430,6 +430,7 @@ beforeEach(() => {
   });
   mocks.defaultExecutionOptions = null;
   mocks.executionInputSources = {};
+  mocks.permissionModeTouched = false;
   mocks.unknownReasoning = false;
   mocks.pluginComposerHost = null;
   mocks.composerSubmit = null;
@@ -738,6 +739,37 @@ describe("ThreadDetailPromptArea", () => {
     expect(request.executionInputSources.reasoningLevel).toBe("explicit");
   });
 
+  it.each([
+    [true, true],
+    [false, false],
+  ])(
+    "asks the server to remember the permission mode on a follow-up only when the user changed it (touched: %s)",
+    async (permissionModeTouched, remembered) => {
+      mocks.permissionModeTouched = permissionModeTouched;
+      mocks.executionInputSources = { permissionMode: "explicit" };
+      mocks.defaultExecutionOptions = {
+        model: "gpt-5",
+        permissionMode: "auto",
+        reasoningLevel: "medium",
+        serviceTier: "default",
+        source: "client/turn/requested",
+      };
+      mocks.promptDraft.text = "Continue in full access";
+      renderPromptArea();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Capture plugin host" }),
+      );
+
+      await act(async () => {
+        await mocks.composerSubmit?.();
+      });
+
+      expect(mocks.sendMessageMutateAsync).toHaveBeenCalledOnce();
+      const request = mocks.sendMessageMutateAsync.mock.calls[0]?.[0];
+      expect(request.rememberPermissionMode === true).toBe(remembered);
+    },
+  );
+
   it("preserves plugin submission data through a follow-up composer", async () => {
     mocks.defaultExecutionOptions = {
       model: "gpt-5",
@@ -867,6 +899,7 @@ describe("ThreadDetailPromptArea", () => {
       execution: {
         model: "gpt-5",
         permissionMode: "auto",
+        permissionModeTouched: false,
         reasoningLevel: "medium",
         serviceTier: undefined,
         supportsServiceTier: false,

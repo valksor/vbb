@@ -74,6 +74,18 @@ export function clampPermissionModeToCeiling(args: {
   return allowed[0] ?? null;
 }
 
+export function resolveSupportedPermissionModeAtOrBelow(args: {
+  permissionMode: PermissionMode;
+  permissionModes: readonly PermissionMode[];
+}): PermissionMode | null {
+  const rank = permissionModeRank(args.permissionMode);
+  const byRank = [...args.permissionModes].sort(
+    (left, right) => permissionModeRank(left) - permissionModeRank(right),
+  );
+  const atOrBelow = byRank.filter((mode) => permissionModeRank(mode) <= rank);
+  return atOrBelow[atOrBelow.length - 1] ?? byRank[0] ?? null;
+}
+
 export const permissionModeInputSchema = z
   .union([permissionModeSchema, z.literal("workspace-write")])
   .transform((permissionMode): PermissionMode =>

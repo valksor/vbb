@@ -17,36 +17,36 @@ describe("resolvePermissionModeSelection", () => {
     ).toBe("full");
   });
 
-  it("falls back to full when auto is unsupported", () => {
+  it("steps down to accept-edits when auto is unsupported", () => {
     expect(
       resolvePermissionModeSelection({
         rawPermissionMode: "auto",
         permissionModes: ["accept-edits", "full"],
       }),
-    ).toBe("full");
+    ).toBe("accept-edits");
   });
 
-  it("prefers the auto default when the raw mode is unsupported", () => {
+  it("uses the lowest supported mode above when none is at or below", () => {
     expect(
       resolvePermissionModeSelection({
         rawPermissionMode: "accept-edits",
         permissionModes: ["auto", "full"],
       }),
     ).toBe("auto");
-  });
-
-  it("uses the only supported mode for full-only providers", () => {
     expect(
       resolvePermissionModeSelection({
         rawPermissionMode: "accept-edits",
         permissionModes: ["full"],
       }),
     ).toBe("full");
+  });
+
+  it("keeps the raw mode when the provider lists none", () => {
     expect(
       resolvePermissionModeSelection({
         rawPermissionMode: "accept-edits",
         permissionModes: [],
       }),
-    ).toBe("auto");
+    ).toBe("accept-edits");
   });
 });

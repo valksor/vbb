@@ -1,8 +1,9 @@
-import type {
-  PermissionMode,
-  ReasoningLevel,
-  ServiceTier,
-  SessionOptionSelections,
+import {
+  resolveSupportedPermissionModeAtOrBelow,
+  type PermissionMode,
+  type ReasoningLevel,
+  type ServiceTier,
+  type SessionOptionSelections,
 } from "@bb/domain";
 import type {
   CreateExecutionInputSources,
@@ -11,7 +12,6 @@ import type {
   SystemProvidersQuery,
 } from "@bb/server-contract";
 import type {
-  StoredPermissionMode,
   StoredReasoningLevel,
   StoredServiceTier,
 } from "./persisted-selection-fields";
@@ -67,7 +67,6 @@ interface StoredCreateExecutionValues {
   selectedModel: string;
   serviceTier: StoredServiceTier;
   reasoningLevel: StoredReasoningLevel;
-  permissionMode: StoredPermissionMode;
 }
 
 interface EffectiveCreateExecutionValues {
@@ -276,7 +275,7 @@ export function buildExecutionInputSources({
       forcesExplicitExecutionFields || touchedFields.has("reasoningLevel"),
   });
   const permissionModeSource = resolveCreateExecutionInputSource({
-    hasStoredValue: usesStoredValues && storedValues.permissionMode !== "",
+    hasStoredValue: false,
     hasValue: hasValue(effectiveValues.permissionMode),
     touched:
       forcesExplicitExecutionFields || touchedFields.has("permissionMode"),
@@ -304,16 +303,12 @@ export function resolvePermissionModeSelection({
   rawPermissionMode,
   permissionModes,
 }: ResolvePermissionModeSelectionArgs): PermissionMode {
-  if (permissionModes.includes(rawPermissionMode)) {
-    return rawPermissionMode;
-  }
-  if (permissionModes.includes("auto")) {
-    return "auto";
-  }
-  if (permissionModes.includes("full")) {
-    return "full";
-  }
-  return permissionModes[0] ?? "auto";
+  return (
+    resolveSupportedPermissionModeAtOrBelow({
+      permissionMode: rawPermissionMode,
+      permissionModes,
+    }) ?? rawPermissionMode
+  );
 }
 
 export function formatModelLabel(value: string): string {

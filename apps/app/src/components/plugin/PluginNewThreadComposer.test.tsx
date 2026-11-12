@@ -3351,11 +3351,6 @@ describe("NewThreadComposer setSelection", () => {
         result = value;
       },
     );
-    await waitFor(() => {
-      expect(window.localStorage.getItem("bb.promptbox.permission-mode")).toBe(
-        "accept-edits",
-      );
-    });
     expect(result).toBeNull();
 
     setModelsLoading(false);

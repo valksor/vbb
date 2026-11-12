@@ -19,6 +19,9 @@ Messaging:
     --mode <mode>                          Message mode: steer (default), queue, or auto
     --model <model>                        Model override for this turn
     --reasoning-level <level>              Reasoning level override
+    --permission-mode <mode>               Permission mode for this turn: accept-edits, auto, or full
+    --save-permission-default              Also save --permission-mode as the project's default for new
+                                           threads; requires --permission-mode
     --plan                                 Send the message as the provider's /plan action
     --send-at <when>                       Dispatch at an ISO 8601 timestamp or a duration from now (30s, 10m, 2h, 7d)
     --compact-first                        Compact the idle thread's context, then send when compaction finishes
@@ -40,6 +43,14 @@ Messaging:
   carries the complete row as `queuedMessage`, including its `id`, `waitingOn`,
   and `sendAt`. A deferred message waits for a thread
   that failed while it was deferred, and delivers when the thread is retried.
+
+  `--permission-mode` alone changes only this turn. With `--save-permission-default`
+  the server also saves the mode as the project's default for new threads. It
+  saves only when you send as yourself: not from an agent thread (a send with a
+  sender thread), not from a plugin, not to a child thread, and not to a thread
+  that was started in a reused environment. In those cases the message still
+  sends and the saved default stays as it was. The SDK field is
+  `rememberPermissionMode` on `threads.send`.
 
   --plan sends the same structured /plan command the composer's plan action
   sends, so the agent proposes a plan for approval before executing (Claude

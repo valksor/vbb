@@ -285,6 +285,7 @@ const sendMessageRequestFieldsSchema = z.object({
   serviceTier: serviceTierSchema.optional(),
   reasoningLevel: reasoningLevelSchema.optional(),
   permissionMode: permissionModeInputSchema.optional(),
+  rememberPermissionMode: z.boolean().optional(),
   executionInputSources: existingThreadExecutionInputSourcesSchema.optional(),
   mode: sendMessageModeSchema,
   senderThreadId: z.string().min(1).optional(),

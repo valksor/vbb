@@ -51,6 +51,7 @@ export const promptAreaMocks = {
     | null
     | undefined,
   executionInputSources: {} as ExistingThreadExecutionInputSources,
+  permissionModeTouched: false,
   deleteQueuedMessageIsPending: false,
   deleteQueuedMessageMutateAsync: vi.fn(),
   navigate: vi.fn(),
@@ -694,6 +695,7 @@ vi.mock("@/hooks/useThreadCreationOptions", async () => {
         moreModelOptions: [],
         permissionMode: options.initialPermissionMode ?? "auto",
         permissionModeOptions: [],
+        permissionModeTouched: promptAreaMocks.permissionModeTouched,
         providerOptions: [
           { value: "codex", label: "Codex" },
           { value: "claude-code", label: "Claude Code" },

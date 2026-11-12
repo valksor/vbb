@@ -24,6 +24,7 @@ import {
 import { loadThreadExecutionDefaults } from "./project-execution-defaults.js";
 import {
   normalizeRecordedPermissionMode,
+  resolveSupportedPermissionMode,
   type ThreadExecutionDefaults,
 } from "./thread-default-policy.js";
 import { getLastExecutionOptions } from "./thread-events.js";
@@ -59,6 +60,7 @@ interface ExistingThreadExecutionInputRequestSources {
 
 interface ResolveExistingThreadExecutionPlanArgs {
   defaultModel?: string;
+  defaultPermissionMode?: PermissionMode;
   executionSource: ThreadExecutionSource;
   hostId?: string | null;
   input: ExistingThreadExecutionInput;
@@ -66,6 +68,7 @@ interface ResolveExistingThreadExecutionPlanArgs {
 }
 
 interface ResolveThreadPermissionModeArgs {
+  createDefaultPermissionMode?: PermissionMode;
   defaults: ThreadExecutionDefaults;
   hostId: string | null;
   lastExecution: RecordedThreadExecutionOptions | null;
@@ -77,7 +80,7 @@ interface ExistingThreadExecutionPlan {
   resolvedExecution: ResolvedThreadExecutionOptions;
 }
 
-function getStoredThreadExecutionOptions(
+export function getStoredThreadExecutionOptions(
   deps: Pick<AppDeps, "db">,
   thread: Thread,
 ): RecordedThreadExecutionOptions | null {
@@ -115,7 +118,12 @@ function resolveThreadPermissionMode(
       args.requested ??
       (args.lastExecution !== null
         ? normalizeRecordedPermissionMode(args.lastExecution.permissionMode)
-        : args.defaults.permissionMode),
+        : args.createDefaultPermissionMode !== undefined
+          ? resolveSupportedPermissionMode(deps.providerRegistry, {
+              providerId: args.thread.providerId,
+              preferredPermissionMode: args.createDefaultPermissionMode,
+            })
+          : args.defaults.permissionMode),
     providerId: args.thread.providerId,
   });
   validateProviderPermissionMode(
@@ -326,6 +334,9 @@ export async function resolveExistingThreadExecutionPlan(
   }
 
   const permissionMode = resolveThreadPermissionMode(deps, {
+    ...(args.defaultPermissionMode !== undefined
+      ? { createDefaultPermissionMode: args.defaultPermissionMode }
+      : {}),
     defaults,
     hostId:
       args.hostId === undefined

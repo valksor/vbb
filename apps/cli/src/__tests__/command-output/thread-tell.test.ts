@@ -288,6 +288,83 @@ describe("bb thread tell command output", () => {
     });
   });
 
+  it("bb thread tell --save-permission-default asks the server to remember the mode", async () => {
+    const post = vi.fn(async () => ({ ok: true }));
+    stubServerApi({ "v1.threads.:id.send.$post": post });
+
+    await runCommand(
+      [
+        "thread",
+        "send",
+        "thread-save-default",
+        "hello",
+        "--permission-mode",
+        "full",
+        "--save-permission-default",
+      ],
+      register,
+    );
+
+    expect(post).toHaveBeenCalledWith({
+      param: { id: "thread-save-default" },
+      json: {
+        input: [{ type: "text", text: "hello", mentions: [] }],
+        mode: "steer-if-active",
+        permissionMode: "full",
+        rememberPermissionMode: true,
+      },
+    });
+  });
+
+  it("bb thread tell --permission-mode alone does not ask the server to remember it", async () => {
+    const post = vi.fn(async () => ({ ok: true }));
+    stubServerApi({ "v1.threads.:id.send.$post": post });
+
+    await runCommand(
+      [
+        "thread",
+        "tell",
+        "thread-no-save",
+        "hello",
+        "--permission-mode",
+        "full",
+      ],
+      register,
+    );
+
+    expect(post).toHaveBeenCalledWith({
+      param: { id: "thread-no-save" },
+      json: {
+        input: [{ type: "text", text: "hello", mentions: [] }],
+        mode: "steer-if-active",
+        permissionMode: "full",
+      },
+    });
+  });
+
+  it("bb thread tell --save-permission-default without --permission-mode is an error", async () => {
+    const post = vi.fn(async () => ({ ok: true }));
+    stubServerApi({ "v1.threads.:id.send.$post": post });
+
+    await expect(
+      runCommand(
+        [
+          "thread",
+          "tell",
+          "thread-save-alone",
+          "hello",
+          "--save-permission-default",
+        ],
+        register,
+      ),
+    ).rejects.toThrow("process.exit:1");
+
+    expect(vi.mocked(console.error).mock.calls.map((call) => call[0])).toEqual([
+      "Error: --save-permission-default requires --permission-mode",
+    ]);
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("bb thread tell --plan sends the composer's /plan command mention", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });

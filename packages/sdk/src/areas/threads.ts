@@ -866,6 +866,7 @@ function sendJson(args: ThreadSendArgs): SendMessageRequest {
     mode: args.mode,
     model: args.model,
     permissionMode: args.permissionMode,
+    rememberPermissionMode: args.rememberPermissionMode,
     reasoningLevel: args.reasoningLevel,
     senderThreadId: args.senderThreadId,
     originPluginId: args.originPluginId,

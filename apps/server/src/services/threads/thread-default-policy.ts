@@ -9,7 +9,11 @@ import type {
 } from "@bb/domain";
 import { getEnvironment, getProjectSourceOnPersistentHost } from "@bb/db";
 import { DEFAULT_ENVIRONMENT_PROVIDER_ID } from "../environments/environment-provider-ids.js";
-import { DEFAULT_SERVICE_TIER, PERSONAL_PROJECT_ID } from "@bb/domain";
+import {
+  DEFAULT_SERVICE_TIER,
+  PERSONAL_PROJECT_ID,
+  resolveSupportedPermissionModeAtOrBelow,
+} from "@bb/domain";
 import type {
   EnvironmentArgs,
   ProviderEnvironmentArgs,
@@ -151,7 +155,7 @@ function requireHostEnvironmentId(
   throw new Error("Host environment is missing hostId");
 }
 
-function resolveSupportedPermissionMode(
+export function resolveSupportedPermissionMode(
   registry: ProviderRegistryService,
   args: ResolveSupportedPermissionModeArgs,
 ): PermissionMode {
@@ -159,17 +163,12 @@ function resolveSupportedPermissionMode(
   if (!permissionModes) {
     return args.preferredPermissionMode;
   }
-
-  if (permissionModes.includes(args.preferredPermissionMode)) {
-    return args.preferredPermissionMode;
-  }
-  if (permissionModes.includes(DEFAULT_PERMISSION_MODE)) {
-    return DEFAULT_PERMISSION_MODE;
-  }
-  if (permissionModes.includes("full")) {
-    return "full";
-  }
-  return permissionModes[0] ?? DEFAULT_PERMISSION_MODE;
+  return (
+    resolveSupportedPermissionModeAtOrBelow({
+      permissionMode: args.preferredPermissionMode,
+      permissionModes,
+    }) ?? args.preferredPermissionMode
+  );
 }
 
 export function resolveCreateThreadExecutionDefaults(
@@ -247,11 +246,11 @@ export function resolveThreadExecutionDefaults(
               args.parent.execution.permissionMode,
             ),
           })
-        : (project?.permissionMode ??
-          resolveSupportedPermissionMode(registry, {
+        : resolveSupportedPermissionMode(registry, {
             providerId: args.providerId,
-            preferredPermissionMode: DEFAULT_PERMISSION_MODE,
-          })),
+            preferredPermissionMode:
+              project?.permissionMode ?? DEFAULT_PERMISSION_MODE,
+          }),
     reasoningLevel:
       parent?.reasoningLevel ??
       project?.reasoningLevel ??

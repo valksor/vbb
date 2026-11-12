@@ -50,7 +50,6 @@ import {
 import {
   usePromptBoxEnvironmentPreference,
   usePromptBoxModelPreference,
-  usePromptBoxPermissionModePreference,
   usePromptBoxProviderPreference,
   usePromptBoxReasoningLevelPreference,
   usePromptBoxSessionOptionsPreference,
@@ -148,6 +147,7 @@ interface UseThreadCreationOptionsResult<TExecutionInputSources> {
   permissionModeOptions: PickerOption<PermissionMode>[];
   supportsPermissionModeSelection: boolean;
   permissionModeIsVerified: boolean;
+  permissionModeTouched: boolean;
   supportsServiceTier: boolean;
   serviceTierSupportByProvider: Record<string, boolean>;
   serviceTierOptions: readonly ProviderOptionDescriptor[];
@@ -264,8 +264,6 @@ export function useThreadCreationOptions(
     usePromptBoxProviderPreference(preferenceProjectId);
   const setStoredProviderModelReasoning =
     useSetPromptBoxProviderModelReasoningPreference();
-  const { setValue: setStoredPermissionMode, value: storedPermissionMode } =
-    usePromptBoxPermissionModePreference();
   const {
     setValue: setStoredEnvironmentSelectionValue,
     value: storedEnvironmentSelectionValue,
@@ -297,6 +295,10 @@ export function useThreadCreationOptions(
     ReadonlySet<ThreadPromptField>
   >(() => new Set());
   const [threadResetKey, setThreadResetKey] = useState(resetKey);
+  const [newThreadPermissionDraft, setNewThreadPermissionDraft] = useState<{
+    resetKey: string | number | null | undefined;
+    value: PermissionMode;
+  } | null>(null);
   const usesLocalThreadSelections = scope !== "new-thread";
   const usesStoredCreateSelections = scope === "new-thread";
   const nextThreadSelections = useMemo(
@@ -362,9 +364,14 @@ export function useThreadCreationOptions(
   const selectedProviderIdBeforeReadyFallback = usesStoredCreateSelections
     ? storedProviderId || renderedThreadSelections.selectedProviderId
     : renderedThreadSelections.selectedProviderId;
-  const rawPermissionMode = usesStoredCreateSelections
-    ? storedPermissionMode || renderedThreadSelections.permissionMode
-    : renderedThreadSelections.permissionMode;
+  const activeNewThreadPermissionDraft =
+    usesStoredCreateSelections &&
+    newThreadPermissionDraft?.resetKey === resetKey
+      ? newThreadPermissionDraft
+      : null;
+  const rawPermissionMode =
+    activeNewThreadPermissionDraft?.value ??
+    renderedThreadSelections.permissionMode;
   const rawEnvironmentSelectionValue =
     scope === "new-thread"
       ? (rootComposeReuseValue ??
@@ -812,50 +819,57 @@ export function useThreadCreationOptions(
       effectiveProviderId === readyProviderId)
       ? "client-preference"
       : undefined;
-  const executionInputSources = useMemo(
-    () =>
-      buildExecutionInputSources({
-        effectiveValues: {
-          selectedProviderId: effectiveProviderId,
-          selectedModel,
-          serviceTier,
-          reasoningLevel,
-          permissionMode,
-        },
-        forceExplicitModel:
-          isUnavailableModelRecovery || isSessionOptionModelSwitch,
-        initialProviderSource: effectiveInitialProviderSource,
-        scope,
-        storedValues: {
-          selectedProviderId: storedProviderId,
-          selectedModel: storedSelectedModel,
-          serviceTier: storedServiceTier,
-          reasoningLevel: storedReasoningLevel,
-          permissionMode: storedPermissionMode,
-        },
-        touchedFields: touchedFieldsPendingReset
-          ? new Set<ThreadPromptField>()
-          : touchedThreadFields,
-      }),
-    [
-      effectiveProviderId,
-      effectiveInitialProviderSource,
-      isSessionOptionModelSwitch,
-      isUnavailableModelRecovery,
-      permissionMode,
-      reasoningLevel,
+  const newThreadPermissionTouched = activeNewThreadPermissionDraft !== null;
+  const executionInputSources = useMemo(() => {
+    const touchedFields = new Set<ThreadPromptField>(
+      touchedFieldsPendingReset ? [] : touchedThreadFields,
+    );
+    if (usesStoredCreateSelections) {
+      if (newThreadPermissionTouched) {
+        touchedFields.add("permissionMode");
+      } else {
+        touchedFields.delete("permissionMode");
+      }
+    }
+    return buildExecutionInputSources({
+      effectiveValues: {
+        selectedProviderId: effectiveProviderId,
+        selectedModel,
+        serviceTier,
+        reasoningLevel,
+        permissionMode,
+      },
+      forceExplicitModel:
+        isUnavailableModelRecovery || isSessionOptionModelSwitch,
+      initialProviderSource: effectiveInitialProviderSource,
       scope,
-      selectedModel,
-      serviceTier,
-      storedPermissionMode,
-      storedProviderId,
-      storedReasoningLevel,
-      storedSelectedModel,
-      storedServiceTier,
-      touchedFieldsPendingReset,
-      touchedThreadFields,
-    ],
-  );
+      storedValues: {
+        selectedProviderId: storedProviderId,
+        selectedModel: storedSelectedModel,
+        serviceTier: storedServiceTier,
+        reasoningLevel: storedReasoningLevel,
+      },
+      touchedFields,
+    });
+  }, [
+    effectiveProviderId,
+    effectiveInitialProviderSource,
+    isSessionOptionModelSwitch,
+    isUnavailableModelRecovery,
+    permissionMode,
+    reasoningLevel,
+    scope,
+    selectedModel,
+    serviceTier,
+    newThreadPermissionTouched,
+    storedProviderId,
+    storedReasoningLevel,
+    storedSelectedModel,
+    storedServiceTier,
+    touchedFieldsPendingReset,
+    touchedThreadFields,
+    usesStoredCreateSelections,
+  ]);
 
   const localProviderMemoryResetKeyRef = useRef(resetKey);
   useLayoutEffect(() => {
@@ -1115,7 +1129,7 @@ export function useThreadCreationOptions(
         addTouchedThreadFields(current, ["permissionMode"]),
       );
       if (usesStoredCreateSelections) {
-        setStoredPermissionMode(value);
+        setNewThreadPermissionDraft({ resetKey, value });
         return;
       }
       setThreadSelections((currentSelections) =>
@@ -1126,7 +1140,7 @@ export function useThreadCreationOptions(
         }),
       );
     },
-    [setStoredPermissionMode, usesStoredCreateSelections],
+    [resetKey, usesStoredCreateSelections],
   );
   const setEnvironmentSelectionValue = useCallback(
     (value: string) => {
@@ -1197,6 +1211,10 @@ export function useThreadCreationOptions(
     permissionModeOptions,
     supportsPermissionModeSelection,
     permissionModeIsVerified,
+    permissionModeTouched: usesStoredCreateSelections
+      ? newThreadPermissionTouched
+      : !touchedFieldsPendingReset &&
+        touchedThreadFields.has("permissionMode"),
     supportsServiceTier,
     serviceTierSupportByProvider,
     serviceTierOptions,

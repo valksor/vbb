@@ -94,8 +94,21 @@ Spawning:
   Execution defaults resolve from explicit flags, live parent execution, and
   remembered project defaults. With no remembered model, bb uses the explicitly
   requested provider or Codex and resolves its provider-reported default model
-  on the target machine (or the first catalog model when none is marked). The product reasoning and permission defaults are
-  medium and auto.
+  on the target machine (or the first catalog model when none is marked). The product reasoning default is
+  medium.
+  The permission default is the mode the project last saved. A project saves it
+  when a thread is created from the app and when you change the mode in a
+  thread's follow-up composer in the app; `bb thread tell --permission-mode <mode>
+  --save-permission-default` saves it from the CLI. A new thread then starts with
+  that mode on every provider. This includes threads that automations, plugins, and
+  `bb thread create` start without `--permission-mode`. A project with no saved
+  mode starts at auto. When the provider does not support the saved mode, the
+  thread uses the highest mode it supports below the saved one, or the lowest
+  mode above it when none is below. For example, a provider that supports
+  accept-edits and full starts a project that saved auto at accept-edits. A
+  project that has no saved mode used to start such a provider at full. A save
+  in a project that has no saved defaults also stores that thread's provider,
+  model, reasoning level, and service tier as the project's create defaults.
   accept-edits uses workspace sandboxing with user-reviewed escalation. auto uses
   the same workspace sandbox with provider-native automatic review. full is the
   explicit sandbox and approval bypass. Plan mode is separate from permissions.

@@ -8,6 +8,7 @@ import {
   PromptInput,
   PromptMode,
   PermissionEscalation,
+  PermissionMode,
   ResolvedThreadExecutionOptions,
   RuntimeThreadExecutionOptions,
   Thread,
@@ -145,6 +146,7 @@ interface RuntimeExecutionOptionsArgs {
 
 interface BuildExecutionOptionsArgs {
   defaultModel?: string;
+  defaultPermissionMode?: PermissionMode;
   hostId?: string | null;
   threadId: string;
 }
@@ -293,6 +295,9 @@ export async function buildExecutionOptions(
   const plan = await resolveExistingThreadExecutionPlan(deps, {
     ...(args.defaultModel !== undefined
       ? { defaultModel: args.defaultModel }
+      : {}),
+    ...(args.defaultPermissionMode !== undefined
+      ? { defaultPermissionMode: args.defaultPermissionMode }
       : {}),
     ...(args.hostId !== undefined ? { hostId: args.hostId } : {}),
     executionSource: "client/turn/requested",

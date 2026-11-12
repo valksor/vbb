@@ -197,6 +197,29 @@ export function readThreadProvisionContext(
   );
 }
 
+const startupEnvironmentIntentSchema = z.union([
+  z.object({ environmentIntent: threadProvisionEnvironmentIntentSchema }),
+  z.object({
+    request: z.object({
+      environmentIntent: threadProvisionEnvironmentIntentSchema,
+    }),
+  }),
+]);
+
+export function wasThreadStartedInReusedEnvironment(
+  db: DbConnection | DbTransaction,
+  threadId: string,
+): boolean {
+  const stored = getThreadStartupContext(db, threadId);
+  if (stored === null) return false;
+  const parsed = startupEnvironmentIntentSchema.parse(JSON.parse(stored));
+  const intent =
+    "environmentIntent" in parsed
+      ? parsed.environmentIntent
+      : parsed.request.environmentIntent;
+  return intent.type === "reuse";
+}
+
 export function readDispatchedThreadStartFork(
   db: DbConnection | DbTransaction,
   threadId: string,

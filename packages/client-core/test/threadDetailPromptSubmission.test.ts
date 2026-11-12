@@ -42,6 +42,7 @@ describe("threadDetailPromptSubmission", () => {
         execution: {
           model: "gpt-5.6-luna",
           permissionMode: "full",
+          permissionModeTouched: false,
           reasoningLevel: "low",
           serviceTier: "fast",
           supportsServiceTier: false,
@@ -109,6 +110,7 @@ describe("threadDetailPromptSubmission", () => {
         execution: {
           model: "gpt-5",
           permissionMode: "full",
+          permissionModeTouched: false,
           reasoningLevel: "medium",
           serviceTier: "default",
           supportsServiceTier: true,
@@ -167,6 +169,7 @@ describe("threadDetailPromptSubmission", () => {
         execution: {
           model: "gpt-5",
           permissionMode: "accept-edits",
+          permissionModeTouched: false,
           reasoningLevel: "high",
           serviceTier: "fast",
           supportsServiceTier: false,
@@ -377,4 +380,49 @@ describe("threadDetailPromptSubmission", () => {
       }),
     ).toEqual({ kind: "blocked", reason: "pending-interaction" });
   });
+
+  it.each([
+    [true, { rememberPermissionMode: true }],
+    [false, {}],
+  ])(
+    "asks the server to remember the permission mode only when the user changed it (touched: %s)",
+    (permissionModeTouched, expected) => {
+      const execution = {
+        model: "gpt-5",
+        permissionMode: "full" as const,
+        permissionModeTouched,
+        reasoningLevel: "medium" as const,
+        serviceTier: "default",
+        supportsServiceTier: true,
+        executionInputSources: { permissionMode: "explicit" as const },
+      };
+      expect(
+        buildAutoFollowUpRequest({
+          compactFirst: false,
+          execution,
+          input: textInput,
+          threadId: "thread-1",
+        }),
+      ).toMatchObject(expected);
+      const shortcut = buildFollowUpShortcutRequest({
+        execution,
+        input: textInput,
+        queuedMessages: [],
+        threadId: "thread-1",
+      });
+      expect(
+        shortcut?.kind === "draft" ? shortcut.request : null,
+      ).toMatchObject(expected);
+      if (!permissionModeTouched) {
+        expect(
+          buildAutoFollowUpRequest({
+            compactFirst: false,
+            execution,
+            input: textInput,
+            threadId: "thread-1",
+          }),
+        ).not.toHaveProperty("rememberPermissionMode");
+      }
+    },
+  );
 });

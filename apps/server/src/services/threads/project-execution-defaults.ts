@@ -3,7 +3,11 @@ import {
   getThread,
   upsertProjectExecutionDefaults,
 } from "@bb/db";
-import type { ResolvedThreadExecutionOptions, Thread } from "@bb/domain";
+import type {
+  PermissionMode,
+  ResolvedThreadExecutionOptions,
+  Thread,
+} from "@bb/domain";
 import type { AppDeps } from "../../types.js";
 import type {
   ThreadCreateServiceRequest,
@@ -33,6 +37,7 @@ interface ResolveProjectExecutionDefaultsForCreateArgs {
 
 interface ResolvedProjectExecutionDefaultsForCreate {
   defaultModel: string | null;
+  defaultPermissionMode: PermissionMode | null;
   providerId: string;
   providerFallbackCandidates: readonly string[];
   requestedModel: string | null;
@@ -157,6 +162,10 @@ export function resolveProjectExecutionDefaultsForCreate(
       projectDefaults: storedDefaults,
       providerId,
     }).model,
+    defaultPermissionMode:
+      parent === null && storedDefaults !== null
+        ? storedDefaults.permissionMode
+        : null,
     providerId,
     providerFallbackCandidates,
     requestedModel: requestedModel ?? null,

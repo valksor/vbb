@@ -24,6 +24,11 @@ export interface UpsertProjectExecutionDefaultsArgs extends GetProjectExecutionD
   serviceTier: ServiceTier;
 }
 
+export interface SetProjectDefaultPermissionModeArgs extends GetProjectExecutionDefaultsArgs {
+  execution: Omit<UpsertProjectExecutionDefaultsArgs, "permissionMode" | "projectId">;
+  permissionMode: PermissionMode;
+}
+
 export function getProjectExecutionDefaults(
   db: DbConnection,
   args: GetProjectExecutionDefaultsArgs,
@@ -109,4 +114,39 @@ export function upsertProjectExecutionDefaults(
     .get();
 
   return row;
+}
+
+export function setProjectDefaultPermissionMode(
+  db: DbConnection,
+  args: SetProjectDefaultPermissionModeArgs,
+): boolean {
+  return db.transaction((tx) => {
+    const existing = tx
+      .select({ permissionMode: projectExecutionDefaults.permissionMode })
+      .from(projectExecutionDefaults)
+      .where(eq(projectExecutionDefaults.projectId, args.projectId))
+      .get();
+    if (existing === undefined) {
+      tx.insert(projectExecutionDefaults)
+        .values({
+          projectId: args.projectId,
+          providerId: args.execution.providerId,
+          model: args.execution.model,
+          reasoningLevel: args.execution.reasoningLevel,
+          permissionMode: args.permissionMode,
+          serviceTier: args.execution.serviceTier,
+          updatedAt: Date.now(),
+        })
+        .run();
+      return true;
+    }
+    if (existing.permissionMode === args.permissionMode) {
+      return false;
+    }
+    tx.update(projectExecutionDefaults)
+      .set({ permissionMode: args.permissionMode, updatedAt: Date.now() })
+      .where(eq(projectExecutionDefaults.projectId, args.projectId))
+      .run();
+    return true;
+  }, { behavior: "immediate" });
 }

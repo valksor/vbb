@@ -26,6 +26,7 @@ export interface SendQueuedMessageByIdRequest {
 interface ThreadExecutionSelection {
   model: string;
   permissionMode: PermissionMode;
+  permissionModeTouched: boolean;
   reasoningLevel: ReasoningLevel;
   serviceTier: ServiceTier | undefined;
   supportsServiceTier: boolean;
@@ -38,6 +39,7 @@ interface SharedThreadExecutionRequestFields {
   model?: string;
   permissionMode?: PermissionMode;
   reasoningLevel?: ReasoningLevel;
+  rememberPermissionMode?: true;
   serviceTier?: ServiceTier;
   executionInputSources?: ExistingThreadExecutionInputSources;
 }
@@ -280,6 +282,9 @@ function buildSharedThreadExecutionRequestFields(
       : {}),
     reasoningLevel: execution.reasoningLevel,
     permissionMode: execution.permissionMode,
+    ...(execution.permissionModeTouched
+      ? { rememberPermissionMode: true }
+      : {}),
     executionInputSources: execution.executionInputSources,
   };
 }

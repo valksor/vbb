@@ -8,7 +8,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sdk } from "@/lib/sdk";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
-import type { ProviderModelCatalogScope } from "@bb/domain";
+import type { PermissionMode, ProviderModelCatalogScope } from "@bb/domain";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   hostsQueryKey,
@@ -1209,7 +1209,7 @@ describe("useThreadCreationOptions", () => {
       expect(result.current.selectedModel).toBe("global-model");
       expect(result.current.serviceTier).toBe("default");
       expect(result.current.reasoningLevel).toBe("high");
-      expect(result.current.permissionMode).toBe("accept-edits");
+      expect(result.current.permissionMode).toBe("full");
       expect(result.current.environmentSelectionValue).toBe(
         "provider:project-checkout",
       );
@@ -1896,5 +1896,96 @@ describe("useThreadCreationOptions", () => {
         environmentId: "env-remote",
       });
     });
+  });
+});
+
+describe("useThreadCreationOptions new-thread permission mode", () => {
+  function renderNewThread(initialPermissionMode?: PermissionMode) {
+    const { wrapper } = createQueryClientTestHarness();
+    return renderHook(
+      ({ initialPermissionMode }: { initialPermissionMode?: PermissionMode }) =>
+        useThreadCreationOptions({
+          scope: "new-thread",
+          preferenceProjectId: PROJECT_ID,
+          resetKey: PROJECT_ID,
+          initialProviderId: GLOBAL_PROVIDER_ID,
+          initialModel: "global-model",
+          initialReasoningLevel: "high",
+          ...(initialPermissionMode === undefined
+            ? {}
+            : { initialPermissionMode }),
+        }),
+      { wrapper, initialProps: { initialPermissionMode } },
+    );
+  }
+
+  it("shows the server default over an old browser auto key and leaves the server to apply it", async () => {
+    window.localStorage.setItem("bb.promptbox.permission-mode", "auto");
+    const { result } = renderNewThread("full");
+
+    await waitFor(() => {
+      expect(result.current.selectedModel).toBe("global-model");
+    });
+    expect(result.current.permissionMode).toBe("full");
+    expect(result.current.executionInputSources.permissionMode).toBeUndefined();
+  });
+
+  it("shows auto for a project with no saved mode", async () => {
+    const { result } = renderNewThread();
+
+    await waitFor(() => {
+      expect(result.current.selectedModel).toBe("global-model");
+    });
+    expect(result.current.permissionMode).toBe("auto");
+    expect(result.current.executionInputSources.permissionMode).toBeUndefined();
+  });
+
+  it("stores no permission mode in the browser when the user picks one", async () => {
+    const { result } = renderNewThread("auto");
+
+    act(() => {
+      result.current.setPermissionMode("full");
+    });
+
+    expect(result.current.permissionMode).toBe("full");
+    expect(result.current.executionInputSources.permissionMode).toBe(
+      "explicit",
+    );
+    expect(window.localStorage.getItem("bb.promptbox.permission-mode")).toBe(
+      null,
+    );
+    expect(window.sessionStorage.getItem("bb.promptbox.permission-mode")).toBe(
+      null,
+    );
+  });
+
+  it("re-seeds an untouched composer when the saved default changes", async () => {
+    const { result, rerender } = renderNewThread("auto");
+    await waitFor(() => {
+      expect(result.current.selectedModel).toBe("global-model");
+    });
+    expect(result.current.permissionMode).toBe("auto");
+
+    rerender({ initialPermissionMode: "full" });
+
+    expect(result.current.permissionMode).toBe("full");
+    expect(result.current.executionInputSources.permissionMode).toBeUndefined();
+  });
+
+  it("keeps a touched composer when the saved default changes", async () => {
+    const { result, rerender } = renderNewThread("auto");
+    await waitFor(() => {
+      expect(result.current.selectedModel).toBe("global-model");
+    });
+
+    act(() => {
+      result.current.setPermissionMode("accept-edits");
+    });
+    rerender({ initialPermissionMode: "full" });
+
+    expect(result.current.permissionMode).toBe("accept-edits");
+    expect(result.current.executionInputSources.permissionMode).toBe(
+      "explicit",
+    );
   });
 });

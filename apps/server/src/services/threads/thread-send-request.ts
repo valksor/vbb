@@ -15,6 +15,7 @@ import { assertThreadHostAcceptsWork } from "./thread-host-admission.js";
 import { runWithTurnTrace } from "../system/turn-trace.js";
 import { assertProviderAcceptsPromptActions } from "../providers/provider-plan-command.js";
 import { clearEnterWorktreeContinuationsAfterSend } from "./worktree-promotion.js";
+import { rememberPermissionModeFromSend } from "./remember-permission-mode.js";
 
 interface AcceptThreadSendRequestArgs {
   payload: SendMessageRequest;
@@ -89,6 +90,7 @@ export async function acceptThreadSendRequest(
         trigger: "user",
       }),
   );
+  rememberPermissionModeFromSend(deps, { payload, thread: args.thread });
   if (outcome.kind === "dispatched") {
     clearEnterWorktreeContinuationsAfterSend(deps, args.thread.id);
     return {

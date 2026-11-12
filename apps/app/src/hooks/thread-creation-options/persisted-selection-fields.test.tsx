@@ -8,7 +8,6 @@ import {
   usePromptBoxEnvironmentPreference,
   usePromptBoxMachinePreference,
   usePromptBoxModelPreference,
-  usePromptBoxPermissionModePreference,
   usePromptBoxProviderPreference,
   usePromptBoxReasoningLevelPreference,
   usePromptBoxServiceTierPreference,
@@ -24,37 +23,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderPermissionModePreference() {
-  const store = createStore();
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <Provider store={store}>{children}</Provider>
-  );
-  return renderHook(() => usePromptBoxPermissionModePreference(), { wrapper });
-}
-
-describe("usePromptBoxPermissionModePreference", () => {
-  it("migrates a stored legacy workspace-write preference to accept-edits", () => {
-    window.localStorage.setItem(
-      "bb.promptbox.permission-mode",
-      "workspace-write",
-    );
-    const { result } = renderPermissionModePreference();
-    expect(result.current.value).toBe("accept-edits");
-  });
-
-  it("drops a stored legacy readonly preference instead of widening it", () => {
-    window.localStorage.setItem("bb.promptbox.permission-mode", "readonly");
-    const { result } = renderPermissionModePreference();
-    expect(result.current.value).toBe("");
-  });
-
-  it("keeps a stored current preset", () => {
-    window.localStorage.setItem("bb.promptbox.permission-mode", "auto");
-    const { result } = renderPermissionModePreference();
-    expect(result.current.value).toBe("auto");
-  });
-});
-
 function renderSelections(projectId = "project-a") {
   const store = createStore();
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -68,7 +36,6 @@ function renderSelections(projectId = "project-a") {
         model: usePromptBoxModelPreference(provider.value),
         reasoning: usePromptBoxReasoningLevelPreference(provider.value),
         serviceTier: usePromptBoxServiceTierPreference(provider.value),
-        permission: usePromptBoxPermissionModePreference(),
         environment: usePromptBoxEnvironmentPreference(projectId),
         machine: usePromptBoxMachinePreference(projectId),
       };
@@ -107,12 +74,6 @@ const selections = [
     key: "bb.promptbox.service-tier-codex-1",
     initial: "fast",
     remote: "default",
-  },
-  {
-    field: "permission",
-    key: "bb.promptbox.permission-mode",
-    initial: "auto",
-    remote: "accept-edits",
   },
   {
     field: "environment",
