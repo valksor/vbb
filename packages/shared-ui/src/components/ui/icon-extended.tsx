@@ -120,6 +120,7 @@ import SquareDotIcon from "@hugeicons/core-free-icons/SquareDotIcon";
 import MinusSignSquareIcon from "@hugeicons/core-free-icons/MinusSignSquareIcon";
 import SquareArrowRight01Icon from "@hugeicons/core-free-icons/SquareArrowRight01Icon";
 import { type ExtendedIconMap, registerExtendedIcons } from "./icon-registry";
+import { VALKSOR_EXTENDED_ICONS } from "./icon-extended.fork";
 
 const PaletteStrokeRoundedIcon: IconSvgElement = [
   [
@@ -350,6 +351,7 @@ export const EXTENDED_ICON_MAP: ExtendedIconMap = {
   UserRound: UserIcon,
   ZoomIn: ZoomInAreaIcon,
   ZoomOut: ZoomOutAreaIcon,
+  ...VALKSOR_EXTENDED_ICONS,
 };
 
 registerExtendedIcons(EXTENDED_ICON_MAP);

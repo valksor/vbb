@@ -3,12 +3,18 @@ import {
   filterSettingsNavSections,
   resolveSettingsRoute,
 } from "./settings-nav";
+import { SETTINGS_NAV_SECTIONS } from "./settings-sections";
 
 describe("resolveSettingsRoute", () => {
   it.each([
     {
       pathname: "/settings/providers",
       activeSection: "providers",
+      hasUnknownSection: false,
+    },
+    {
+      pathname: "/settings/valksor",
+      activeSection: "valksor",
       hasUnknownSection: false,
     },
     {
@@ -48,5 +54,11 @@ describe("filterSettingsNavSections", () => {
     const ids = filterSettingsNavSections(input).map((section) => section.id);
     expect(ids.includes("files")).toBe(showsFiles);
     expect(ids).toContain("archived");
+    expect(ids).toContain("valksor");
+  });
+
+  it("places Valksor right after General", () => {
+    const ids = SETTINGS_NAV_SECTIONS.map((section) => section.id);
+    expect(ids.indexOf("valksor")).toBe(ids.indexOf("general") + 1);
   });
 });

@@ -3,7 +3,9 @@
 
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import type { InstalledPlugin } from "@bb/server-contract";
 import {
+  pluginListQueryKey,
   systemCliCommandQueryKey,
   systemConfigQueryKey,
 } from "@/hooks/queries/query-keys";
@@ -11,9 +13,13 @@ import {
   resetPluginSlotStoreForTest,
   setPluginSlotRegistrations,
 } from "@/lib/plugin-slots";
-import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
+import {
+  makeInstalledPlugin,
+  makePluginRegistrationSet,
+} from "@/test/fixtures/plugins";
 import { makeSystemConfig } from "@/test/fixtures/system-config";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
+import { CLAUDE_CODE_PLUGIN_ID } from "./claude-code-plugin.fork";
 import { useSettingsSearchConditions } from "./useSettingsSearchConditions";
 
 const LOCAL_URL = "http://localhost:3000/";
@@ -22,6 +28,7 @@ function renderConditions(args: {
   cliCommandSupported: boolean;
   performanceDiagnosticsAvailable: boolean;
   telemetryAvailable?: boolean | "absent";
+  plugins?: InstalledPlugin[];
 }): string[] {
   const { queryClient, wrapper } = createQueryClientTestHarness({
     queries: { staleTime: Infinity },
@@ -36,6 +43,7 @@ function renderConditions(args: {
   });
   if (args.telemetryAvailable === "absent") delete config.telemetryAvailable;
   queryClient.setQueryData(systemConfigQueryKey(), config);
+  queryClient.setQueryData(pluginListQueryKey(true), args.plugins ?? []);
   queryClient.setQueryData(systemCliCommandQueryKey(), {
     installedPath: null,
     onPath: false,
@@ -121,6 +129,29 @@ describe("useSettingsSearchConditions", () => {
           telemetryAvailable,
         }),
       ).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["enabled", [makeInstalledPlugin({ id: CLAUDE_CODE_PLUGIN_ID })], true],
+    [
+      "disabled",
+      [makeInstalledPlugin({ enabled: false, id: CLAUDE_CODE_PLUGIN_ID })],
+      false,
+    ],
+    ["absent", [makeInstalledPlugin({ id: "other-plugin" })], false],
+  ] as const)(
+    "meets the claudeCodeProfiles condition only for an enabled Claude Code plugin (%s)",
+    (_name, plugins, expected) => {
+      jsdom.reconfigure({ url: LOCAL_URL });
+
+      const conditions = renderConditions({
+        cliCommandSupported: false,
+        performanceDiagnosticsAvailable: false,
+        plugins: [...plugins],
+      });
+
+      expect(conditions.includes("claudeCodeProfiles")).toBe(expected);
     },
   );
 });

@@ -348,9 +348,9 @@ kinds need their own indicator.
 
 **What it does.** `status({ signal? })` reads `GET /cold-storage/status`, `settings({ signal? })` reads `GET /cold-storage/settings`, and `updateSettings({ enabled?, moveAfterDays?, signal? })` sends `PATCH /cold-storage/settings`. The settings are `enabled` (default `false`) and `moveAfterDays` (a whole number from 1 to 3650, or `null` for Never; default 7). The server validates them at the route and rejects unknown keys, an empty update and out-of-range values with HTTP 400. The status reports the eligible, pending and cold thread counts, the last move failure with its category, thread and attempts, the next retry time, logical bytes moved and restored, bytes the database file shrank after moves, the auto vacuum mode, and the separate sizes of the database, its WAL, free pages, live cold files and obsolete cold files.
 
-**Core callers.** The core Settings → Archived threads controls (`apps/app/src/components/settings/ColdStorageSettings.fork.tsx`) and `bb settings cold-storage` (`apps/cli/src/commands/settings-cold-storage.fork.ts`), which call this same area. The server's background mover reads the same settings through `getColdStoragePolicy`.
+**Core callers.** The core Settings → Valksor controls (`apps/app/src/components/settings/ColdStorageSettings.fork.tsx`) and `bb settings cold-storage` (`apps/cli/src/commands/settings-cold-storage.fork.ts`), which call this same area. The server's background mover reads the same settings through `getColdStoragePolicy`.
 
-**Stabilization criteria.** The settings controls live in core Settings → Archived threads and `bb settings cold-storage`; that placement is decided. Decide whether the status fields (especially `returnedBytes` and the separate file sizes) belong in the stable contract, and whether the mover needs a manual "run now" operation. Then run the audit, rename project-wide, and remove this entry.
+**Stabilization criteria.** The settings controls live in the core Settings → Valksor tab and `bb settings cold-storage`; that placement is decided. Decide whether the status fields (especially `returnedBytes` and the separate file sizes) belong in the stable contract, and whether the mover needs a manual "run now" operation. Then run the audit, rename project-wide, and remove this entry.
 
 ## `bb.sdk.threads.experimental_restoreHistory`
 

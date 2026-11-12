@@ -32,7 +32,7 @@ Before a migrating start, vbb copies the database. With cold storage on, the cop
 
 Cold storage settings
 
-Cold storage moves an archived thread's stored history out of the main database after a retention period. It is a core server setting: turn it on in Settings → Archived threads, or with these commands. Unlike the local-only commands above, they need a running server and use the server address of the CLI.
+Cold storage moves an archived thread's stored history out of the main database after a retention period. It is a core server setting: turn it on in Settings → Valksor, or with these commands. Unlike the local-only commands above, they need a running server and use the server address of the CLI.
 
   bb settings cold-storage [show]         Show the settings, counts, last failure, and file sizes
   bb settings cold-storage set            Change the settings; pass at least one flag

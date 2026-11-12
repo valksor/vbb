@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { PERSONAL_PROJECT_ID, type Host, type ProviderInfo } from "@bb/domain";
 import type {
   ColdStorageStatusResponse,
+  InstalledPlugin,
   SidebarBootstrapResponse,
   SystemAiServicesResponse,
   SystemVersionResponse,
@@ -336,7 +337,10 @@ export function SettingsUpdatesStory() {
   );
 }
 
-function createSettingsStoryQueryClient(hosts: Host[] = SETTINGS_STORY_HOSTS) {
+function createSettingsStoryQueryClient(
+  hosts: Host[] = SETTINGS_STORY_HOSTS,
+  plugins: InstalledPlugin[] = [],
+) {
   const queryClient = createAppQueryClient({
     showMutationErrorToasts: false,
     defaultOptions: {
@@ -385,7 +389,7 @@ function createSettingsStoryQueryClient(hosts: Host[] = SETTINGS_STORY_HOSTS) {
     hostProviderCliStatusQueryKey(HOST_IDS.remote),
     remoteProviderStatus,
   );
-  queryClient.setQueryData(pluginListQueryKey(true), []);
+  queryClient.setQueryData(pluginListQueryKey(true), plugins);
   queryClient.setQueryData(serverMoveStatusQueryKey(), {
     move: null,
     lastMove: null,
@@ -397,18 +401,25 @@ function createSettingsStoryQueryClient(hosts: Host[] = SETTINGS_STORY_HOSTS) {
   return queryClient;
 }
 
+const NO_SETTINGS_STORY_PLUGINS: InstalledPlugin[] = [];
+
 export function SettingsStoryFixtures({
   children,
   hosts = SETTINGS_STORY_HOSTS,
+  plugins = NO_SETTINGS_STORY_PLUGINS,
 }: {
   children: ReactNode;
   hosts?: Host[];
+  plugins?: InstalledPlugin[];
 }) {
-  const [queryClient] = useState(() => createSettingsStoryQueryClient(hosts));
+  const [queryClient] = useState(() =>
+    createSettingsStoryQueryClient(hosts, plugins),
+  );
   useEffect(() => {
     queryClient.setQueryData(hostsQueryKey(), hosts);
     queryClient.setQueryData(hostsQueryKey(true), hosts);
-  }, [hosts, queryClient]);
+    queryClient.setQueryData(pluginListQueryKey(true), plugins);
+  }, [hosts, plugins, queryClient]);
   return (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );

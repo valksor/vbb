@@ -3,14 +3,19 @@
 
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import type { InstalledPlugin } from "@bb/server-contract";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@bb/shared-ui/tooltip";
 import {
   resetPluginSlotStoreForTest,
   setPluginSlotRegistrations,
 } from "@/lib/plugin-slots";
-import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
+import {
+  makeInstalledPlugin,
+  makePluginRegistrationSet,
+} from "@/test/fixtures/plugins";
 import { FullPage } from "@/views/SettingsView.stories";
+import { CLAUDE_CODE_PLUGIN_ID } from "./claude-code-plugin.fork";
 import { SETTINGS_SEARCH_INDEX } from "./settings-search";
 import {
   getSettingsSectionRoutePath,
@@ -59,11 +64,14 @@ function registerReplacementPlugin() {
   );
 }
 
-function renderSection(section: SettingsNavSection) {
+function renderSection(
+  section: SettingsNavSection,
+  plugins?: InstalledPlugin[],
+) {
   render(
     <MemoryRouter initialEntries={[getSettingsSectionRoutePath(section.id)]}>
       <TooltipProvider>
-        <FullPage />
+        <FullPage {...(plugins === undefined ? {} : { plugins })} />
       </TooltipProvider>
     </MemoryRouter>,
   );
@@ -106,7 +114,9 @@ describe("settings search index", () => {
     async (section) => {
       jsdom.reconfigure({ url: REMOTE_URL });
       registerReplacementPlugin();
-      renderSection(section);
+      renderSection(section, [
+        makeInstalledPlugin({ id: CLAUDE_CODE_PLUGIN_ID }),
+      ]);
 
       const titles = SETTINGS_SEARCH_INDEX[section.id].settings.map(
         (setting) => setting.title,

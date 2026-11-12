@@ -52,7 +52,7 @@ Listing:
     --by <dimension>                       Group the count by host, provider, or project
 
   Archived threads can move their stored history to cold storage after the
-  retention period set in Settings → Archived threads or with
+  retention period set in Settings → Valksor or with
   `bb settings cold-storage`. Reading a cold thread's
   history loads it back automatically; the first read answers
   `history_not_loaded` or `restore_in_progress` (HTTP 503) while the restore

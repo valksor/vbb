@@ -2,6 +2,7 @@ import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import type { IconName } from "@bb/shared-ui/icon";
 import { getPluginConfigurationRoutePath } from "@/lib/route-paths";
 import type { PluginSettingsEntry } from "./plugin-settings-entries";
+import { VALKSOR_SETTINGS_SEARCH_INDEX } from "./settings-search.fork";
 import {
   getSettingsSectionRoutePath,
   type SettingsNavSection,
@@ -9,6 +10,7 @@ import {
 } from "./settings-sections";
 
 export type SettingsSearchCondition =
+  | "claudeCodeProfiles"
   | "cliCommand"
   | "composers"
   | "desktopBrowser"
@@ -29,7 +31,7 @@ interface SettingsSearchSetting {
   when?: SettingsSearchCondition;
 }
 
-interface SettingsSearchSection {
+export interface SettingsSearchSection {
   keywords: readonly string[];
   settings: readonly SettingsSearchSetting[];
 }
@@ -38,6 +40,7 @@ export const SETTINGS_SEARCH_INDEX: Record<
   SettingsSectionId,
   SettingsSearchSection
 > = {
+  ...VALKSOR_SETTINGS_SEARCH_INDEX,
   general: {
     keywords: ["preferences"],
     settings: [
@@ -48,17 +51,6 @@ export const SETTINGS_SEARCH_INDEX: Record<
       {
         title: "Default thread followup behavior",
         keywords: ["enter", "steer", "queue", "follow-up"],
-      },
-      {
-        title: "Quick replies",
-        keywords: [
-          "continue",
-          "canned",
-          "messages",
-          "composer",
-          "alias",
-          "label",
-        ],
       },
       {
         title: "Thread archive confirmation",
@@ -293,16 +285,7 @@ export const SETTINGS_SEARCH_INDEX: Record<
   },
   archived: {
     keywords: ["archive", "restore", "unarchive"],
-    settings: [
-      {
-        title: "Move archived history to cold storage",
-        keywords: ["cold storage", "database size", "history", "bb.db"],
-      },
-      {
-        title: "Move archived history after",
-        keywords: ["cold storage", "retention", "days"],
-      },
-    ],
+    settings: [],
   },
 };
 

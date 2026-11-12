@@ -60,7 +60,7 @@ import { SidebarThreadListSetting } from "@/components/settings/SidebarThreadLis
 import { SidebarNavigationProviderSetting } from "@/components/settings/SidebarNavigationProviderSetting";
 import { SidebarFooterSettings } from "@/components/settings/SidebarFooterSettings";
 import { SplitDimmingSetting } from "@/components/settings/SplitDimmingSetting";
-import { QuickRepliesSetting } from "@/components/settings/QuickRepliesSetting";
+import { ValksorSettingsSection } from "@/components/settings/ValksorSettingsSection.fork";
 import { useRunCommandTargetPreferenceControl } from "./run-command-target-preference.fork";
 import { useSettingsNavState } from "@/components/settings/settings-nav";
 import { useRevealSettingsSearchTarget } from "@/components/settings/useRevealSettingsSearchTarget";
@@ -397,7 +397,7 @@ const FILE_TARGET_PREFERENCE: LocalOpenTargetPreferenceDefinition = {
   label: "File default",
 };
 
-function LocalOpenTargetPreferenceControl({
+export function LocalOpenTargetPreferenceControl({
   definition,
   onTargetChange,
   preferredTargetId,
@@ -522,7 +522,6 @@ export function LocalOpenTargetSettingsSection({
   targets,
 }: LocalOpenTargetSettingsSectionProps) {
   const [accessRequestPending, setAccessRequestPending] = useState(false);
-  const runCommandPreference = useRunCommandTargetPreferenceControl();
 
   if (accessState === "unavailable") {
     return null;
@@ -603,10 +602,6 @@ export function LocalOpenTargetSettingsSection({
           definition={FILE_TARGET_PREFERENCE}
           onTargetChange={onFileTargetChange}
           preferredTargetId={fileTargetId}
-          targets={targets}
-        />
-        <LocalOpenTargetPreferenceControl
-          {...runCommandPreference}
           targets={targets}
         />
       </div>
@@ -977,8 +972,6 @@ export function GeneralSettingsSection({
             </DropdownMenu>
           </SettingsWithControl>
 
-          <QuickRepliesSetting />
-
           <SettingsWithControl
             label="Thread archive confirmation"
             description="Ask before archiving a thread with unarchived child threads."
@@ -1313,6 +1306,7 @@ export function SettingsView() {
   const { workspaceOpenTargets } = useWorkspaceOpenTargets({
     enabled: hasDaemon,
   });
+  const runCommandPreference = useRunCommandTargetPreferenceControl();
   const [directoryTargetId, setDirectoryTargetId] =
     useWorkspaceOpenTargetPreference(workspaceOpenTargets);
   const [fileTargetId, setFileTargetId] =
@@ -1430,6 +1424,19 @@ export function SettingsView() {
         />
         <FileOpenersSettingsSection />
       </>
+    );
+  } else if (activeSection === "valksor") {
+    content = (
+      <ValksorSettingsSection
+        accessState={accessState}
+        hasDaemon={hasDaemon}
+        terminalControl={
+          <LocalOpenTargetPreferenceControl
+            {...runCommandPreference}
+            targets={workspaceOpenTargets}
+          />
+        }
+      />
     );
   } else if (activeSection === "projects") {
     content = <ProjectsSettingsSection />;

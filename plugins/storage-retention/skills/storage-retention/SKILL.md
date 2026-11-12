@@ -131,4 +131,4 @@ in its result so the UI can ask for confirmation.
 
 ## Cold storage for archived history
 
-Cold storage is a core feature in Settings → Archived threads and `bb settings cold-storage`; see `bb guide maintenance`. This plugin has no cold storage control or command.
+Cold storage is a core feature in Settings → Valksor and `bb settings cold-storage`; see `bb guide maintenance`. This plugin has no cold storage control or command.

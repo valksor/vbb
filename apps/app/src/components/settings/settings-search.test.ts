@@ -147,6 +147,66 @@ describe("searchSettings", () => {
   });
 });
 
+describe("Valksor settings search", () => {
+  it.each([
+    ["quick replies", "Quick replies"],
+    ["cold storage", "Move archived history to cold storage"],
+    ["terminal default", "Terminal default"],
+  ])("finds %s on the Valksor page", (query, title) => {
+    const items = buildSettingsSearchItems({
+      conditions: new Set(["filePreferences"]),
+      pluginEntries: [],
+      pluginSettings: [],
+      sections: SETTINGS_NAV_SECTIONS,
+    });
+    expect(searchTitles(query, items)).toContain(`Valksor › ${title}`);
+    expect(
+      searchTitles(query, items).filter(
+        (entry) => !entry.startsWith("Valksor"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("offers the profiles row only while the Claude Code plugin is enabled", () => {
+    const titles = (conditions: "claudeCodeProfiles"[]) =>
+      searchTitles(
+        "claude code profiles",
+        buildSettingsSearchItems({
+          conditions: new Set(conditions),
+          pluginEntries: [],
+          pluginSettings: [],
+          sections: SETTINGS_NAV_SECTIONS,
+        }),
+      );
+
+    expect(titles([])).toEqual([]);
+    expect(titles(["claudeCodeProfiles"])).toEqual([
+      "Valksor › Claude Code profiles",
+    ]);
+  });
+
+  it("offers the terminal row only while file preferences are available", () => {
+    const titles = (conditions: "filePreferences"[]) =>
+      searchTitles(
+        "terminal default",
+        buildSettingsSearchItems({
+          conditions: new Set(conditions),
+          pluginEntries: [],
+          pluginSettings: [],
+          sections: SETTINGS_NAV_SECTIONS,
+        }),
+      );
+
+    expect(titles([])).toEqual([]);
+    expect(titles(["filePreferences"])).toEqual(["Valksor › Terminal default"]);
+  });
+
+  it("matches the section by its fork keywords", () => {
+    expect(searchTitles("valksor")[0]).toBe("Valksor");
+    expect(searchTitles("vbb")).toContain("Valksor");
+  });
+});
+
 describe("buildSettingsSearchItems", () => {
   it("offers a conditional setting only while its row is on the page", () => {
     const titles = (conditions: ("desktopBrowser" | "diffRenderers")[]) =>

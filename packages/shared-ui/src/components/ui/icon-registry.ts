@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { IconSvgElement } from "@hugeicons/react";
+import { VALKSOR_EXTENDED_ICON_NAMES } from "./icon-extended.fork";
 
 export const EXTENDED_ICON_NAMES = [
   "AiBrain01",
@@ -126,6 +127,7 @@ export const EXTENDED_ICON_NAMES = [
   "UserRound",
   "ZoomIn",
   "ZoomOut",
+  ...VALKSOR_EXTENDED_ICON_NAMES,
 ] as const;
 
 export type ExtendedIconName = (typeof EXTENDED_ICON_NAMES)[number];

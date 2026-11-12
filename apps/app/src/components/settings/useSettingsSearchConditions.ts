@@ -7,6 +7,7 @@ import { useLocalHostDaemonAccess } from "@/hooks/useHostDaemon";
 import { isDesktopBrowserAvailable } from "@/lib/bb-desktop";
 import { localhostLinkRewriteDescription } from "@/lib/localhost-link-rewrite-description";
 import { usePluginSlotKind } from "@/lib/plugin-slots";
+import { useClaudeCodePluginEnabled } from "./claude-code-plugin.fork";
 import type { SettingsSearchCondition } from "./settings-search";
 
 export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchCondition> {
@@ -42,9 +43,11 @@ export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchConditi
   const hasThreadLists = threadLists.length > 0;
   const hasSidebarNavigations = experimentalSidebarNavigations.length > 0;
   const hasFilePreferences = accessState !== "unavailable";
+  const hasClaudeCodeProfiles = useClaudeCodePluginEnabled();
 
   return useMemo(() => {
     const conditions: [SettingsSearchCondition, boolean][] = [
+      ["claudeCodeProfiles", hasClaudeCodeProfiles],
       ["cliCommand", cliCommandSupported],
       ["composers", hasComposers],
       ["desktopBrowser", desktopBrowserAvailable],
@@ -63,6 +66,7 @@ export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchConditi
       conditions.flatMap(([condition, met]) => (met ? [condition] : [])),
     );
   }, [
+    hasClaudeCodeProfiles,
     cliCommandSupported,
     desktopBrowserAvailable,
     hasComposers,

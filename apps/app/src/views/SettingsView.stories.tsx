@@ -16,6 +16,7 @@ import type {
   WorkspaceOpenTarget,
   WorkspaceOpenTargetId,
 } from "@bb/host-daemon-contract";
+import type { InstalledPlugin } from "@bb/server-contract";
 import { VoiceInputSettingsSectionContent } from "@/components/settings/VoiceInputSettingsSection";
 import { AiServicesSettingsSection } from "@/components/settings/AiServicesSettingsSection";
 import { ArchivedThreadsSettingsSection } from "@/components/settings/ArchivedThreadsSettingsSection";
@@ -26,6 +27,10 @@ import { MarketplacesSettingsSection } from "@/components/settings/MarketplacesS
 import { MachineEnvironmentSettings } from "@/components/settings/MachineEnvironmentSettings";
 import { MachinesSettingsSection } from "@/components/settings/MachinesSettingsSection";
 import { ProjectsSettingsSection } from "@/components/settings/ProjectsSettingsSection";
+import { CLAUDE_CODE_PLUGIN_ID } from "@/components/settings/claude-code-plugin.fork";
+import { ValksorSettingsSection } from "@/components/settings/ValksorSettingsSection.fork";
+import { makeInstalledPlugin } from "@/test/fixtures/plugins";
+import { useRunCommandTargetPreferenceControl } from "./run-command-target-preference.fork";
 import {
   SettingsStoryChrome,
   type SettingsStoryRoute,
@@ -47,6 +52,7 @@ import {
   PrivacySettingsSection,
   ExperimentsSettingsSection,
   GeneralSettingsSection,
+  LocalOpenTargetPreferenceControl,
   LocalOpenTargetSettingsSection,
   type LocalOpenTargetSettingsSectionProps,
 } from "./SettingsView";
@@ -90,6 +96,7 @@ const terminalTarget: WorkspaceOpenTarget = {
     openDirectory: true,
     openFile: false,
     openFileAtLine: false,
+    runCommand: true,
   },
   id: "terminal",
   label: "Terminal",
@@ -314,6 +321,22 @@ function FilePreferencesStory() {
   );
 }
 
+function ValksorSettingsStory() {
+  const runCommandPreference = useRunCommandTargetPreferenceControl();
+  return (
+    <ValksorSettingsSection
+      accessState="available"
+      hasDaemon={true}
+      terminalControl={
+        <LocalOpenTargetPreferenceControl
+          {...runCommandPreference}
+          targets={connectedTargets}
+        />
+      }
+    />
+  );
+}
+
 function ExperimentsStory() {
   const [earlyAdopter, setEarlyAdopter] = useState(false);
   const [overrides, setOverrides] = useState<ExperimentUpdates>({});
@@ -382,6 +405,8 @@ function SettingsStoryContent({ route }: { route: SettingsStoryRoute }) {
       return <KeyboardSettingsSection />;
     case "files":
       return <FilePreferencesStory />;
+    case "valksor":
+      return <ValksorSettingsStory />;
     case "projects":
       return <ProjectsSettingsSection />;
     case "machines":
@@ -409,7 +434,7 @@ function SettingsStoryContent({ route }: { route: SettingsStoryRoute }) {
   }
 }
 
-export function FullPage() {
+export function FullPage({ plugins }: { plugins?: InstalledPlugin[] } = {}) {
   const navigate = useNavigate();
   const route = useSettingsStoryRoute();
   const initializedFromStoryPath = useRef(false);
@@ -425,9 +450,21 @@ export function FullPage() {
   }, [navigate]);
 
   return (
-    <SettingsStoryFixtures>
+    <SettingsStoryFixtures {...(plugins === undefined ? {} : { plugins })}>
       <SettingsStoryChrome contentOwnsPageShell={route.kind !== "section"}>
         <SettingsStoryContent route={route} />
+      </SettingsStoryChrome>
+    </SettingsStoryFixtures>
+  );
+}
+
+export function Valksor() {
+  return (
+    <SettingsStoryFixtures
+      plugins={[makeInstalledPlugin({ id: CLAUDE_CODE_PLUGIN_ID })]}
+    >
+      <SettingsStoryChrome activeSection="valksor">
+        <ValksorSettingsStory />
       </SettingsStoryChrome>
     </SettingsStoryFixtures>
   );

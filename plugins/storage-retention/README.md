@@ -98,4 +98,4 @@ recheck the inventory hourly without warning on every thread event. Scan the
 relevant machine to make its storage discoverable; manual clearing still reports
 an unresolved location rather than guessing a machine.
 
-Cold storage for archived history is a core feature, not part of this plugin: use Settings → Archived threads or `bb settings cold-storage`; see `bb guide maintenance`.
+Cold storage for archived history is a core feature, not part of this plugin: use Settings → Valksor or `bb settings cold-storage`; see `bb guide maintenance`.

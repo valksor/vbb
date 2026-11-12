@@ -10,7 +10,11 @@ import { createStore, Provider } from "jotai";
 import type { WorkspaceOpenTarget } from "@bb/host-daemon-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { terminalRunTargetPreferenceAtom } from "@/lib/workspace-open-target-preference.fork";
-import { LocalOpenTargetSettingsSection } from "./SettingsView";
+import { useRunCommandTargetPreferenceControl } from "./run-command-target-preference.fork";
+import {
+  LocalOpenTargetPreferenceControl,
+  LocalOpenTargetSettingsSection,
+} from "./SettingsView";
 
 const vscodeTarget: WorkspaceOpenTarget = {
   capabilities: {
@@ -51,63 +55,53 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderSection({
-  accessState,
-  hasDaemon = false,
-  onRequestAccess = vi.fn(async () => true),
-  targets = [],
+function TerminalDefaultControl({
+  targets,
 }: {
-  accessState:
-    | "available"
-    | "denied"
-    | "permission-required"
-    | "unavailable"
-    | "unsupported";
-  hasDaemon?: boolean;
-  onRequestAccess?: () => Promise<boolean>;
-  targets?: WorkspaceOpenTarget[];
+  targets: WorkspaceOpenTarget[];
 }) {
+  const preference = useRunCommandTargetPreferenceControl();
+  return <LocalOpenTargetPreferenceControl {...preference} targets={targets} />;
+}
+
+function renderTerminalControl(targets: WorkspaceOpenTarget[]) {
   const store = createStore();
   render(
     <Provider store={store}>
-      <LocalOpenTargetSettingsSection
-        accessState={accessState}
-        directoryTargetId={null}
-        fileTargetId={null}
-        hasDaemon={hasDaemon}
-        onDirectoryTargetChange={vi.fn()}
-        onFileTargetChange={vi.fn()}
-        onRequestAccess={onRequestAccess}
-        targets={targets}
-      />
+      <TerminalDefaultControl targets={targets} />
     </Provider>,
   );
-  return { onRequestAccess, store };
+  return { store };
 }
 
 describe("LocalOpenTargetSettingsSection", () => {
-  it("shows the terminal default with the editor preferences when the helper is reachable", () => {
-    renderSection({
-      accessState: "available",
-      hasDaemon: true,
-      targets: [vscodeTarget, terminalTarget, defaultAppTarget],
-    });
+  it("keeps the terminal default out of the file preferences", () => {
+    render(
+      <LocalOpenTargetSettingsSection
+        accessState="available"
+        directoryTargetId={null}
+        fileTargetId={null}
+        hasDaemon={true}
+        onDirectoryTargetChange={vi.fn()}
+        onFileTargetChange={vi.fn()}
+        onRequestAccess={vi.fn(async () => true)}
+        targets={[vscodeTarget, terminalTarget, defaultAppTarget]}
+      />,
+    );
 
     expect(screen.queryByText("Directory default")).not.toBeNull();
     expect(screen.queryByText("File default")).not.toBeNull();
-    expect(screen.queryByText("Terminal default")).not.toBeNull();
-    expect(
-      screen.queryByText("No local terminal can run commands."),
-    ).toBeNull();
-    expect(screen.queryByText("Local editor integration")).toBeNull();
+    expect(screen.queryByText("Terminal default")).toBeNull();
   });
+});
 
+describe("terminal default control", () => {
   it("lists only run-capable targets in the terminal dropdown", async () => {
-    const { store } = renderSection({
-      accessState: "available",
-      hasDaemon: true,
-      targets: [vscodeTarget, terminalTarget, defaultAppTarget],
-    });
+    const { store } = renderTerminalControl([
+      vscodeTarget,
+      terminalTarget,
+      defaultAppTarget,
+    ]);
 
     fireEvent.pointerDown(
       screen.getByRole("button", { name: "Terminal default" }),
@@ -132,11 +126,7 @@ describe("LocalOpenTargetSettingsSection", () => {
   });
 
   it("reports the terminal dropdown unavailable without run-capable targets", async () => {
-    renderSection({
-      accessState: "available",
-      hasDaemon: true,
-      targets: [vscodeTarget],
-    });
+    renderTerminalControl([vscodeTarget]);
 
     fireEvent.pointerDown(
       screen.getByRole("button", { name: "Terminal default" }),

@@ -272,7 +272,7 @@ vbb thread-list prefs reset projectGroups
 
 Cold storage moves an archived thread's stored events out of the main database
 into a compressed file under `<data dir>/cold-history/`, after a retention
-period. It is a core server setting that Settings → Archived threads edits.
+period. It is a core server setting that Settings → Valksor edits.
 
 | Setting | Default | Value |
 | --- | --- | --- |
