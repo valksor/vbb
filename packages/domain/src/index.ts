@@ -25,6 +25,7 @@ export * from "./legacy-image-generation.js";
 export * from "./lifecycle-diagram.js";
 export * from "./number-utils.js";
 export * from "./pending-interactions.js";
+export * from "./pending-interaction-kind.fork.js";
 export * from "./legacy-thread-events.js";
 export * from "./plugin-icon.js";
 export * from "./plugin-metadata.js";
@@ -61,6 +62,8 @@ export * from "./terminal.js";
 export * from "./thread-dynamic-context.js";
 export * from "./thread-event-scope.js";
 export * from "./thread-events.js";
+export * from "./thread-execution-report.js";
+export * from "./provider-turn-watchdog.js";
 export * from "./thread-git-diff.js";
 export * from "./started-on-behalf-of.js";
 export * from "./thread-create-origin.js";
@@ -74,11 +77,13 @@ export * from "./thread-timeline-model-fallback.js";
 export * from "./thread-timeline-pending-todos.js";
 export * from "./thread-parent-notifications.js";
 export * from "./thread-visibility.js";
+export * from "./thread-worktree-promotion.js";
 export * from "./thread.js";
 
 export * from "./project-attachment.js";
 
 export * from "./mobile-app.js";
 export * from "./environment-removal.js";
+export * from "./branch-promotion.fork.js";
 
 export const ARCHIVE_UNDO_GRACE_MS = 30_000;

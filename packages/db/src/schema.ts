@@ -4,6 +4,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -25,6 +26,10 @@ import { threadCreateOriginValues } from "@bb/domain/thread-create-origin";
 import { threadOriginKindValues } from "@bb/domain/thread-origin-kind";
 import { threadParentNotificationsValues } from "@bb/domain/thread-parent-notifications";
 import { threadVisibilityValues } from "@bb/domain/thread-visibility";
+import {
+  threadWorktreePromotionValues,
+  threadPromotionTargetValues,
+} from "@bb/domain/thread-worktree-promotion";
 import type {
   EnvironmentHolder,
   EnvironmentProviderSelection,
@@ -570,6 +575,7 @@ export const environments = sqliteTable(
       "running" | "failed" | "removed"
     >(),
     teardownMessage: text("teardown_message"),
+    adoptedFromStatus: text("adopted_from_status").$type<EnvironmentStatus>(),
     resource: text("resource", { mode: "json" }).$type<JsonValue>(),
     ownerThreadId: text("owner_thread_id"),
     heldBy: text("held_by").$type<EnvironmentHolder>(),
@@ -662,6 +668,16 @@ export const threads = sqliteTable(
     })
       .notNull()
       .default("auto"),
+    worktreePromotion: text("worktree_promotion", {
+      enum: threadWorktreePromotionValues,
+    })
+      .notNull()
+      .default("declined"),
+    promotionTarget: text("promotion_target", {
+      enum: threadPromotionTargetValues,
+    })
+      .notNull()
+      .default("worktree"),
     archivedAt: integer("archived_at"),
     pinnedAt: integer("pinned_at"),
     pinSortKey: text("pin_sort_key"),
@@ -776,6 +792,28 @@ export const threadRunStates = sqliteTable(
     ),
   ],
 );
+export const threadExecutionReports = sqliteTable("thread_execution_reports", {
+  threadId: text("thread_id")
+    .primaryKey()
+    .references(() => threads.id, { onDelete: "cascade" }),
+  model: text("model").notNull(),
+  reasoningLevel: text("reasoning_level"),
+  permissionMode: text("permission_mode"),
+  serviceTier: text("service_tier"),
+  reportedAt: integer("reported_at").notNull(),
+});
+
+export const threadSpendDaily = sqliteTable("thread_spend_daily", {
+  day: text("day").notNull(), threadId: text("thread_id").notNull(), providerId: text("provider_id").notNull(), model: text("model").notNull(), inputTokens: integer("input_tokens").notNull().default(0), cachedInputTokens: integer("cached_input_tokens").notNull().default(0), outputTokens: integer("output_tokens").notNull().default(0), reasoningOutputTokens: integer("reasoning_output_tokens").notNull().default(0), totalTokens: integer("total_tokens").notNull().default(0), weightedUnits: real("weighted_units").notNull().default(0), turns: integer("turns").notNull().default(0), firstEventAt: integer("first_event_at").notNull(), lastEventAt: integer("last_event_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.day, table.threadId, table.providerId, table.model] }), index("thread_spend_daily_day_idx").on(table.day)]);
+
+export const threadSpendCursor = sqliteTable("thread_spend_cursor", {
+  threadId: text("thread_id").notNull(), providerThreadId: text("provider_thread_id").notNull(), lastSequence: integer("last_sequence").notNull(), lastTotalTokens: integer("last_total_tokens").notNull(), firstSequence: integer("first_sequence").notNull(), historyComplete: integer("history_complete").notNull().default(0), lastTurnId: text("last_turn_id"), lastModel: text("last_model"),
+}, (table) => [primaryKey({ columns: [table.threadId, table.providerThreadId] })]);
+
+export const spendPrices = sqliteTable("spend_prices", {
+  providerId: text("provider_id").notNull(), model: text("model").notNull(), inputUsdPerMtok: real("input_usd_per_mtok").notNull(), cachedInputUsdPerMtok: real("cached_input_usd_per_mtok").notNull(), outputUsdPerMtok: real("output_usd_per_mtok").notNull(),
+}, (table) => [primaryKey({ columns: [table.providerId, table.model] })]);
 
 export const threadPluginMetadata = sqliteTable(
   "thread_plugin_metadata",
@@ -1473,3 +1511,5 @@ export const projectAttachmentBackfills = sqliteTable(
     error: text("error"),
   },
 );
+
+export * from "./schema.fork.js";

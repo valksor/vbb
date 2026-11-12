@@ -7,6 +7,18 @@ editingNotes: Keep flags accurate against the CLI implementation. Run the json-f
 ---
 Thread commands
 
+Background command output:
+  bb thread background [id] [--self] [--json]
+  bb thread background [id] --task <itemId> [--tail-bytes <n>] [--raw] [--json]
+
+  Lists active background commands and agents. --task reads a command's output
+  tail, including a finished task if its file remains. Use itemId from the list.
+  Tail size defaults to 65536 bytes, with a maximum of 1048576.
+  --tail-bytes and --raw require --task. Agent output is unavailable.
+  Display output strips terminal controls and keeps SGR colors. --raw preserves
+  output controls. JSON preserves payload strings and reports output state.
+  SDK: threads.experimental_backgroundTaskOutput({threadId, itemId, tailBytes?, signal?}).
+
 Every command supports --json for machine-readable output. Read-only commands
 take a thread ID or --self where supported; mutating lifecycle and messaging
 commands require an explicit ID or --self.
@@ -38,6 +50,7 @@ Spawning:
     --model <model>                Model override
     --reasoning-level <level>      Reasoning level id the model lists: low, medium, high, xhigh, max, or a provider-specific id
     --environment <id-or-path>     Attach to an existing environment (ID or workspace path)
+    --promote <worktree|branch>    Start in the shared checkout, then promote before mutation
     --new-environment <kind>       Create a fresh personal workspace or managed worktree
     --base-branch <branch>         Base branch or ref for a new managed worktree
                                    (--new-environment worktree only; an
@@ -132,10 +145,18 @@ Spawning:
   Worktree, and Personal workspace.
 
 Handoff:
-  The app's Hand off to new thread (in the follow-up model picker) starts a new
-  thread that references the source. From the CLI, run bb thread spawn with
-  --provider, --model, --environment and --prompt 'Continue from
-  @thread:THREAD_ID ...'; SDK callers pass the same fields to threads.spawn.
+  In the follow-up model picker, Handoff to new thread starts a new-thread
+  draft with a reference to the source thread. Choose any model, including
+  one from the current provider. Exit handoff restores the original execution
+  settings and keeps draft edits, removing the automatic source reference.
+  Closing the picker keeps handoff active; the composer also has Exit handoff.
+  Change project or environment moves the handoff draft and execution into the
+  new-thread composer, where project, environment and branch can change, for
+  example to plan in one project and implement in another's worktree.
+  CLI callers can use bb thread spawn with --project, --provider, --model,
+  --environment, --new-environment or --environment-provider and --prompt
+  'Continue from @thread:THREAD_ID ...'. SDK callers use threads.spawn with the
+  corresponding project, execution, environment and input fields.
 
 Forking:
 
@@ -146,6 +167,7 @@ Forking:
     --lifecycle-owner-thread <id>  Archive/delete with this owner
     --source-seq-end <seq>         Fork after the source turn containing this event sequence (tip by default)
     --environment <id-or-path>     Existing environment ID or unmanaged workspace path
+    --promote <worktree|branch>    Start in the shared checkout, then promote before mutation
     --new-environment <kind>       Create a fresh personal workspace or managed worktree
     --base-branch <branch>         Base branch or ref for a new worktree; omit for the project default
     --title <title>                Thread title (idle forks default to "(1) <source title>")

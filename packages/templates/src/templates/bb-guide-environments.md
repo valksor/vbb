@@ -16,6 +16,8 @@ New Worktree branches start at the selected base without an upstream, regardless
 of Git's branch.autoSetupMerge setting. Publish with `git push -u origin HEAD`
 to track the task's remote branch. Existing branches keep their upstream.
 
+<!-- bb-fork-template: bb-guide-environments -->
+
 Making your repo work with bb:
 
   If the default environment plugin is disabled or missing, creation fails

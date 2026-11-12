@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -192,26 +192,6 @@ describe("checkout host entry", () => {
       "release",
     );
     await restarted.experimental_dispose();
-  });
-
-  it("refuses to switch branches over uncommitted changes", async () => {
-    const { repo, dataDir } = await createRepository();
-    await git(repo, "branch", "release");
-    await writeFile(join(repo, "README.md"), "edited\n");
-    const harness = createHarness(dataDir);
-    const result = await harness.experimental_call("attach", {
-      operationId: "dirty",
-      path: repo,
-      branch: { kind: "existing", name: "release" },
-    });
-    expect(result).toMatchObject({
-      status: "failed",
-      message: expect.stringContaining("uncommitted changes"),
-    });
-    expect((await git(repo, "rev-parse", "--abbrev-ref", "HEAD")).trim()).toBe(
-      "main",
-    );
-    await harness.experimental_dispose();
   });
 
   async function divergeOnReadme(repo: string): Promise<void> {

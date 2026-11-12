@@ -14,6 +14,7 @@ import type {
 } from "../connection.js";
 import type { DbNotifier } from "../notifier.js";
 import { environments } from "../schema.js";
+import { assertBranchPromotionEnvironmentAvailable } from "./branch-promotions.fork.js";
 
 type EnvironmentRow = typeof environments.$inferSelect;
 type EnvironmentReadConnection = DbConnection | DbTransaction;
@@ -202,6 +203,7 @@ export function applyEnvironmentLifecycleEventInTransaction(
     };
   }
 
+  assertBranchPromotionEnvironmentAvailable(db, environment.id);
   const evaluation = evaluateEnvironmentLifecycleEvent({
     environment,
     event: args.event,

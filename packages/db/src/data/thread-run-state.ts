@@ -7,6 +7,7 @@ import type {
   ThreadTurnRequestPhase,
 } from "@bb/domain";
 import type { DbQueryConnection, DbTransaction } from "../connection.js";
+import { assertBranchPromotionEnvironmentAvailable } from "./branch-promotions.fork.js";
 import {
   environments,
   threadRunStates,
@@ -154,6 +155,9 @@ export function writeThreadLifecycleStateInTransaction(
   let thread: ThreadRow = current;
   const statusChanged = args.next.status !== current.status;
   if (statusChanged) {
+    if (args.next.status === "active" && current.environmentId) {
+      assertBranchPromotionEnvironmentAvailable(tx, current.environmentId);
+    }
     const set: Partial<typeof threads.$inferInsert> = {
       status: args.next.status,
       statusChangedAt: now,

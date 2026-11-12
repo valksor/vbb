@@ -49,6 +49,11 @@
       "types": "./src/thread-visibility.ts",
       "default": "./src/thread-visibility.ts"
     },
+    "./thread-worktree-promotion": {
+      "source": "./src/thread-worktree-promotion.ts",
+      "types": "./src/thread-worktree-promotion.ts",
+      "default": "./src/thread-worktree-promotion.ts"
+    },
     "./update-state": {
       "source": "./src/update-state.ts",
       "types": "./src/update-state.ts",
@@ -108,6 +113,11 @@
       "source": "./src/application-link-approvals.ts",
       "types": "./src/application-link-approvals.ts",
       "default": "./src/application-link-approvals.ts"
+    },
+    "./branch-promotion": {
+      "source": "./src/branch-promotion.fork.ts",
+      "types": "./src/branch-promotion.fork.ts",
+      "default": "./src/branch-promotion.fork.ts"
     }
   },
   "types": "./src/index.ts",
@@ -119,7 +129,8 @@
   },
   "dependencies": {
     "@bb/text-utils": "workspace:*",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "bb-checkout-contract": "workspace:*"
   },
   "devDependencies": {
     "@bb/tsconfig": "workspace:*",

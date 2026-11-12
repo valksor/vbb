@@ -787,7 +787,7 @@ async function withRestoreEnvironmentHint(
     code: parsed.data.code,
     hint: thread.canRestoreEnvironment
       ? `Its workspace was removed. Restore it with \`bb thread restore-environment ${threadId}\`, then send again.`
-      : "Its workspace was removed and its environment provider cannot restore it. Start a new thread to continue.",
+      : `Its workspace was removed and its environment provider cannot restore it. Start a new thread to continue: \`bb thread spawn --project ${thread.projectId} --prompt 'Continue from @thread:${threadId}'\`.`,
   });
 }
 

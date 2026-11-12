@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { registerBranchPromotionRoutes } from "./branch-promotion.fork.js";
 import type { AppDeps } from "../../types.js";
 import type { ResolvePluginRpcCaller } from "../../request-context.js";
 import { registerThreadActionRoutes } from "./actions.js";
@@ -12,6 +13,7 @@ export function registerThreadRoutes(
   deps: AppDeps,
   plugins: { resolveRpcCaller: ResolvePluginRpcCaller },
 ): void {
+  registerBranchPromotionRoutes(app, deps);
   registerThreadBaseRoutes(app, deps);
   registerThreadActionRoutes(app, deps, plugins);
   registerThreadDataRoutes(app, deps);

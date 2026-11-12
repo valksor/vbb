@@ -15,6 +15,7 @@ import {
   type CheckoutBranchSelection,
 } from "./contract.js";
 import { PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID } from "./provider-id.js";
+import { createPromotion, refusePromotionInput } from "./server.fork.js";
 
 const ATTACH_TIMEOUT_MS = 15 * 60 * 1000;
 const LIST_PAGE_SIZE = 500;
@@ -29,11 +30,11 @@ const LIVE_THREAD_MESSAGE =
 const DETACHED_MESSAGE = "Checkout blocked while HEAD is detached";
 const UNBORN_MESSAGE = "Checkout blocked before the first commit";
 const CONFLICTS_MESSAGE = "Checkout blocked by unresolved conflicts";
-const DIRTY_MESSAGE = "Checkout blocked by uncommitted changes";
 
 export const checkoutInputsSchema = z.object({
   path: z.string().min(1).optional(),
   branch: checkoutBranchSelectionSchema.optional(),
+  promotion: branchPromotionRequestSchema.optional(),
 });
 
 type CheckoutOperation = Pick<
@@ -138,9 +139,6 @@ export default async function checkoutPlugin(bb: BbPluginApi): Promise<void> {
     if (operation.kind !== "none") {
       return `Checkout blocked by an in-progress ${operation.kind}`;
     }
-    if (inspection.hasUncommittedChanges) {
-      return DIRTY_MESSAGE;
-    }
     return null;
   }
 
@@ -211,6 +209,8 @@ export default async function checkoutPlugin(bb: BbPluginApi): Promise<void> {
       reuse: inputs.branch === undefined,
     }),
     async validate(context) {
+      const refused = refusePromotionInput(context.inputs);
+      if (refused) return refused;
       const branch = context.inputs.branch;
       const path = context.inputs.path ?? context.projectCheckout.path;
       const foreignEnvironmentId = await foreignEnvironmentAtPath({
@@ -239,6 +239,17 @@ export default async function checkoutPlugin(bb: BbPluginApi): Promise<void> {
         : { action: "refuse", message: blocker };
     },
     async create(context) {
+      if (context.inputs.promotion !== undefined) {
+        return createPromotion({
+          context,
+          promotion: context.inputs.promotion,
+          reports,
+          host,
+          otherLiveThreadUsesPath,
+          liveThreadMessage: LIVE_THREAD_MESSAGE,
+          timeoutMs: ATTACH_TIMEOUT_MS,
+        });
+      }
       const branchInput = context.inputs.branch;
       const path = context.inputs.path ?? context.projectCheckout.path;
       if (branchInput === undefined) {
@@ -283,3 +294,4 @@ export default async function checkoutPlugin(bb: BbPluginApi): Promise<void> {
     },
   });
 }
+import { branchPromotionRequestSchema } from "bb-checkout-contract/branch-promotion";

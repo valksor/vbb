@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { assertBranchPromotionEnvironmentAvailable, assertBranchPromotionsSettled } from "./branch-promotions.fork.js";
 import type {
   EnvironmentHolder,
   EnvironmentProviderSelection,
@@ -214,6 +215,7 @@ export function markHostEnvironmentsDestroyed(
   notifier: DbNotifier,
   hostId: string,
 ): EnvironmentRow[] {
+  assertBranchPromotionsSettled(db, { hostId });
   const updated = db
     .update(environments)
     .set({
@@ -286,7 +288,7 @@ export function reserveEnvironment(db: EnvironmentWriteConnection, input: Enviro
     const now = Date.now();
     if (existing !== null) {
       if (existing.teardownStatus !== "removed") throw new Error("Previous environment cleanup is incomplete");
-      return tx.update(environments).set({ ...input, environmentProviderInstanceKey: input.environmentProviderInstanceKey?.(existing.id) ?? null, path: null, resource: null, claimPath: input.claimPath ?? null, teardownStatus: null, teardownMessage: null, teardownAttempt: 0, retireAt: null, pendingLog: "", updatedAt: now }).where(eq(environments.id, existing.id)).returning().get()!;
+      return tx.update(environments).set({ ...input, environmentProviderInstanceKey: input.environmentProviderInstanceKey?.(existing.id) ?? null, path: null, resource: null, claimPath: input.claimPath ?? null, teardownStatus: null, teardownMessage: null, teardownAttempt: 0, retireAt: null, adoptedFromStatus: null, pendingLog: "", updatedAt: now }).where(eq(environments.id, existing.id)).returning().get()!;
     }
     const id = createEnvironmentId();
     return tx.insert(environments).values({ ...input, id, environmentProviderInstanceKey: input.environmentProviderInstanceKey?.(id) ?? null, createdAt: now, updatedAt: now }).returning().get();
@@ -300,6 +302,7 @@ export function insertHeldEnvironment(db: EnvironmentWriteConnection, input: Omi
 }
 
 export function updatePreparingEnvironment(db: EnvironmentWriteConnection, row: EnvironmentRow): boolean {
+  assertBranchPromotionEnvironmentAvailable(db, row.id);
   return db.update(environments).set({ ...row, updatedAt: Date.now() }).where(and(eq(environments.id, row.id), row.ownerThreadId === null ? isNull(environments.ownerThreadId) : eq(environments.ownerThreadId, row.ownerThreadId), eq(environments.attempt, row.attempt))).run().changes > 0;
 }
 
@@ -351,13 +354,14 @@ export function bindEnvironmentPath(db: DbConnection, provisioning: EnvironmentR
     if (current === null || current.attempt !== provisioning.attempt || current.ownerThreadId !== provisioning.ownerThreadId) throw new Error("Environment preparation is no longer current");
     const existing = tx.select().from(environments).where(and(eq(environments.hostId, current.hostId), hostPathEquals(environments.path, path), eq(environments.projectId, current.projectId))).get();
     if (existing === undefined || existing.id === current.id) return current;
+    assertBranchPromotionEnvironmentAvailable(tx, existing.id);
     const discarded = { ownerThreadId: null, status: "destroyed", teardownStatus: "removed", claimPath: null, resource: null, path: null } as const;
     if (current.teardownStatus !== null) return tx.update(environments).set(discarded).where(eq(environments.id, current.id)).returning().get()!;
     if (existing.id !== targetId || current.ownerThreadId === null) throw new Error(`Workspace ${path} already belongs to environment ${existing.id}`);
     if (existing.teardownStatus !== null || (existing.status !== "ready" && existing.status !== "provisioning")) throw new Error("Workspace is not ready or cleanup is still pending");
     if (existing.ownerThreadId !== null) throw new Error("Workspace is still being prepared by another thread");
     tx.update(environments).set(discarded).where(eq(environments.id, current.id)).run();
-    return tx.update(environments).set({ ownerThreadId: current.ownerThreadId, attempt: current.attempt, status: existing.status, teardownStatus: current.teardownStatus, retireAt: current.retireAt, statusMessage: existing.status === "provisioning" ? existing.statusMessage : current.statusMessage, pendingLog: existing.status === "provisioning" ? existing.pendingLog : current.pendingLog, claimPath: current.claimPath, environmentProviderId: existing.environmentProviderId ?? current.environmentProviderId, environmentProviderPluginId: existing.environmentProviderId === null ? current.environmentProviderPluginId : existing.environmentProviderPluginId, environmentProviderSelection: existing.environmentProviderId === null ? current.environmentProviderSelection : existing.environmentProviderSelection, environmentProviderInstanceKey: existing.environmentProviderId === null ? current.environmentProviderInstanceKey : existing.environmentProviderInstanceKey }).where(eq(environments.id, existing.id)).returning().get()!;
+    return tx.update(environments).set({ adoptedFromStatus: existing.status, ownerThreadId: current.ownerThreadId, attempt: current.attempt, status: existing.status, teardownStatus: current.teardownStatus, retireAt: current.retireAt, statusMessage: existing.status === "provisioning" ? existing.statusMessage : current.statusMessage, pendingLog: existing.status === "provisioning" ? existing.pendingLog : current.pendingLog, claimPath: current.claimPath, environmentProviderId: existing.environmentProviderId ?? current.environmentProviderId, environmentProviderPluginId: existing.environmentProviderId === null ? current.environmentProviderPluginId : existing.environmentProviderPluginId, environmentProviderSelection: existing.environmentProviderId === null ? current.environmentProviderSelection : existing.environmentProviderSelection, environmentProviderInstanceKey: existing.environmentProviderId === null ? current.environmentProviderInstanceKey : existing.environmentProviderInstanceKey }).where(eq(environments.id, existing.id)).returning().get()!;
   }, { behavior: "immediate" });
 }
 

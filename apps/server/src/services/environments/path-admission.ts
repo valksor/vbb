@@ -2,6 +2,7 @@ import {
   environmentHasLiveThreads,
   findEnvironmentPathClaim,
   findOtherLiveThreadAtEnvironmentPath,
+  getActiveBranchPromotion,
   getHost,
   getPreparingEnvironment,
   getThread,
@@ -52,6 +53,8 @@ function findBlockingClaim(
         if (claim.ownerThreadId === null || claim.teardownStatus !== null)
           return { claim, settling: false };
         if (getHost(deps.db, claim.hostId)?.phase === "removing")
+          return { claim, settling: false };
+        if (getActiveBranchPromotion(deps.db, claim.ownerThreadId))
           return { claim, settling: false };
         const owner = getThread(deps.db, claim.ownerThreadId);
         if (owner?.status === "starting" || owner?.status === "stopping")
@@ -112,7 +115,9 @@ export function assertEnvironmentPathAvailable(
   const owner =
     args.threadId === null
       ? null
-      : getPreparingEnvironment(deps.db, args.threadId);
+      : getActiveBranchPromotion(deps.db, args.threadId)
+        ? null
+        : getPreparingEnvironment(deps.db, args.threadId);
   const blocking = findBlockingClaim(deps, {
     hostId: args.hostId,
     path,

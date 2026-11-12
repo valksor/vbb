@@ -46,7 +46,7 @@ interface OptionalServerFieldGroup {
   reason: string;
 }
 
-const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 46;
+const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 47;
 
 const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   {
@@ -69,8 +69,9 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "A submitted plugin form leaves on its row only what the plugin's describeSubmission returned, and the whole description is absent when the plugin declares no describeSubmission or when that call throws or times out. Within one, an absent title means the presentation's completed label stands, an absent detail means the title is the whole row, and an absent payload means the row renders without handing anything to the plugin's own timeline renderer. bb never stores the form's payload or the submitted value, so these fields are the entire record of what happened.",
+      "A submitted plugin form leaves on its row only what the plugin's describeSubmission returned, and the whole description is absent when the plugin declares no describeSubmission or when that call throws or times out. Within one, an absent title means the presentation's completed label stands, an absent detail means the title is the whole row, and an absent payload means the row renders without handing anything to the plugin's own timeline renderer. bb never stores the form's payload or the submitted value, so these fields are the entire record of what happened. The resolution also records how the answer reached bb (answeredVia: app for a bb app surface, api for any other caller) only for answers the server settled live; absence means a legacy or late answer whose origin was not recorded, never an api or app answer.",
     fields: [
+      "threadPendingInteractionsResponseSchema.resolution.answeredVia",
       "threadPendingInteractionsResponseSchema.resolution.description",
       "threadPendingInteractionsResponseSchema.resolution.description.detail",
       "threadPendingInteractionsResponseSchema.resolution.description.payload",
@@ -79,12 +80,21 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "The resolve route's body is the persisted resolution union, so it also admits the plugin_submitted arm and its description. No caller can send one: a plugin interaction is submitted through the respond route, and validatePendingInteractionResolution rejects every plugin interaction before a resolution is read. These four exist only because the request schema reuses the persisted shape.",
+      "The resolve route's body is the persisted resolution union, so it also admits the plugin_submitted arm and its description. No caller can send one: a plugin interaction is submitted through the respond route, which derives answeredVia from the request, and validatePendingInteractionResolution rejects every plugin interaction before a resolution is read. These five exist only because the request schema reuses the persisted shape.",
     fields: [
+      "resolvePendingInteractionRequestSchema.answeredVia",
       "resolvePendingInteractionRequestSchema.description",
       "resolvePendingInteractionRequestSchema.description.detail",
       "resolvePendingInteractionRequestSchema.description.payload",
       "resolvePendingInteractionRequestSchema.description.title",
+    ],
+  },
+  {
+    reason:
+      "A plan-approval deny carries the agent-facing denial text only when the resolver wrote one: the resolve route's body admits the message on the deny arm, and a recorded deny echoes it only when the sent resolution carried it; absence means the provider sends its standard plan-rejected message.",
+    fields: [
+      "resolvePendingInteractionRequestSchema.message",
+      "threadPendingInteractionsResponseSchema.resolution.message",
     ],
   },
   {
@@ -315,10 +325,12 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Unmanaged workspaces may omit branch checkout intent when the daemon should leave HEAD untouched.",
+      "Checkout requests may omit branch intent to leave HEAD untouched, or omit promotion to preserve checkout-then-worktree policy for existing clients.",
     fields: [
       "createThreadRequestSchema.environment.workspace.branch",
       "forkThreadRequestSchema.environment.workspace.branch",
+      "createThreadRequestSchema.environment.promotion",
+      "forkThreadRequestSchema.environment.promotion",
     ],
   },
   {
@@ -1160,6 +1172,8 @@ describe("server-contract canonical schemas", () => {
           originPluginId: null,
           visibility: "visible",
           parentNotifications: "auto",
+          worktreePromotion: "declined",
+          promotionTarget: "worktree",
           archivedAt: null,
           pinnedAt: null,
           pinSortKey: null,
@@ -1178,6 +1192,7 @@ describe("server-contract canonical schemas", () => {
             activePlanModeCount: 0,
           },
           hasPendingInteraction: true,
+          pendingInteractionKind: "approval",
           environmentHostId: "host_123",
           environmentName: null,
           environmentBranchName: "bb/test",
