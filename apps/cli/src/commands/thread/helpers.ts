@@ -3,6 +3,7 @@ import { basename, isAbsolute, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createBuiltinPlanCommandTextInput,
+  mcpContextSnapshotSchema,
   permissionModeInputSchema,
   type PermissionMode,
   type PromptInput,
@@ -45,6 +46,7 @@ export function buildPromptInputs(args: {
   message: string;
   files?: readonly string[];
   images?: readonly string[];
+  mcpContexts?: readonly string[];
   plan?: boolean;
 }): PromptInput[] {
   return [
@@ -57,6 +59,11 @@ export function buildPromptInputs(args: {
     })),
     ...(args.images ?? []).map((path): PromptInput => ({
       type: "localImage",
+      path,
+    })),
+    ...(args.mcpContexts ?? []).map((path): PromptInput => ({
+      experimental_mcpContext: true,
+      type: "localFile",
       path,
     })),
   ];
@@ -111,6 +118,18 @@ async function clientAttachmentMimeType(
     : (inferPngMimeType(bytes) ?? "application/octet-stream");
 }
 
+function validateMcpContextSnapshot(bytes: Uint8Array): void {
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error("The MCP context attachment is invalid.");
+  }
+  if (!mcpContextSnapshotSchema.safeParse(json).success) {
+    throw new Error("The MCP context attachment is invalid.");
+  }
+}
+
 export async function uploadClientAttachmentInputs(args: {
   input: PromptInput[];
   resolveProjectId: () => Promise<string>;
@@ -127,21 +146,27 @@ export async function uploadClientAttachmentInputs(args: {
 
   const projectId = await args.resolveProjectId();
   const uploadedPathByClientPath = new Map<string, Promise<string>>();
-  const upload = (clientPath: string): Promise<string> => {
-    const existing = uploadedPathByClientPath.get(clientPath);
+  const upload = (clientPath: string, mcpContext: boolean): Promise<string> => {
+    const key = mcpContext ? `mcp-context:${clientPath}` : clientPath;
+    const existing = uploadedPathByClientPath.get(key);
     if (existing) return existing;
     const pending = (async () => {
       const bytes = await readFile(clientPath);
       const filename = clientAttachmentFilename(clientPath);
+      if (mcpContext) {
+        validateMcpContextSnapshot(bytes);
+      }
       const uploaded = await args.sdk.projects.attachments.upload({
         clientFile: bytes,
         filename,
-        mimeType: await clientAttachmentMimeType(clientPath, bytes),
+        mimeType: mcpContext
+          ? "application/vnd.bb.mcp-context+json"
+          : await clientAttachmentMimeType(clientPath, bytes),
         projectId,
       });
       return uploaded.path;
     })();
-    uploadedPathByClientPath.set(clientPath, pending);
+    uploadedPathByClientPath.set(key, pending);
     return pending;
   };
 
@@ -150,7 +175,14 @@ export async function uploadClientAttachmentInputs(args: {
       const clientPath = clientPaths[index];
       return (item.type === "localImage" || item.type === "localFile") &&
         clientPath
-        ? { ...item, path: await upload(clientPath) }
+        ? {
+            ...item,
+            path: await upload(
+              clientPath,
+              item.type === "localFile" &&
+                item.experimental_mcpContext === true,
+            ),
+          }
         : item;
     }),
   );

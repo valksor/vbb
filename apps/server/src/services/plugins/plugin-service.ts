@@ -2539,18 +2539,27 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
         const knownToolIds = new Set(
           pluginTools.map(({ record }) => record.name),
         );
-        const outcome = await invokeWrapped(plugin, "agent configure", () =>
-          normalizePluginAgentConfiguration({
-            knownSkillIds,
-            knownToolIds,
-            pluginId,
-            value: provider({
-              ...context,
-              pluginMetadata: deepFreezePluginMetadata(
-                metadataByPluginId.get(pluginId) ?? {},
+        const outcome = await invokeWrapped(
+          plugin,
+          "agent configure",
+          async () =>
+            normalizePluginAgentConfiguration({
+              knownSkillIds,
+              knownToolIds,
+              pluginId,
+              value: await raceTimeout(
+                Promise.resolve(
+                  provider({
+                    ...context,
+                    pluginMetadata: deepFreezePluginMetadata(
+                      metadataByPluginId.get(pluginId) ?? {},
+                    ),
+                  }),
+                ),
+                providerEnvResolveTimeoutMs,
+                `timed out after ${providerEnvResolveTimeoutMs}ms`,
               ),
             }),
-          }),
         );
         if (!outcome.ok) {
           selectedSkillIdsByPlugin.set(pluginId, new Set());

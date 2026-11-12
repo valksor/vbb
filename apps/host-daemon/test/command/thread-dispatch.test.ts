@@ -12,11 +12,15 @@ import {
   type PromptInput,
 } from "@bb/domain";
 import { makeTempDir } from "@bb/test-helpers";
+import { JsonRpcRequestTimeoutError } from "@bb/provider-bridge-protocol/bridge-kit";
 import { describe, expect, it, vi } from "vitest";
 import { dispatchCommand } from "../../src/command-dispatch.js";
+import { startThread } from "../../src/command-handlers/thread.js";
 import { CommandDispatchError } from "../../src/command-dispatch-support.js";
+import { McpSessionManager } from "../../src/mcp/session-manager.js";
 import type { FetchProjectAttachment } from "../../src/project-attachments.js";
 import { RuntimeManager } from "../../src/runtime-manager.js";
+import { mcpBinding, mcpScope, startHttpFixture } from "../mcp/fixtures.js";
 import {
   artifactBody,
   createFakeRuntime,
@@ -56,6 +60,124 @@ async function* attachmentContent(content: string): AsyncGenerator<Uint8Array> {
 }
 
 describe("thread command dispatch", () => {
+  it("retains an ambiguous MCP candidate and disposes a confirmed failed candidate", async () => {
+    const privateDataDir = await makeTempDir("bb-mcp-thread-dispatch-");
+    const fixture = await startHttpFixture();
+    const scope = mcpScope({
+      environmentId: "env-mcp-candidate",
+      threadId: "thread-mcp-candidate",
+      workspacePath: "/tmp/env-mcp-candidate",
+    });
+    const ambiguousBinding = mcpBinding({ sessionId: "mcp-ambiguous" });
+    const confirmedBinding = mcpBinding({ sessionId: "mcp-confirmed" });
+    const mcpSessionManager = new McpSessionManager({
+      effectiveEnvironment: () => ({}),
+      hostId: scope.hostId,
+      privateDataDir,
+    });
+    const { runtime, workspace } = createHarness({
+      workspacePath: scope.workspacePath,
+    });
+    const runtimeManager = new RuntimeManager({
+      createRuntime: () => runtime,
+      mcpSessionManager,
+      provisionWorkspace: async () => workspace,
+    });
+    const prepare = async (binding: typeof ambiguousBinding): Promise<void> => {
+      await mcpSessionManager.prepare(
+        {
+          config: {
+            mcpServers: {
+              fixture: {
+                headers: {},
+                oauth: null,
+                type: "http",
+                url: fixture.url,
+              },
+            },
+          },
+          contributedEnv: [],
+          preparationId: binding.sessionId,
+          scope,
+          snapshotHash: binding.snapshotHash,
+        },
+        new AbortController().signal,
+      );
+    };
+    const command = (mcpSession: typeof ambiguousBinding) => ({
+      bridgeLaunch: DISPATCH_TEST_BRIDGE_LAUNCH,
+      contributedEnv: [],
+      dynamicTools: [],
+      environmentId: scope.environmentId,
+      injectedSkillSources: [],
+      input: [textPromptInput("start")],
+      instructionMode: "append" as const,
+      instructions: "Be a helpful coding agent.",
+      mcpSession,
+      options: {
+        approvalReviewer: null,
+        model: "gpt-5",
+        permissionEscalation: null,
+        permissionMode: "full" as const,
+        permissionScope: "full" as const,
+        providerOptions: {},
+        reasoningLevel: "medium" as const,
+        serviceTier: "default" as const,
+      },
+      projectId: "project-mcp-candidate",
+      providerId: "fake",
+      requestId: nextClientRequestId(),
+      threadId: scope.threadId,
+      type: "thread.start" as const,
+      workspaceContext: { workspacePath: scope.workspacePath },
+    });
+    try {
+      await prepare(ambiguousBinding);
+      vi.spyOn(runtime, "startThread").mockRejectedValueOnce(
+        new JsonRpcRequestTimeoutError("thread/start"),
+      );
+      await expect(
+        startThread(
+          command(ambiguousBinding),
+          makeDispatchOptions({
+            mcpSessionManager,
+            runtimeManager,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(JsonRpcRequestTimeoutError);
+      expect(
+        mcpSessionManager.recover({ binding: ambiguousBinding, scope }).session
+          ?.binding,
+      ).toEqual(ambiguousBinding);
+
+      await prepare(confirmedBinding);
+      vi.spyOn(runtime, "startThread").mockRejectedValueOnce(
+        new Error("start failed"),
+      );
+      await expect(
+        startThread(
+          command(confirmedBinding),
+          makeDispatchOptions({
+            mcpSessionManager,
+            runtimeManager,
+          }),
+        ),
+      ).rejects.toThrow("start failed");
+      expect(
+        mcpSessionManager.recover({ binding: confirmedBinding, scope }).session,
+      ).toBeNull();
+      expect(
+        mcpSessionManager.recover({ binding: ambiguousBinding, scope }).session
+          ?.binding,
+      ).toEqual(ambiguousBinding);
+    } finally {
+      await runtimeManager.shutdownAll();
+      await mcpSessionManager.shutdown();
+      await fixture.close();
+      await fs.rm(privateDataDir, { force: true, recursive: true });
+    }
+  });
+
   it("evicts stale runtime and rejects thread.start when the loaded runtime path differs from workspaceContext", async () => {
     const harness = createHarness({ workspacePath: "/tmp/env-loaded" });
     await harness.manager.ensureEnvironment({

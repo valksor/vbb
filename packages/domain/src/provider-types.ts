@@ -9,6 +9,7 @@ import {
 import { extensionKindSchema } from "./provider-extension-kind.js";
 import { threadSessionOptionSchema } from "./thread-session-option.js";
 import { threadEventItemPresentationSchema } from "./item-presentation.js";
+import { mcpCallToolResultSchema, mcpSessionBindingSchema } from "./mcp.js";
 
 export const modelReasoningEffortSchema = z.object({
   reasoningEffort: reasoningLevelSchema,
@@ -172,11 +173,13 @@ export const toolCallRequestSchema = z.object({
   callId: z.string().min(1),
   tool: z.string().min(1),
   arguments: z.unknown().optional(),
+  mcpSession: mcpSessionBindingSchema.optional(),
 });
 export type ToolCallRequest = z.infer<typeof toolCallRequestSchema>;
 
 export const toolCallResponseSchema = z.object({
   contentItems: z.array(toolCallOutputItemSchema),
+  mcpResult: mcpCallToolResultSchema.optional(),
   success: z.boolean(),
 });
 export type ToolCallResponse = z.infer<typeof toolCallResponseSchema>;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   PLUGIN_CLI_OUTPUT_MAX_BYTES,
@@ -1628,10 +1628,10 @@ describe("agent tools", () => {
       });
     }
     const contexts: PluginAgentConfigurationContext[] = [];
-    bb.agents.configure((context) => {
+    bb.agents.experimental_configureAsync(async (context) => {
       contexts.push(context);
       const alpha = context.host.id === "host-test";
-      return {
+      return await Promise.resolve({
         tools: [alpha ? "alpha_tool" : "beta_tool"],
         skills: [alpha ? "alpha-skill" : "beta-skill"],
         instructions:
@@ -1639,7 +1639,7 @@ describe("agent tools", () => {
             alpha ? 15_700 : 40_000,
             "x",
           ),
-      };
+      });
     });
 
     const alpha = await harness.resolveAgentConfiguration(configurationContext);
@@ -1664,6 +1664,62 @@ describe("agent tools", () => {
       "alpha_tool",
       "beta_tool",
     ]);
+  });
+
+  it("rejects mixed synchronous and asynchronous configuration registrations", () => {
+    const synchronousFirst = createFakePluginHost();
+    synchronousFirst.bb.agents.configure(() => ({ tools: [], skills: [] }));
+    expect(() =>
+      synchronousFirst.bb.agents.experimental_configureAsync(async () => ({
+        tools: [],
+        skills: [],
+      })),
+    ).toThrow("agent configuration is already registered");
+
+    const asynchronousFirst = createFakePluginHost();
+    asynchronousFirst.bb.agents.experimental_configureAsync(async () => ({
+      tools: [],
+      skills: [],
+    }));
+    expect(() =>
+      asynchronousFirst.bb.agents.configure(() => ({ tools: [], skills: [] })),
+    ).toThrow("agent configuration is already registered");
+
+    const asynchronousTwice = createFakePluginHost();
+    asynchronousTwice.bb.agents.experimental_configureAsync(async () => ({
+      tools: [],
+      skills: [],
+    }));
+    expect(() =>
+      asynchronousTwice.bb.agents.experimental_configureAsync(async () => ({
+        tools: [],
+        skills: [],
+      })),
+    ).toThrow("agent configuration is already registered");
+  });
+
+  it("fails closed when asynchronous configuration exceeds the resolution timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const { bb, harness } = createFakePluginHost();
+      bb.agents.experimental_configureAsync(
+        async () => await new Promise<never>(() => {}),
+      );
+
+      const resolved = harness.resolveAgentConfiguration(configurationContext);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      await expect(resolved).resolves.toEqual({
+        tools: [],
+        skills: [],
+        instructions: null,
+      });
+      expect(harness.logEntries.at(-1)?.message).toContain(
+        "timed out after 5000ms",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails closed for unknown and duplicate configure ids", async () => {

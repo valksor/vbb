@@ -28,6 +28,7 @@ import type {
 import { ensurePluginProcessDataDir } from "@bb/process-utils";
 import type { InteractiveResolveCommandInput } from "./interactive-request-registry.js";
 import { RuntimeManager, type RuntimeEntry } from "./runtime-manager.js";
+import type { McpSessionManager } from "./mcp/session-manager.js";
 import type { FetchProjectAttachment } from "./project-attachments.js";
 import type { SkillTreeTransport } from "./skill-trees.js";
 import type { HostDaemonLogger } from "./logger.js";
@@ -55,6 +56,7 @@ export interface CommandDispatchOptions {
   skillTreeTransport?: SkillTreeTransport;
   fetchPluginHostArtifact?: FetchPluginHostArtifact;
   runtimeManager: RuntimeManager;
+  mcpSessionManager?: McpSessionManager;
   eventSink: Pick<EventSink, "emit" | "flush">;
   listModels: (args: {
     providerId: string;

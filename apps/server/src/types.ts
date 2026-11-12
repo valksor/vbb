@@ -22,6 +22,10 @@ import type { ProviderNativeRootsCache } from "./services/providers/native-roots
 import type { ProviderLiveCommandsCache } from "./services/providers/provider-live-commands.js";
 import type { WorkQuiesceService } from "./services/system/work-quiesce.js";
 import type { ColdStorageService } from "./services/threads/cold-storage.js";
+import type { McpSessionService } from "./services/mcp/sessions.js";
+import type { McpToolService } from "./services/mcp/tools.js";
+import type { McpContextService } from "./services/mcp/context.js";
+import type { McpAuthorizationService } from "./services/mcp/authorization.js";
 
 export type ServerLogger = Pick<Logger, "debug" | "error" | "info" | "warn">;
 
@@ -51,6 +55,10 @@ export interface AppDeps {
   lifecycleDedupers: LifecycleDedupers;
   logger: ServerLogger;
   machineAuth: MachineAuthService;
+  mcpAuthorization: McpAuthorizationService;
+  mcpContext: McpContextService;
+  mcpSessions: McpSessionService;
+  mcpTools: McpToolService;
   pendingInteractions: PendingInteractionLifecycle;
   providerRegistry: ProviderRegistryService;
   pluginHostArtifacts: PluginHostArtifactRegistry;
@@ -92,4 +100,12 @@ export type WorkSessionDeps = Pick<
 export type LoggedWorkSessionDeps = WorkSessionDeps & Pick<AppDeps, "logger">;
 
 export type LoggedPendingInteractionWorkSessionDeps = WorkSessionDeps &
-  Pick<AppDeps, "logger" | "pendingInteractions" | "terminalSessions">;
+  Pick<
+    AppDeps,
+    | "logger"
+    | "mcpAuthorization"
+    | "mcpSessions"
+    | "mcpTools"
+    | "pendingInteractions"
+    | "terminalSessions"
+  >;

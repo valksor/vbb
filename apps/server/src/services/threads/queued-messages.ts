@@ -73,6 +73,7 @@ import {
   threadEnvironmentUnavailableDetails,
   throwThreadEnvironmentUnavailable,
 } from "../lib/lifecycle-api-errors.js";
+import { validateMcpContextAttachments } from "../mcp/context-attachments.js";
 import { resolvePromptAttachmentReferences } from "../projects/attachments.js";
 import { requestQueuedMessageDispatch } from "./queued-message-dispatch.js";
 import { assertThreadHostAcceptsWork } from "./thread-host-admission.js";
@@ -204,6 +205,11 @@ export async function createQueuedMessageForThread(
     input: payload.input,
     projectId: thread.projectId,
     hostId: threadTargetHostId(deps, thread),
+  });
+  await validateMcpContextAttachments({
+    dataDir: deps.config.dataDir,
+    input,
+    projectId: thread.projectId,
   });
   const execution = await buildExecutionOptions(deps, payload, {
     threadId: thread.id,

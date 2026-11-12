@@ -14,6 +14,7 @@ import { registerPromotionCommands } from "./promotion.fork.js";
 import { registerForkCommand } from "./fork.js";
 import { registerWaitCommand } from "./wait.js";
 import { registerBackgroundCommand } from "./background.js";
+import { registerMcpCommands } from "./mcp.js";
 
 export function registerThreadCommands(
   program: Command,
@@ -28,6 +29,7 @@ export function registerThreadCommands(
   registerCountCommand(thread, getUrl);
   registerContextCommand(thread, getUrl);
   registerSessionStateCommands(thread, getUrl);
+  registerMcpCommands(thread, getUrl);
   registerShowCommand(thread, getUrl);
   registerBackgroundCommand(thread, getUrl);
   registerOpenCommand(thread, getUrl);

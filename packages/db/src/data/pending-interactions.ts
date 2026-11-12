@@ -29,6 +29,10 @@ export type CreatePendingInteractionInput =
       pluginId: string;
       rendererId: string;
       turnId: string | null;
+    })
+  | (CreatePendingInteractionInputBase & {
+      originKind: "core";
+      turnId: string;
     });
 
 export interface PendingInteractionProviderRequestIdentity {
@@ -128,11 +132,18 @@ export function createPendingInteraction(
       threadId: input.threadId,
       originKind: input.originKind ?? "provider",
       turnId: input.turnId,
-      providerId: input.originKind !== "plugin" ? input.providerId : null,
+      providerId:
+        input.originKind !== "plugin" && input.originKind !== "core"
+          ? input.providerId
+          : null,
       providerThreadId:
-        input.originKind !== "plugin" ? input.providerThreadId : null,
+        input.originKind !== "plugin" && input.originKind !== "core"
+          ? input.providerThreadId
+          : null,
       providerRequestId:
-        input.originKind !== "plugin" ? input.providerRequestId : null,
+        input.originKind !== "plugin" && input.originKind !== "core"
+          ? input.providerRequestId
+          : null,
       pluginId: input.originKind === "plugin" ? input.pluginId : null,
       rendererId: input.originKind === "plugin" ? input.rendererId : null,
       status: "pending",
@@ -210,6 +221,22 @@ export function listActivePluginPendingInteractions(
     .where(
       and(
         eq(pendingInteractions.originKind, "plugin"),
+        inArray(pendingInteractions.status, ["pending", "resolving"]),
+      ),
+    )
+    .orderBy(desc(pendingInteractions.createdAt))
+    .all();
+}
+
+export function listActiveCorePendingInteractions(
+  db: PendingInteractionReadConnection,
+): PendingInteractionRow[] {
+  return db
+    .select()
+    .from(pendingInteractions)
+    .where(
+      and(
+        eq(pendingInteractions.originKind, "core"),
         inArray(pendingInteractions.status, ["pending", "resolving"]),
       ),
     )

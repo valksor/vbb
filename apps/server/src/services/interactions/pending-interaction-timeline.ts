@@ -9,6 +9,7 @@ import type {
 } from "@bb/domain";
 import {
   isApprovalPendingInteraction,
+  isCorePendingInteraction,
   toInteractionLifecycle,
   turnScope,
   threadScope,
@@ -156,7 +157,7 @@ function buildPendingInteractionTimelineWrites(
   ];
   const write =
     subjectItemOwner === "server" ? approvalItemWriteFor(interaction) : null;
-  if (write !== null) {
+  if (write !== null && !isCorePendingInteraction(write.interaction)) {
     const { providerThreadId, turnId } = write.interaction;
     writes.push({
       threadId: interaction.threadId,

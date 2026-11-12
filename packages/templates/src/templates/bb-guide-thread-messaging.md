@@ -27,6 +27,7 @@ Messaging:
     --compact-first                        Compact the idle thread's context, then send when compaction finishes
     --file <path>                          CLI-local absolute path, file: URL, or uploaded file path
     --image <path>                         CLI-local absolute path, file: URL, or uploaded image path
+    --mcp-context <path>                   Explicit MCP context snapshot attachment (repeatable)
 
   Tell steers by default, delivering the message immediately into the active
   turn. Use --mode queue for non-urgent follow-ups that can wait until the agent
@@ -51,6 +52,37 @@ Messaging:
   that was started in a reused environment. In those cases the message still
   sends and the saved default stays as it was. The SDK field is
   `rememberPermissionMode` on `threads.send`.
+
+MCP context and authorization:
+
+  bb thread mcp auth start <server> [id] --session <session-id>
+  bb thread mcp auth finish <attempt-id> [id] --callback-file <path>
+  bb thread mcp auth finish <attempt-id> [id] --cancel
+  bb thread mcp auth disconnect <server> [id] --session <session-id>
+  bb thread mcp resources read <server> [id] --session <session-id> --uri <uri>
+  bb thread mcp resources read <server> [id] --session <session-id> --template <uri-template> --arg <name=value>
+  bb thread mcp prompts resolve <server> <name> [id] --session <session-id> --arg <name=value>
+
+  All MCP commands accept `--self` and `--json` under the normal thread
+  targeting rules. `--arg` is repeatable. It splits at the first `=`, preserves
+  the rest of the value, and permits an empty value for an optional argument.
+  The server validates required arguments. `--callback-file -` reads stdin. Do
+  not print callback URLs, codes, tokens, or configured headers.
+
+  Before authorization, run `bb thread commands [id] --json`. When MCP is
+  active, its `mcpSessionId` value is the session handle for `--session`. It is
+  `null` until the thread reports MCP state.
+
+  A resource read or prompt resolve returns a snapshot for preview. It does not
+  send a message. To submit a reviewed snapshot, save it and pass its path to
+  `bb thread tell --mcp-context <path>`. The CLI validates the snapshot, uploads
+  it with the MCP-context marker, and then sends it as an ordinary attachment.
+  Filename, MIME type, and JSON shape alone do not activate MCP processing.
+  Submitted snapshots keep their content even when a resource or prompt catalog
+  changes. Cancelled reads create no retained snapshot.
+
+  MCP tools use the existing permission approval flow. Discovery does not grant
+  approval. You can cancel an unfinished sign-in with `mcp auth finish --cancel`.
 
   --plan sends the same structured /plan command the composer's plan action
   sends, so the agent proposes a plan for approval before executing (Claude

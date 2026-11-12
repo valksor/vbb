@@ -90,6 +90,7 @@ import { requireResolvedWorkspaceForCommand } from "./workspace-resolution.js";
 import { userExecutableProcessOptions } from "./user-executable-env.js";
 import type { ServerMoveService } from "./server-move/service.js";
 import { readWorkspaceAgentContext } from "./command-handlers/workspace-agent-context.js";
+import { handleMcpCommand } from "./command-handlers/mcp.js";
 import { workBarrierCommandHandlers } from "./command-dispatch.fork.js";
 import { WorkspaceError } from "bb-environment-provider-host/workspace-git";
 
@@ -133,6 +134,7 @@ async function stopThreadRuntime(
   }
   let providerCheckpointId = released.providerCheckpointId;
   if (entry.runtime.hasThread(command.threadId)) {
+    options.runtimeManager.cancelMcpSession(entry, command.threadId);
     if (
       command.type === "thread.stop" &&
       command.intent === "release" &&
@@ -158,6 +160,9 @@ async function stopThreadRuntime(
       threadId: command.threadId,
     });
     providerCheckpointId = result.providerCheckpointId ?? providerCheckpointId;
+    if (command.type !== "thread.stop" || command.intent === "release") {
+      await options.runtimeManager.releaseMcpSession(entry, command.threadId);
+    }
   }
   await options.eventSink.flush();
   return { providerCheckpointId };
@@ -486,6 +491,7 @@ const commandHandlers: CommandHandlerMap = {
     if (!owner) {
       return { cancelled: false };
     }
+    options.runtimeManager.cancelMcpSession(owner, command.threadId);
     await owner.runtime.stopThread({ threadId: command.threadId });
     await options.eventSink.flush();
     return { cancelled: true };
@@ -587,6 +593,30 @@ const commandHandlers: CommandHandlerMap = {
 };
 
 const onlineRpcHandlers: OnlineRpcHandlerMap = {
+  "mcp.session.prepare": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.session.recover": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.session.dispose": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.tools.call": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.resources.list": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.resources.read": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.prompts.list": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.prompts.get": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.authorization.start": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.authorization.finish": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.authorization.cancel": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
+  "mcp.authorization.disconnect": (command, options, signal) =>
+    handleMcpCommand(options.mcpSessionManager!, command, signal),
   "desktop.broker.prove": async (command, options) => {
     if (!options.desktopBrowserBroker)
       throw new Error("Desktop browser broker unavailable");

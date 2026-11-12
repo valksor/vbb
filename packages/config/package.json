@@ -8,6 +8,11 @@
       "types": "./src/server.ts",
       "default": "./src/server.ts"
     },
+    "./mcp": {
+      "source": "./src/mcp.ts",
+      "types": "./src/mcp.ts",
+      "default": "./src/mcp.ts"
+    },
     "./vite-dev": {
       "source": "./src/vite-dev.ts",
       "types": "./src/vite-dev.ts",
@@ -220,6 +225,7 @@
     "@bb/domain": "workspace:*",
     "@bb/process-utils": "workspace:*",
     "fs-native-extensions": "1.5.0",
+    "jsonc-parser": "3.3.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

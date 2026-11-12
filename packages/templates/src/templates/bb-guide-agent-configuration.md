@@ -104,3 +104,23 @@ BB guide plugin:
 
   Changes apply when agent configuration is next assembled. They do not erase
   existing conversation text or disable independently installed copies.
+
+Outbound MCP configuration:
+
+  Configure agent-facing MCP servers in <dataDir>/mcp.json. The usual path is
+  ~/.bb/mcp.json. Each entry is under `mcpServers`. A stdio entry has `command`,
+  optional `args`, and optional `env`. Remote entries use `type: "http"` or
+  `type: "sse"`, an HTTP(S) `url`, optional `headers`, and optional OAuth client
+  registration fields (`clientId`, `clientMetadataUrl`, `clientSecret`, and
+  `scopes`). `env` and `headers` may use literal values or `${NAME}` references
+  from the selected host environment.
+
+  BB runs each configured MCP server on the selected execution host. Issued
+  credentials stay in private host storage. They do not require a BB account
+  sign-in. A different execution host requires its own credentials. BB reloads
+  mcp.json when it constructs or resumes a session. It does not change a running
+  turn's MCP catalog.
+
+  This outbound configuration is separate from the inbound `bb mcp` plugin. The
+  plugin exposes BB as an MCP server. mcp.json connects BB threads to external
+  MCP servers.

@@ -339,7 +339,24 @@ type PluginInstructionProvider = (ctx: {
 
 type PluginAgentConfigurationProvider = (
   context: PluginAgentConfigurationContext,
-) => PluginAgentConfiguration;
+) => PluginAgentConfiguration | Promise<PluginAgentConfiguration>;
+
+function registerAgentConfiguration(
+  provider: PluginAgentConfigurationProvider,
+  existing: PluginAgentConfigurationProvider | null,
+  assertLive: () => void,
+): PluginAgentConfigurationProvider {
+  assertLive();
+  if (existing !== null) {
+    throw new Error("agent configuration is already registered");
+  }
+  if (typeof provider !== "function") {
+    throw new Error(
+      "configure requires a provider function (context) => ({ tools, skills, instructions? })",
+    );
+  }
+  return provider;
+}
 
 export type PluginProviderEnvResolver = (
   context: ExperimentalPluginProviderEnvContext,
@@ -1009,16 +1026,18 @@ export function createPluginApi(options: {
 
   const agents: PluginAgents = {
     configure(provider) {
-      assertLive();
-      if (agentConfigurationProvider !== null) {
-        throw new Error("agent configuration is already registered");
-      }
-      if (typeof provider !== "function") {
-        throw new Error(
-          "configure requires a provider function (context) => ({ tools, skills, instructions? })",
-        );
-      }
-      agentConfigurationProvider = provider;
+      agentConfigurationProvider = registerAgentConfiguration(
+        provider,
+        agentConfigurationProvider,
+        assertLive,
+      );
+    },
+    experimental_configureAsync(provider) {
+      agentConfigurationProvider = registerAgentConfiguration(
+        provider,
+        agentConfigurationProvider,
+        assertLive,
+      );
     },
     contributeInstructions(provider) {
       assertLive();

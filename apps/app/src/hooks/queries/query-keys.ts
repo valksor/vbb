@@ -37,6 +37,7 @@ const THREAD_DEFAULT_EXECUTION_OPTIONS_QUERY_KEY =
 const THREAD_QUEUED_MESSAGES_QUERY_KEY = "threadQueuedMessages";
 const THREAD_PROMPT_HISTORY_QUERY_KEY = "threadPromptHistory";
 const THREAD_PENDING_INTERACTIONS_QUERY_KEY = "threadPendingInteractions";
+const THREAD_MCP_HEAD_STATE_QUERY_KEY = "threadMcpHeadState";
 const TERMINALS_QUERY_KEY = "terminals";
 const PROJECT_COMMANDS_QUERY_KEY = "projectCommands";
 const THREAD_STORAGE_FILES_QUERY_KEY = "threadStorageFiles";
@@ -237,6 +238,13 @@ type ThreadPendingInteractionsQueryKeyPrefix = readonly [
 type ThreadPendingInteractionsQueryKey = readonly [
   typeof THREAD_PENDING_INTERACTIONS_QUERY_KEY,
   string,
+];
+type ThreadMcpHeadStateQueryKey = readonly [
+  typeof THREAD_MCP_HEAD_STATE_QUERY_KEY,
+  string,
+];
+type ThreadMcpHeadStateQueryKeyPrefix = readonly [
+  typeof THREAD_MCP_HEAD_STATE_QUERY_KEY,
 ];
 export type TerminalQueryScope =
   | { kind: "thread"; threadId: string }
@@ -752,6 +760,16 @@ export function threadPendingInteractionsQueryKey(
 
 export function allThreadPendingInteractionsQueryKeyPrefix(): ThreadPendingInteractionsQueryKeyPrefix {
   return [THREAD_PENDING_INTERACTIONS_QUERY_KEY];
+}
+
+export function threadMcpHeadStateQueryKey(
+  threadId: string,
+): ThreadMcpHeadStateQueryKey {
+  return [THREAD_MCP_HEAD_STATE_QUERY_KEY, threadId];
+}
+
+export function allThreadMcpHeadStateQueryKeyPrefix(): ThreadMcpHeadStateQueryKeyPrefix {
+  return [THREAD_MCP_HEAD_STATE_QUERY_KEY];
 }
 
 export function terminalsQueryKey(

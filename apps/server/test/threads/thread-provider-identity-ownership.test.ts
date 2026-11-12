@@ -330,6 +330,22 @@ describe("provider session ownership on dispatch", () => {
               };
             case "turn.submit":
               return { ok: true, result: { trace: { spans: [] } } };
+            case "mcp.session.prepare":
+              return {
+                ok: true,
+                result: {
+                  session: {
+                    binding: {
+                      sessionId: command.preparationId,
+                      snapshotHash: command.snapshotHash,
+                    },
+                    catalogs: [],
+                  },
+                  status: "ready",
+                },
+              };
+            case "mcp.session.dispose":
+              return { ok: true, result: { disposed: true } };
             case "host.read_workspace_agent_context":
               return { ok: true, result: EMPTY_WORKSPACE_AGENT_CONTEXT };
             default:

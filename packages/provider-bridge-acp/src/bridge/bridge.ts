@@ -10,6 +10,7 @@ import type {
   AvailableModel,
   ExtensionKind,
   JsonValue,
+  McpCallToolResult,
   PromptInput,
   ReasoningLevel,
   SessionOptionSelections,
@@ -488,6 +489,7 @@ async function forwardDynamicToolCall(
       contentBlocks: BridgeToolCallContent[];
       images: BridgeToolCallImage[];
       isError?: boolean;
+      mcpResult?: McpCallToolResult;
     }
   | { ok: false; error: string }
 > {
@@ -568,12 +570,13 @@ function handleDynamicToolBridgeSocket(
       socket.end(`${JSON.stringify({ ok: true, content: "" })}\n`);
       return;
     }
-    void forwardDynamicToolCall(request.data, controller.signal).then(
-      (response) => {
-        if (controller.signal.aborted) return;
-        socket.end(`${JSON.stringify(response)}\n`);
-      },
-    );
+    void forwardDynamicToolCall(
+      { ...request.data, arguments: request.data.arguments ?? {} },
+      controller.signal,
+    ).then((response) => {
+      if (controller.signal.aborted) return;
+      socket.end(`${JSON.stringify(response)}\n`);
+    });
   });
 }
 

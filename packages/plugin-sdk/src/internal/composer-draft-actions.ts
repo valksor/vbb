@@ -49,6 +49,7 @@ const mentionSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 const attachmentFields = {
+  experimental_mcpContext: z.literal(true).optional(),
   type: z.enum(["localImage", "localFile"]),
   path: z.string().min(1),
   name: z.string(),

@@ -14,6 +14,33 @@ import {
 } from "../src/prompt/prompt-draft.js";
 
 describe("prompt draft helpers", () => {
+  it("preserves only the explicit MCP context marker", () => {
+    const draft = parsePromptDraftStorage(
+      JSON.stringify({
+        attachments: [
+          {
+            type: "localFile",
+            path: "mcp",
+            name: "mcp-context.json",
+            mimeType: "application/vnd.bb.mcp-context+json",
+            experimental_mcpContext: true,
+          },
+          {
+            type: "localFile",
+            path: "ordinary",
+            name: "ordinary.json",
+            mimeType: "application/vnd.bb.mcp-context+json",
+          },
+        ],
+      }),
+    );
+
+    expect(promptDraftToInput(draft)).toEqual([
+      expect.objectContaining({ path: "mcp", experimental_mcpContext: true }),
+      expect.not.objectContaining({ experimental_mcpContext: true }),
+    ]);
+  });
+
   it("drops invalid legacy raw text drafts", () => {
     const parsed = parsePromptDraftStorage("Investigate flaky login redirect");
     expect(parsed).toEqual({

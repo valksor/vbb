@@ -1,5 +1,6 @@
 import type {
   ApprovalInteractionLifecycle,
+  CoreApprovalInteractionLifecycle,
   PendingInteractionPermissionGrantApprovalSubject,
   ThreadEvent,
   SystemThreadProvisioningStatus,
@@ -58,6 +59,10 @@ type InteractionLifecycleEvent = Extract<
   ThreadEvent,
   { type: "system/interaction/lifecycle" }
 >;
+
+type ApprovalLifecycle =
+  | ApprovalInteractionLifecycle
+  | CoreApprovalInteractionLifecycle;
 
 function providerDisplayName(
   providerId: string,
@@ -251,7 +256,7 @@ function provisioningOperationStatus(
 }
 
 function permissionGrantLifecycle(
-  interaction: ApprovalInteractionLifecycle,
+  interaction: ApprovalLifecycle,
 ): EventProjectionPermissionGrantLifecycle {
   switch (interaction.status) {
     case "pending":
@@ -285,7 +290,7 @@ function permissionGrantLifecycleStatus(
 }
 
 function permissionGrantScope(
-  interaction: ApprovalInteractionLifecycle,
+  interaction: ApprovalLifecycle,
 ): EventProjectionPermissionGrantGrantScope | null {
   const decision = interaction.resolution?.decision;
   switch (decision) {
@@ -303,7 +308,7 @@ function permissionGrantScope(
 
 function buildPermissionGrantLifecycleMessage(
   decoded: InteractionLifecycleEvent,
-  interaction: ApprovalInteractionLifecycle,
+  interaction: ApprovalLifecycle,
   subject: PendingInteractionPermissionGrantApprovalSubject,
   meta: EventMeta,
 ): EventProjectionPermissionGrantLifecycleMessage {
@@ -483,6 +488,9 @@ function buildInteractionLifecycleMessage(
     return buildPluginFormLifecycleMessage(decoded, interaction, meta);
   }
   if (!isApprovalInteractionLifecycle(interaction)) {
+    return null;
+  }
+  if (interaction.origin.kind === "core") {
     return null;
   }
   const subject = interaction.payload.subject;

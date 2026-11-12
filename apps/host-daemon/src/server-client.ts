@@ -543,6 +543,7 @@ export function createServerClient(
         ...(request.arguments !== undefined
           ? { arguments: request.arguments }
           : {}),
+        ...(request.mcpSession ? { mcpSession: request.mcpSession } : {}),
         sessionId: requireSessionId(),
       };
       const response = await fetchFn(buildInternalUrl("/session/tool-call"), {

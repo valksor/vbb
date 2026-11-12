@@ -1,4 +1,8 @@
-import { dynamicToolSchema } from "@bb/domain";
+import {
+  dynamicToolSchema,
+  mcpCallToolResultSchema,
+  mcpJsonObjectSchema,
+} from "@bb/domain";
 import type { DynamicTool } from "@bb/domain";
 import {
   buildBridgeToolCallContent as experimental_buildBridgeToolCallContent,
@@ -55,7 +59,7 @@ export const dynamicToolBridgeRequestSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("toolCall"),
-    arguments: z.record(z.string(), z.unknown()).default({}),
+    arguments: mcpJsonObjectSchema.optional(),
     callId: z.string().min(1),
     threadId: z.string().min(1),
     token: z.string().min(1),
@@ -91,6 +95,7 @@ const bridgeToolCallResponseSchema = z.union([
       .array(z.object({ data: z.string(), mimeType: z.string() }))
       .default([]),
     isError: z.boolean().optional(),
+    mcpResult: mcpCallToolResultSchema.optional(),
   }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
@@ -332,12 +337,15 @@ async function handleRequest(
         return;
       }
       const rawArguments = params.arguments;
-      const toolArguments =
-        rawArguments &&
-        typeof rawArguments === "object" &&
-        !Array.isArray(rawArguments)
-          ? (rawArguments as Record<string, unknown>)
-          : {};
+      const parsedArguments =
+        rawArguments === undefined
+          ? { success: true as const, data: {} }
+          : mcpJsonObjectSchema.safeParse(rawArguments);
+      if (!parsedArguments.success) {
+        writeError(message.id, -32602, "Invalid tool arguments");
+        return;
+      }
+      const toolArguments = parsedArguments.data;
       const controller = new AbortController();
       pending.set(message.id, controller);
       const progressToken = readProgressToken(message.params);
@@ -368,6 +376,10 @@ async function handleRequest(
             content: [{ type: "text", text: result.error }],
             isError: true,
           });
+          return;
+        }
+        if (result.mcpResult !== undefined) {
+          writeResult(message.id, result.mcpResult);
           return;
         }
         writeResult(message.id, {

@@ -1428,7 +1428,7 @@ export const pendingInteractions = sqliteTable(
       .notNull()
       .references(() => threads.id, { onDelete: "cascade" }),
     originKind: text("origin_kind")
-      .$type<"provider" | "plugin">()
+      .$type<"provider" | "plugin" | "core">()
       .notNull()
       .default("provider"),
     turnId: text("turn_id"),

@@ -160,7 +160,9 @@ export async function listClaudeCodeBridgeModels(
   }
 }
 
-type ClaudeCodeModelCatalog = Awaited<ReturnType<typeof listClaudeCodeBridgeModels>>;
+type ClaudeCodeModelCatalog = Awaited<
+  ReturnType<typeof listClaudeCodeBridgeModels>
+>;
 
 interface ClaudeCodeBridgeModelListMemoOptions {
   list?: (target: ModelProbeTarget) => Promise<ClaudeCodeModelCatalog>;
@@ -169,27 +171,43 @@ interface ClaudeCodeBridgeModelListMemoOptions {
 }
 
 export function createClaudeCodeBridgeModelListMemo({
-  list = ({ env, tokenProfile }) => listClaudeCodeBridgeModels(env, tokenProfile),
+  list = ({ env, tokenProfile }) =>
+    listClaudeCodeBridgeModels(env, tokenProfile),
   now = Date.now,
   ttlMs,
 }: ClaudeCodeBridgeModelListMemoOptions): (
   buildTarget: () => ModelProbeTarget,
 ) => Promise<ClaudeCodeModelCatalog> {
-  const entries = new Map<string, {
-    settled: { catalog: ClaudeCodeModelCatalog; expiresAt: number } | null;
-    pending: Promise<ClaudeCodeModelCatalog> | null;
-  }>();
+  const entries = new Map<
+    string,
+    {
+      settled: { catalog: ClaudeCodeModelCatalog; expiresAt: number } | null;
+      pending: Promise<ClaudeCodeModelCatalog> | null;
+    }
+  >();
   return (buildTarget) => {
     const target = buildTarget();
     const currentTime = now();
     for (const [key, entry] of entries) {
-      if (entry.pending === null && (entry.settled === null || entry.settled.expiresAt <= currentTime)) {
+      if (
+        entry.pending === null &&
+        (entry.settled === null || entry.settled.expiresAt <= currentTime)
+      ) {
         entries.delete(key);
       }
     }
     const key = JSON.stringify([
-      Object.entries(target.env).sort(([left], [right]) => left.localeCompare(right)),
-      target.tokenProfile === null ? null : [target.tokenProfile.settingsDir, Object.entries(target.tokenProfile.env).sort(([left], [right]) => left.localeCompare(right))],
+      Object.entries(target.env).sort(([left], [right]) =>
+        left.localeCompare(right),
+      ),
+      target.tokenProfile === null
+        ? null
+        : [
+            target.tokenProfile.settingsDir,
+            Object.entries(target.tokenProfile.env).sort(([left], [right]) =>
+              left.localeCompare(right),
+            ),
+          ],
     ]);
     const entry = entries.get(key) ?? { settled: null, pending: null };
     entries.set(key, entry);

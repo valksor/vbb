@@ -28,6 +28,7 @@ import {
   threadEventSchema,
   toolCallRequestSchema,
   toolCallResponseSchema,
+  mcpSessionBindingSchema,
 } from "@bb/domain";
 import { z } from "zod";
 import type { Endpoint } from "@bb/hono-typed-routes";
@@ -502,6 +503,18 @@ const hostDaemonOnlineRpcResponseSuccessSchema = z.discriminatedUnion(
     onlineRpcResponseSuccessSchemaFor("server_move.activate"),
     onlineRpcResponseSuccessSchemaFor("server_move.abort"),
     onlineRpcResponseSuccessSchemaFor("server_move.delete_old_copy"),
+    onlineRpcResponseSuccessSchemaFor("mcp.session.prepare"),
+    onlineRpcResponseSuccessSchemaFor("mcp.session.dispose"),
+    onlineRpcResponseSuccessSchemaFor("mcp.session.recover"),
+    onlineRpcResponseSuccessSchemaFor("mcp.tools.call"),
+    onlineRpcResponseSuccessSchemaFor("mcp.resources.list"),
+    onlineRpcResponseSuccessSchemaFor("mcp.resources.read"),
+    onlineRpcResponseSuccessSchemaFor("mcp.prompts.list"),
+    onlineRpcResponseSuccessSchemaFor("mcp.prompts.get"),
+    onlineRpcResponseSuccessSchemaFor("mcp.authorization.start"),
+    onlineRpcResponseSuccessSchemaFor("mcp.authorization.finish"),
+    onlineRpcResponseSuccessSchemaFor("mcp.authorization.cancel"),
+    onlineRpcResponseSuccessSchemaFor("mcp.authorization.disconnect"),
     commandRpcResponseSuccessSchemaFor("work.quiesce"),
     commandRpcResponseSuccessSchemaFor("work.seal"),
     commandRpcResponseSuccessSchemaFor("work.unquiesce"),
@@ -948,6 +961,7 @@ export const hostDaemonToolCallRequestSchema = toolCallRequestSchema
   })
   .extend({
     sessionId: z.string().min(1),
+    mcpSession: mcpSessionBindingSchema.nullable().optional(),
   });
 export type HostDaemonToolCallRequest = z.infer<
   typeof hostDaemonToolCallRequestSchema

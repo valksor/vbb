@@ -7,6 +7,7 @@ import {
   TERMINAL_ROWS_MAX,
   threadScope,
   turnScope,
+  mcpJsonObjectSchema,
   type JsonObject,
 } from "@bb/domain";
 import { describe, expect, it } from "vitest";
@@ -472,6 +473,61 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
   "server_move.activate": { ok: true },
   "server_move.abort": { ok: true },
   "server_move.delete_old_copy": { deleted: true },
+  "mcp.session.prepare": {
+    status: "ready",
+    session: {
+      binding: { sessionId: "session", snapshotHash: "hash" },
+      catalogs: [],
+    },
+  },
+  "mcp.session.dispose": { disposed: true },
+  "mcp.session.recover": { session: null },
+  "mcp.tools.call": {
+    content: [
+      {
+        type: "text",
+        text: "Tool response",
+        annotations: { audience: ["assistant"] },
+        _meta: { position: 1 },
+      },
+    ],
+    structuredContent: { completed: true },
+    _meta: { progressToken: "tool_fixture", extension: true },
+  },
+  "mcp.resources.list": { resources: [], resourceTemplates: [] },
+  "mcp.resources.read": {
+    contents: [
+      {
+        uri: "fixture://binary",
+        mimeType: "application/octet-stream",
+        blob: "AQID",
+        _meta: { binary: true },
+      },
+    ],
+    _meta: { progressToken: "resource_fixture", extension: true },
+  },
+  "mcp.prompts.list": { prompts: [] },
+  "mcp.prompts.get": {
+    messages: [
+      {
+        role: "user",
+        content: { type: "text", text: "First", _meta: { position: 1 } },
+      },
+      {
+        role: "assistant",
+        content: {
+          type: "image",
+          data: "AQID",
+          mimeType: "image/png",
+        },
+      },
+    ],
+    _meta: { progressToken: "prompt_fixture", extension: true },
+  },
+  "mcp.authorization.start": { authorizationUrl: "https://example.test/auth" },
+  "mcp.authorization.finish": { authorized: true },
+  "mcp.authorization.cancel": { cancelled: true },
+  "mcp.authorization.disconnect": { disconnected: true },
 };
 
 const SETTLED_RESPONSE_RESULT_FIXTURES: SettledResponseResultFixtures = {
@@ -704,6 +760,8 @@ const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
     "a dynamic tool's presentation carries a tint only when the plugin wants an accent colour; absence means the neutral row tint, which is not a colour value.",
   "hostDaemonCommandSchema.resumeContext.dynamicTools.presentation.title":
     "a dynamic tool's presentation has a title only when the call has a headline (a path, a query); absence means the label stands alone.",
+  "hostDaemonInteractiveRequestSchema.interaction.origin":
+    "a provider-created interaction records its originating provider request only when attribution must outlive the turn (an MCP permission request); absence means no attribution is needed.",
   "hostDaemonInteractiveRequestSchema.interaction.payload.questions.options":
     "a user question omits options when it takes free text only; absence is the question's shape, not missing choices.",
   "hostDaemonInteractiveRequestSchema.interaction.payload.questions.options.description":
@@ -768,6 +826,18 @@ const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
     "thread.start.fork names a checkpoint only when the clone should stop at an earlier source turn; absent means clone the session tip.",
   "hostDaemonCommandSchema.inputGroups":
     "thread.start and turn.submit omit inputGroups for ordinary single user-message turns; presence preserves grouped user messages within one turn.",
+  "hostDaemonCommandSchema.input.experimental_mcpContext":
+    "a local file input marks MCP context only when the caller explicitly intends typed MCP context processing; absence preserves ordinary file handling.",
+  "hostDaemonCommandSchema.inputGroups.experimental_mcpContext":
+    "a grouped local file input marks MCP context only when the caller explicitly intends typed MCP context processing; absence preserves ordinary file handling.",
+  "hostDaemonCommandSchema.mcpSession":
+    "thread.start omits an MCP session when no external MCP catalog was prepared; null or a binding are explicit producer values after preparation.",
+  "hostDaemonCommandSchema.resumeContext.mcpSession":
+    "turn.submit omits an MCP session for legacy or no-MCP resumes; null or a binding are explicit producer values after preparation.",
+  "hostDaemonToolCallRequestSchema.mcpSession":
+    "tool dispatch omits an MCP session for legacy tool calls; null or a binding identifies the prepared MCP session when present.",
+  "hostDaemonToolCallRequestSchema.arguments":
+    "provider tool calls omit arguments when the provider supplied none; absence remains distinct from an empty argument object.",
   "hostDaemonOnlineRpcCommandSchema.selectedModel":
     "A selected model requests its reasoning choices without probing the whole catalog.",
   "hostDaemonCommandSchema.options.reasoningLevel":
@@ -1106,7 +1176,7 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(279);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(280);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1145,7 +1215,8 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(276)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(277)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(278)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(279)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(279)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(280)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });
@@ -2341,6 +2412,8 @@ describe("host-daemon command schemas", () => {
         contract.hostDaemonOnlineRpcCommandSchema,
       hostDaemonSessionOpenResponseSchema:
         contract.hostDaemonSessionOpenResponseSchema,
+      hostDaemonToolCallRequestSchema:
+        contract.hostDaemonToolCallRequestSchema,
       workspaceCommitResultSchema:
         contract.hostDaemonCommandResultSchemaByType["workspace.commit"],
     });
@@ -2353,6 +2426,115 @@ describe("host-daemon command schemas", () => {
         (reason) => reason.trim().length > 0,
       ),
     ).toBe(true);
+  });
+
+  it("validates normalized MCP configuration and typed invocation inputs", () => {
+    const scope = {
+      serverInstanceScope: "instance_fixture",
+      hostId: "host_fixture",
+      environmentId: "env_fixture",
+      threadId: "thr_fixture",
+      workspacePath: "/workspace/fixture",
+    };
+    const binding = {
+      sessionId: "mcp_session_fixture",
+      snapshotHash: "snapshot_fixture",
+    };
+    const prepare = {
+      scope,
+      preparationId: "mcp_session_fixture",
+      snapshotHash: "snapshot_fixture",
+      config: {
+        mcpServers: {
+          remote: {
+            type: "http",
+            url: "https://mcp.example.test",
+            headers: { "X-Fixture": "literal" },
+            oauth: null,
+          },
+        },
+      },
+      contributedEnv: [
+        {
+          name: "FIXTURE_TOKEN",
+          value: { serverPath: "/private/fixture-token" },
+          source: { core: "machine-environment" },
+          reason: "MCP fixture",
+        },
+      ],
+    };
+    const toolCall = {
+      scope,
+      binding,
+      callId: "call_fixture",
+      serverName: "remote",
+      toolName: "lookup",
+      arguments: { query: "fixture", nested: { enabled: true } },
+    };
+    const literalArguments = JSON.parse(
+      '{"__proto__":"literal","constructor":"value","nested":{"__proto__":"nested","space":"  literal  "}}',
+    );
+    const promptArguments = JSON.parse(
+      '{"__proto__":"literal","constructor":"value","space":"  literal  "}',
+    );
+
+    expect(contract.mcpPrepareRequestSchema.parse(prepare)).toEqual(prepare);
+    expect(contract.mcpToolCallRequestSchema.parse(toolCall)).toEqual(toolCall);
+    expect(
+      contract.mcpToolCallRequestSchema.safeParse({
+        ...toolCall,
+        arguments: ["not-an-object"],
+      }).success,
+    ).toBe(false);
+    const parsedToolCall = contract.mcpToolCallRequestSchema.parse({
+      ...toolCall,
+      arguments: literalArguments,
+    });
+    const parsedPromptGet = contract.mcpPromptGetRequestSchema.parse({
+      scope,
+      binding,
+      serverName: "remote",
+      name: "review",
+      arguments: promptArguments,
+    });
+    const nested = mcpJsonObjectSchema.parse(parsedToolCall.arguments.nested);
+    expect(parsedToolCall.arguments).toBe(literalArguments);
+    expect(Object.hasOwn(parsedToolCall.arguments, "__proto__")).toBe(true);
+    expect(Object.hasOwn(nested, "__proto__")).toBe(true);
+    expect(parsedPromptGet.arguments).toBe(promptArguments);
+    expect(Object.hasOwn(parsedPromptGet.arguments, "__proto__")).toBe(true);
+    expect(
+      contract.mcpPromptGetRequestSchema.safeParse({
+        scope,
+        binding,
+        serverName: "remote",
+        name: "review",
+        arguments: { invalid: 1 },
+      }).success,
+    ).toBe(false);
+    expect(
+      contract.hostDaemonToolCallRequestSchema.parse({
+        sessionId: "provider_session_fixture",
+        threadId: "thr_fixture",
+        providerThreadId: "provider_thread_fixture",
+        turnId: "turn_fixture",
+        callId: "call_fixture",
+        tool: "lookup",
+        arguments: { query: "fixture" },
+      }),
+    ).not.toHaveProperty("mcpSession");
+    expect(
+      contract.hostDaemonToolCallRequestSchema.parse({
+        sessionId: "provider_session_fixture",
+        threadId: "thr_fixture",
+        providerThreadId: "provider_thread_fixture",
+        turnId: "turn_fixture",
+        callId: "call_fixture",
+        tool: "lookup",
+        arguments: { query: "fixture" },
+        mcpSession: binding,
+      }),
+    ).toMatchObject({ mcpSession: binding });
   });
 
   it("requires requestId, resumeContext, and target for turn.submit", () => {

@@ -32,12 +32,21 @@ patchedDependencies:
   '@hugeicons/react-native@1.0.16':
     hash: jgndgzeuneyijh7hqrjlaypsmi
     path: patches/@hugeicons__react-native@1.0.16.patch
+  '@modelcontextprotocol/sdk@1.32.2':
+    hash: 4i2gxarw45wi7qslaohs5x2xfu
+    path: patches/@modelcontextprotocol__sdk@1.32.2.patch
   '@react-native-cookies/cookies@6.2.1':
     hash: ujy2rsr7cvytwrazuebhhzq3zu
     path: patches/@react-native-cookies__cookies@6.2.1.patch
   app-builder-lib@26.18.0:
     hash: yeexx237g63gn66nqrorwrlvs4
     path: patches/app-builder-lib@26.18.0.patch
+  eventsource-parser@3.1.1:
+    hash: goitmgwtg5zfvptnskfuvpn76a
+    path: patches/eventsource-parser@3.1.1.patch
+  eventsource@3.0.7:
+    hash: pqz2ijoquqo4auzb7fdyvh346y
+    path: patches/eventsource@3.0.7.patch
   mermaid@11.17.2:
     hash: 3m5kmqlt3oscxkkb53ahujfawq
     path: patches/mermaid@11.17.2.patch
@@ -841,6 +850,9 @@ importers:
       '@bb/provider-bridge-protocol':
         specifier: workspace:*
         version: link:../../packages/provider-bridge-protocol
+      '@bb/secret-storage':
+        specifier: workspace:*
+        version: link:../../packages/secret-storage
       '@bb/server-archive':
         specifier: workspace:*
         version: link:../../packages/server-archive
@@ -859,6 +871,9 @@ importers:
       '@hono/node-server':
         specifier: ^1.19.18
         version: 1.19.18(hono@4.13.16)
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.2
+        version: 1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7)
       '@parcel/watcher':
         specifier: 2.6.0
         version: 2.6.0
@@ -1285,6 +1300,9 @@ importers:
       '@bb/tunnel-contract':
         specifier: workspace:*
         version: link:../../packages/tunnel-contract
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.2
+        version: 1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7)
       '@types/better-sqlite3':
         specifier: ^7.6.13
         version: 7.6.13
@@ -1955,6 +1973,9 @@ importers:
       fs-native-extensions:
         specifier: 1.5.0
         version: 1.5.0
+      jsonc-parser:
+        specifier: 3.3.1
+        version: 3.3.1
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -2151,6 +2172,9 @@ importers:
       '@bb/text-utils':
         specifier: workspace:*
         version: link:../text-utils
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.2
+        version: 1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7)
       bb-checkout-contract:
         specifier: workspace:*
         version: link:../checkout-contract
@@ -2260,6 +2284,9 @@ importers:
 
   packages/host-daemon-contract:
     dependencies:
+      '@bb/config':
+        specifier: workspace:^
+        version: link:../config
       '@bb/domain':
         specifier: workspace:*
         version: link:../domain
@@ -2779,7 +2806,7 @@ importers:
         version: link:../tsconfig
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
-        version: 1.32.2(zod@4.6.7)
+        version: 1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7)
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -5475,13 +5502,13 @@ importers:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.318
-        version: 0.3.318(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.3.318(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(zod@4.6.7)
       '@get-bb/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
-        version: 1.32.2(zod@4.6.7)
+        version: 1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -5595,10 +5622,10 @@ importers:
         version: link:../../packages/plugin-build
       '@earendil-works/pi-ai':
         specifier: 0.84.4
-        version: 0.84.4(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
+        version: 0.84.4(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
       '@earendil-works/pi-coding-agent':
         specifier: 0.84.4
-        version: 0.84.4(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
+        version: 0.84.4(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
       '@testing-library/dom':
         specifier: ^10.4.2
         version: 10.4.2
@@ -14778,6 +14805,9 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
+  jsonc-parser@3.3.1:
+    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
+
   jsonfile@4.0.0:
     resolution: {integrity: sha512-m6F1R3z8jjlf2imQHS2Qez5sjKWQzbuuhuJ/FKYFRZvPE3PuHcSMVZzfsLhGVOkfd20obL5SWEBew5ShlquNxg==}
 
@@ -18562,10 +18592,10 @@ snapshots:
   '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.318':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk@0.3.318(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)':
+  '@anthropic-ai/claude-agent-sdk@0.3.318(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.93.0(zod@4.6.7)
-      '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7)
       zod: 4.6.7
     optionalDependencies:
       '@anthropic-ai/claude-agent-sdk-darwin-arm64': 0.3.318
@@ -19551,9 +19581,9 @@ snapshots:
 
   '@drizzle-team/brocli@0.10.2': {}
 
-  '@earendil-works/pi-agent-core@0.84.4(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)':
+  '@earendil-works/pi-agent-core@0.84.4(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)':
     dependencies:
-      '@earendil-works/pi-ai': 0.84.4(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
+      '@earendil-works/pi-ai': 0.84.4(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
       '@earendil-works/pi-telemetry': 0.84.4
       diff: 8.0.4
       ignore: 7.0.5
@@ -19567,12 +19597,12 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@0.84.4(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)':
+  '@earendil-works/pi-ai@0.84.4(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.91.1(zod@4.6.7)
       '@aws-sdk/client-bedrock-runtime': 3.1048.0
       '@earendil-works/pi-telemetry': 0.84.4
-      '@google/genai': 1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))
+      '@google/genai': 1.52.0(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))
       '@smithy/node-http-handler': 4.7.3
       http-proxy-agent: 7.0.2
       https-proxy-agent: 7.0.6
@@ -19591,10 +19621,10 @@ snapshots:
     dependencies:
       '@earendil-works/pi-protocol': 0.84.4
 
-  '@earendil-works/pi-coding-agent@0.84.4(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)':
+  '@earendil-works/pi-coding-agent@0.84.4(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)':
     dependencies:
-      '@earendil-works/pi-agent-core': 0.84.4(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
-      '@earendil-works/pi-ai': 0.84.4(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
+      '@earendil-works/pi-agent-core': 0.84.4(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
+      '@earendil-works/pi-ai': 0.84.4(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))(ws@8.22.1)(zod@4.6.7)
       '@earendil-works/pi-client': 0.84.4
       '@earendil-works/pi-protocol': 0.84.4
       '@earendil-works/pi-tui': 0.84.4
@@ -20693,14 +20723,14 @@ snapshots:
 
   '@fontsource-variable/inter@5.3.0': {}
 
-  '@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))':
+  '@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7))':
     dependencies:
       google-auth-library: 10.9.1
       p-retry: 4.6.2
       protobufjs: 7.6.6
       ws: 8.22.1
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7)
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -21165,8 +21195,8 @@ snapshots:
     dependencies:
       '@modelcontextprotocol/core': 2.4.0
       cross-spawn: 7.0.6
-      eventsource: 3.0.7
-      eventsource-parser: 3.1.1
+      eventsource: 3.0.7(patch_hash=pqz2ijoquqo4auzb7fdyvh346y)
+      eventsource-parser: 3.1.1(patch_hash=goitmgwtg5zfvptnskfuvpn76a)
       jose: 6.2.15
       pkce-challenge: 5.0.1
       zod: 4.6.7
@@ -21175,7 +21205,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)':
+  '@modelcontextprotocol/sdk@1.32.2(patch_hash=4i2gxarw45wi7qslaohs5x2xfu)(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 1.19.18(hono@4.13.16)
       ajv: 8.20.0
@@ -21183,8 +21213,8 @@ snapshots:
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.0.6
-      eventsource: 3.0.7
-      eventsource-parser: 3.1.1
+      eventsource: 3.0.7(patch_hash=pqz2ijoquqo4auzb7fdyvh346y)
+      eventsource-parser: 3.1.1(patch_hash=goitmgwtg5zfvptnskfuvpn76a)
       express: 5.3.0
       express-rate-limit: 8.7.3(express@5.3.0)
       hono: 4.13.16
@@ -25999,11 +26029,11 @@ snapshots:
 
   events@3.3.0: {}
 
-  eventsource-parser@3.1.1: {}
+  eventsource-parser@3.1.1(patch_hash=goitmgwtg5zfvptnskfuvpn76a): {}
 
-  eventsource@3.0.7:
+  eventsource@3.0.7(patch_hash=pqz2ijoquqo4auzb7fdyvh346y):
     dependencies:
-      eventsource-parser: 3.1.1
+      eventsource-parser: 3.1.1(patch_hash=goitmgwtg5zfvptnskfuvpn76a)
 
   exec-async@2.2.0: {}
 
@@ -27486,6 +27516,8 @@ snapshots:
     optional: true
 
   json5@2.2.3: {}
+
+  jsonc-parser@3.3.1: {}
 
   jsonfile@4.0.0:
     optionalDependencies:

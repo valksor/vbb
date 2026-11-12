@@ -170,6 +170,86 @@ describe("createAgentRuntime tool calls", () => {
     await runtime.shutdown();
   });
 
+  it.each([
+    {
+      name: "forwards full MCP results",
+      response: {
+        success: true,
+        contentItems: [],
+        mcpResult: { content: [{ type: "text", text: "complete MCP result" }] },
+      } satisfies ToolCallResponse,
+      expected: {
+        success: true,
+        contentItems: [],
+        mcpResult: { content: [{ type: "text", text: "complete MCP result" }] },
+      },
+    },
+    {
+      name: "keeps ordinary tool responses unchanged",
+      response: {
+        success: true,
+        contentItems: [{ type: "inputText", text: "ordinary result" }],
+      } satisfies ToolCallResponse,
+      expected: {
+        success: true,
+        contentItems: [{ type: "inputText", text: "ordinary result" }],
+      },
+    },
+  ])("$name", async ({ response, expected }) => {
+    const child = spawn(process.execPath, [
+      "-e",
+      "process.stdin.pipe(process.stdout)",
+    ]);
+    const adapter = createBridgeAdapter();
+    const onToolCall = vi.fn(async () => response);
+    const rawRequest = {
+      jsonrpc: "2.0",
+      id: 41,
+      method: "item/tool/call",
+      params: {
+        providerThreadId: "prov-1",
+        turnId: "turn-1",
+        callId: "call-1",
+        tool: "my_test_tool",
+        arguments: {},
+      },
+    } satisfies JsonRpcMessage;
+
+    try {
+      handleRuntimeProviderRequest({
+        toolCalls: new RuntimeToolCalls(),
+        getActiveTurnId: () => "turn-1",
+        getThreadExecutionOptions: () => undefined,
+        onInteractiveRequest: async () => ({ decision: "deny" }),
+        onToolCall,
+        parsedId: rawRequest.id,
+        parsedMethod: rawRequest.method,
+        providerProcess: {
+          adapter,
+          child,
+          interactiveRequestScope: "scope-1",
+        },
+        rawRequest,
+        resolveThreadId: () => "t1",
+      });
+
+      const parsed = parseJsonRpcLine(
+        (await readChildStdoutLine(child)).trim(),
+      );
+      if (parsed.kind !== "response") {
+        throw new Error(`Expected JSON-RPC response, got ${parsed.kind}`);
+      }
+      expect(parsed.parsed).toEqual({
+        jsonrpc: "2.0",
+        id: 41,
+        result: expected,
+      });
+      expect(onToolCall).toHaveBeenCalledOnce();
+    } finally {
+      child.kill();
+    }
+  });
+
   it("resolves unresolved provider tool call turn ids from the active turn", async () => {
     const toolCalls: Array<{ turnId: string; tool: string }> = [];
     const events: ThreadEvent[] = [];

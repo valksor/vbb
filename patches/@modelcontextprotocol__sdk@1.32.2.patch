@@ -1,0 +1,68 @@
+diff --git a/dist/cjs/server/index.js b/dist/cjs/server/index.js
+--- a/dist/cjs/server/index.js
++++ b/dist/cjs/server/index.js
+@@ -129,7 +129,11 @@ class Server extends protocol_js_1.Protocol {
+                     const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
+                     throw new types_js_1.McpError(types_js_1.ErrorCode.InvalidParams, `Invalid tools/call result: ${errorMessage}`);
+                 }
+-                return validationResult.data;
++                if (result.content !== undefined)
++                    return result;
++                const withoutContent = { ...result };
++                delete withoutContent.content;
++                return { ...withoutContent, content: validationResult.data.content };
+             };
+             // Install the wrapped handler
+             return super.setRequestHandler(requestSchema, wrappedHandler);
+diff --git a/dist/cjs/types.js b/dist/cjs/types.js
+--- a/dist/cjs/types.js
++++ b/dist/cjs/types.js
+@@ -243,12 +243,13 @@ exports.isJSONRPCErrorResponse = isJSONRPCErrorResponse;
+  * @deprecated Use {@link isJSONRPCErrorResponse} instead.
+  */
+ exports.isJSONRPCError = exports.isJSONRPCErrorResponse;
+-exports.JSONRPCMessageSchema = z.union([
++const JSONRPCMessageValidationSchema = z.union([
+     exports.JSONRPCRequestSchema,
+     exports.JSONRPCNotificationSchema,
+     exports.JSONRPCResultResponseSchema,
+     exports.JSONRPCErrorResponseSchema
+ ]);
++exports.JSONRPCMessageSchema = z.custom((value) => JSONRPCMessageValidationSchema.safeParse(value).success);
+ exports.JSONRPCResponseSchema = z.union([exports.JSONRPCResultResponseSchema, exports.JSONRPCErrorResponseSchema]);
+ /* Empty result */
+ /**
+diff --git a/dist/esm/server/index.js b/dist/esm/server/index.js
+--- a/dist/esm/server/index.js
++++ b/dist/esm/server/index.js
+@@ -129,7 +129,11 @@ export class Server extends Protocol {
+                     const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
+                     throw new McpError(ErrorCode.InvalidParams, `Invalid tools/call result: ${errorMessage}`);
+                 }
+-                return validationResult.data;
++                if (result.content !== undefined)
++                    return result;
++                const withoutContent = { ...result };
++                delete withoutContent.content;
++                return { ...withoutContent, content: validationResult.data.content };
+             };
+             // Install the wrapped handler
+             return super.setRequestHandler(requestSchema, wrappedHandler);
+diff --git a/dist/esm/types.js b/dist/esm/types.js
+--- a/dist/esm/types.js
++++ b/dist/esm/types.js
+@@ -207,12 +207,13 @@ export const isJSONRPCErrorResponse = (value) => JSONRPCErrorResponseSchema.safeParse(value).success;
+  * @deprecated Use {@link isJSONRPCErrorResponse} instead.
+  */
+ export const isJSONRPCError = isJSONRPCErrorResponse;
+-export const JSONRPCMessageSchema = z.union([
++const JSONRPCMessageValidationSchema = z.union([
+     JSONRPCRequestSchema,
+     JSONRPCNotificationSchema,
+     JSONRPCResultResponseSchema,
+     JSONRPCErrorResponseSchema
+ ]);
++export const JSONRPCMessageSchema = z.custom((value) => JSONRPCMessageValidationSchema.safeParse(value).success);
+ export const JSONRPCResponseSchema = z.union([JSONRPCResultResponseSchema, JSONRPCErrorResponseSchema]);
+ /* Empty result */
+ /**

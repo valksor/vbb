@@ -1,3 +1,4 @@
+import type { McpCallToolResult } from "@bb/domain";
 import {
   decodeToolCallResponsePayload,
   type BridgeJsonRpcResponse,
@@ -11,6 +12,7 @@ export interface BridgeToolCallResult {
   contentBlocks?: BridgeToolCallContent[];
   images?: BridgeToolCallImage[];
   isError?: boolean;
+  mcpResult?: McpCallToolResult;
 }
 
 interface PendingToolCall {

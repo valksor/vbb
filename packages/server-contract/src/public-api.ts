@@ -430,6 +430,26 @@ import {
   type UiPreferencesResponse,
   type UpdateUiPreferenceRequest,
 } from "./api/ui-preferences.js";
+import {
+  threadMcpAuthCallbackQuerySchema,
+  threadMcpAuthDisconnectRequestSchema,
+  threadMcpAuthFinishRequestSchema,
+  threadMcpAuthStartRequestSchema,
+  threadMcpPromptsResolveRequestSchema,
+  threadMcpResourcesReadRequestSchema,
+  type ThreadMcpAuthDisconnectRequest,
+  type ThreadMcpAuthFinishRequest,
+  type ThreadMcpAuthFinishResponse,
+  type ThreadMcpAuthStartRequest,
+  type ThreadMcpAuthStartResponse,
+  type ThreadMcpAuthCallbackQuery,
+  type ThreadMcpPromptCatalog,
+  type ThreadMcpPromptsResolveRequest,
+  type ThreadMcpPromptsResolveResponse,
+  type ThreadMcpResourceCatalog,
+  type ThreadMcpResourcesReadRequest,
+  type ThreadMcpResourcesReadResponse,
+} from "./api/thread-mcp.js";
 import type { ApiError } from "./errors.js";
 
 type PathProjectSourceId = { param: { id: string; sourceId: string } };
@@ -1805,6 +1825,66 @@ export const publicApiRoutes = {
       method: "get",
       request: noRequest<PathId>(),
       response: jsonResponse<ThreadHeadStateResponse>(),
+    }),
+    mcpAuthStart: defineRoute({
+      path: "/threads/:id/mcp/auth/start",
+      method: "post",
+      request: jsonRequest<PathId, ThreadMcpAuthStartRequest>(
+        threadMcpAuthStartRequestSchema,
+      ),
+      response: jsonResponse<ThreadMcpAuthStartResponse>(),
+    }),
+    mcpAuthFinish: defineRoute({
+      path: "/threads/:id/mcp/auth/finish",
+      method: "post",
+      request: jsonRequest<PathId, ThreadMcpAuthFinishRequest>(
+        threadMcpAuthFinishRequestSchema,
+      ),
+      response: jsonResponse<ThreadMcpAuthFinishResponse>(),
+    }),
+    mcpAuthDisconnect: defineRoute({
+      path: "/threads/:id/mcp/auth/disconnect",
+      method: "post",
+      request: jsonRequest<PathId, ThreadMcpAuthDisconnectRequest>(
+        threadMcpAuthDisconnectRequestSchema,
+      ),
+      response: jsonResponse<{ ok: true }>(),
+    }),
+    mcpResourcesList: defineRoute({
+      path: "/threads/:id/mcp/resources",
+      method: "get",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadMcpResourceCatalog>(),
+    }),
+    mcpResourcesRead: defineRoute({
+      path: "/threads/:id/mcp/resources/read",
+      method: "post",
+      request: jsonRequest<PathId, ThreadMcpResourcesReadRequest>(
+        threadMcpResourcesReadRequestSchema,
+      ),
+      response: jsonResponse<ThreadMcpResourcesReadResponse>(),
+    }),
+    mcpPromptsList: defineRoute({
+      path: "/threads/:id/mcp/prompts",
+      method: "get",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadMcpPromptCatalog>(),
+    }),
+    mcpPromptsResolve: defineRoute({
+      path: "/threads/:id/mcp/prompts/resolve",
+      method: "post",
+      request: jsonRequest<PathId, ThreadMcpPromptsResolveRequest>(
+        threadMcpPromptsResolveRequestSchema,
+      ),
+      response: jsonResponse<ThreadMcpPromptsResolveResponse>(),
+    }),
+    mcpAuthCallback: defineRoute({
+      path: "/threads/:id/mcp/auth/callback",
+      method: "get",
+      request: queryRequest<PathId, ThreadMcpAuthCallbackQuery>(
+        threadMcpAuthCallbackQuerySchema,
+      ),
+      response: textResponse<string>(),
     }),
     conversationOutline: defineRoute({
       path: "/threads/:id/conversation-outline",

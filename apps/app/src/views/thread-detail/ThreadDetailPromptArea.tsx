@@ -53,6 +53,11 @@ import {
   type CommittedComposerStateController,
 } from "@/components/promptbox/composer-selection-settle";
 import { ThreadPendingInteractionBanners } from "@/components/thread/pending-interactions/ThreadPendingInteractionBanner";
+import { McpAuthorizationBanner } from "@/components/thread/pending-interactions/McpAuthorizationBanner";
+import { McpPromptDrawer } from "@/components/thread/composer/McpPromptDrawer";
+import { McpResourceDrawer } from "@/components/thread/composer/McpResourceDrawer";
+import { useThreadMcpComposer } from "@/components/thread/composer/useThreadMcpComposer";
+import { useThreadMcpHeadState } from "@/hooks/queries/thread-mcp-queries";
 import {
   type ComposerDraftStore,
   type PluginComposerHost,
@@ -629,6 +634,18 @@ export function ThreadDetailPromptArea({
   const { isSubmitting: isDraftSubmitting, submitDraft } = useDraftSubmission(
     promptDraft.storageKey,
   );
+  const mcpHeadStateQuery = useThreadMcpHeadState(
+    thread.id,
+    thread.archivedAt === null,
+  );
+  const mcp = mcpHeadStateQuery.data?.mcp ?? null;
+  const mcpComposer = useThreadMcpComposer({
+    projectId,
+    target: {
+      key: promptDraft.storageKey,
+      addAttachment: promptDraft.addAttachment,
+    },
+  });
   const subscribeInlineQueuedDraft = useComposerHostDraftNotifier(
     inlineEditingQueuedMessage?.draft ?? null,
   );
@@ -1068,6 +1085,15 @@ export function ThreadDetailPromptArea({
     },
     [beginHandoff, isHandoffSelection],
   );
+  const refreshMcpPrompts = useCallback(() => {
+    void mcpHeadStateQuery.refetch();
+  }, [mcpHeadStateQuery.refetch]);
+  const selectMcpPrompt = useCallback(
+    (prompt: NonNullable<typeof mcp>["prompts"][number]) => {
+      if (mcp !== null) mcpComposer.openPrompt(prompt, mcp.sessionId);
+    },
+    [mcp, mcpComposer.openPrompt],
+  );
   const { typeaheadConfig, promptActions } = useComposerTypeahead({
     projectId: thread.projectId,
     mentionsProjectId: projectId,
@@ -1079,6 +1105,9 @@ export function ThreadDetailPromptArea({
     threadProviderCommands:
       selectedProviderId === thread.providerId ? providerCommands : null,
     builtinCommands: handoffCommands,
+    mcpPrompts: mcp?.prompts,
+    onSelectMcpPrompt: selectMcpPrompt,
+    onOpenMcpPrompts: refreshMcpPrompts,
     resolveMentionLink,
   });
   const {
@@ -1623,12 +1652,16 @@ export function ThreadDetailPromptArea({
       pendingUploads: bottomPendingUploads,
       error: bottomAttachmentError,
       onAttachFiles: handleAttachBottomFiles,
+      experimental_onAttachMcpResource:
+        mcp === null ? undefined : mcpComposer.openResources,
       onUpdate: promptDraft.updateAttachments,
     }),
     [
       bottomAttachmentError,
       handleAttachBottomFiles,
       isAttachingBottomFiles,
+      mcp,
+      mcpComposer.openResources,
       bottomPendingUploads,
       projectId,
       promptDraft.updateAttachments,
@@ -2530,6 +2563,28 @@ export function ThreadDetailPromptArea({
     <>
       {sentMessageEditorPortal}
       {bottomContent}
+      <McpResourceDrawer
+        threadId={thread.id}
+        open={mcpComposer.resourcesOpen}
+        onOpenChange={mcpComposer.setResourcesOpen}
+        onAttach={mcpComposer.attachContext}
+      />
+      <McpPromptDrawer
+        threadId={thread.id}
+        sessionId={mcpComposer.selectedPrompt?.sessionId ?? ""}
+        prompt={mcpComposer.selectedPrompt?.prompt ?? null}
+        onClose={() => mcpComposer.setSelectedPrompt(null)}
+        onUse={mcpComposer.attachContext}
+      />
+      {mcp?.authorizations.map((interaction) => (
+        <McpAuthorizationBanner
+          key={interaction.id}
+          threadId={thread.id}
+          interaction={interaction}
+          onRefresh={mcpHeadStateQuery.refetch}
+          onPendingChange={mcpHeadStateQuery.setAuthorizationPending}
+        />
+      ))}
     </>
   );
 }

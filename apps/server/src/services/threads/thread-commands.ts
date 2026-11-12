@@ -54,6 +54,7 @@ import {
   requireBridgeLaunchForProviderId,
   resolveBridgeLaunchForProviderId,
 } from "../system/provider-bridge-launch.js";
+import { validateMcpContextAttachments } from "../mcp/context-attachments.js";
 
 type ExecutionOptionsRequest = ExistingThreadExecutionInputRequest;
 
@@ -233,18 +234,19 @@ function toRuntimeExecutionOptions(
     args.projectId,
     args.hostId,
   );
-  const model = args.deps.lifecycleDedupers.providerModelCatalogs.getCachedModel(
-    args.deps,
-    {
-      hostId: args.hostId,
-      providerId: args.providerId,
-      workspacePaths:
-        checkoutPath === undefined
-          ? [args.workspacePath]
-          : [args.workspacePath, checkoutPath],
-      model: args.execution.model,
-    },
-  );
+  const model =
+    args.deps.lifecycleDedupers.providerModelCatalogs.getCachedModel(
+      args.deps,
+      {
+        hostId: args.hostId,
+        providerId: args.providerId,
+        workspacePaths:
+          checkoutPath === undefined
+            ? [args.workspacePath]
+            : [args.workspacePath, checkoutPath],
+        model: args.execution.model,
+      },
+    );
   const reasoningLevel =
     model === null ||
     model.supportedReasoningEfforts.some(
@@ -308,14 +310,22 @@ export async function buildExecutionOptions(
 }
 
 export async function buildThreadStartCommand(
-  deps: LoggedWorkSessionDeps,
+  deps: LoggedWorkSessionDeps & Pick<AppDeps, "mcpSessions">,
   args: ThreadStartCommandArgs,
 ): Promise<Extract<HostDaemonCommand, { type: "thread.start" }>> {
   await deps.providerRegistry.whenRegistrationsSettled();
+  await validateMcpContextAttachments({
+    dataDir: deps.config.dataDir,
+    input: [...args.input, ...(args.inputGroups?.flat() ?? [])],
+    projectId: args.projectId,
+  });
   const runtimeContext = await resolveThreadRuntimeCommandConfig(deps, {
     thread: args.thread,
     environment: args.environment,
+    execution: args.execution,
     model: args.execution.model,
+    mcpConstruction: "prepare",
+    permissionEscalation: args.permissionEscalation,
   });
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   return {
@@ -343,6 +353,7 @@ export async function buildThreadStartCommand(
     }),
     instructions: runtimeContext.instructions,
     dynamicTools: runtimeContext.dynamicTools,
+    mcpSession: runtimeContext.mcpSession,
     contributedEnv: runtimeContext.contributedEnv,
     injectedSkillSources: runtimeContext.injectedSkillSources,
     instructionMode: runtimeContext.instructionMode,
@@ -385,6 +396,7 @@ function buildPreparedTurnSubmitCommandPayload(
       providerThreadId: args.providerThreadId,
       instructions: args.runtimeContext.instructions,
       dynamicTools: args.runtimeContext.dynamicTools,
+      mcpSession: args.runtimeContext.mcpSession,
       contributedEnv: args.runtimeContext.contributedEnv,
       injectedSkillSources: args.runtimeContext.injectedSkillSources,
       instructionMode: args.runtimeContext.instructionMode,
@@ -402,10 +414,15 @@ export function addRequestIdToTurnSubmitCommandPayload(
 }
 
 export async function prepareTurnSubmitCommandPayload(
-  deps: LoggedWorkSessionDeps,
+  deps: LoggedWorkSessionDeps & Pick<AppDeps, "mcpSessions">,
   args: PrepareTurnSubmitCommandPayloadArgs,
 ): Promise<PreparedTurnSubmitCommandPayload> {
   await deps.providerRegistry.whenRegistrationsSettled();
+  await validateMcpContextAttachments({
+    dataDir: deps.config.dataDir,
+    input: [...args.input, ...(args.inputGroups?.flat() ?? [])],
+    projectId: args.thread.projectId,
+  });
   const providerThreadId = requireProviderThreadId(
     args.providerThreadId ??
       requireDispatchableProviderThreadId(deps, args.thread.id),
@@ -414,7 +431,10 @@ export async function prepareTurnSubmitCommandPayload(
   const runtimeContext = await resolveThreadRuntimeCommandConfig(deps, {
     thread: args.thread,
     environment: args.environment,
+    execution: args.execution,
     model: args.execution.model,
+    mcpConstruction: "reuse",
+    permissionEscalation: args.permissionEscalation,
   });
   return buildPreparedTurnSubmitCommandPayload({
     deps,

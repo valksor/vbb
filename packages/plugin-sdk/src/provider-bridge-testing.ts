@@ -62,6 +62,7 @@ export {
   describeCalibrationEvents as experimental_describeCalibrationEvents,
   normalizeCalibrationEvents as experimental_normalizeCalibrationEvents,
 } from "@bb/provider-bridge-protocol/testing";
+export { createMcpToolResultCases as internal_DO_NOT_USE_createMcpToolResultCases } from "@bb/provider-bridge-protocol/testing";
 export type {
   BridgeDeltaEventCollector,
   BridgeJsonRpcId,

@@ -34,7 +34,9 @@ describe("thread runtime config", () => {
         harness.deps,
         {
           thread,
+          execution: { permissionMode: "auto" },
           model: "test-model",
+          permissionEscalation: "ask",
           environment: {
             hostId: environment.hostId,
             id: environment.id,
@@ -81,7 +83,9 @@ describe("thread runtime config", () => {
         harness.deps,
         {
           thread,
+          execution: { permissionMode: "auto" },
           model: "test-model",
+          permissionEscalation: "ask",
           environment: {
             hostId: environment.hostId,
             id: environment.id,
@@ -124,7 +128,9 @@ describe("thread runtime config", () => {
         harness.deps,
         {
           thread,
+          execution: { permissionMode: "auto" },
           model: "test-model",
+          permissionEscalation: "ask",
           environment: {
             hostId: environment.hostId,
             id: environment.id,
@@ -167,7 +173,9 @@ describe("thread runtime config", () => {
         harness.deps,
         {
           thread,
+          execution: { permissionMode: "auto" },
           model: "test-model",
+          permissionEscalation: "ask",
           environment: {
             hostId: environment.hostId,
             id: environment.id,

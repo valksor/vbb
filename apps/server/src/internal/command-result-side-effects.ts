@@ -4,10 +4,14 @@ import type {
   HostDaemonCommandResult,
   HostDaemonSettledCommandType,
 } from "@bb/host-daemon-contract";
-import type { LoggedPendingInteractionWorkSessionDeps } from "../types.js";
+import type {
+  AppDeps,
+  LoggedPendingInteractionWorkSessionDeps,
+} from "../types.js";
 
 export type CommandResultSideEffectsDeps =
-  LoggedPendingInteractionWorkSessionDeps;
+  LoggedPendingInteractionWorkSessionDeps &
+    Pick<AppDeps, "mcpAuthorization" | "mcpSessions" | "mcpTools">;
 
 export type CommandResultSettlementDeps = Omit<
   CommandResultSideEffectsDeps,

@@ -2557,6 +2557,26 @@ export function PromptBoxInternal({
       if (!currentEditor || activeTrigger === null) return;
       if (activeTrigger.kind !== "command") return;
 
+      if (item.experimental_onSelect) {
+        triggerKeyRef.current = "";
+        dismissedTriggerRef.current = null;
+        setComposerMenu(null);
+        setSelectedSuggestionKey(null);
+        try {
+          skipEditorChangeRef.current = true;
+          currentEditor
+            .chain()
+            .focus()
+            .deleteRange({ from: activeTrigger.from, to: activeTrigger.to })
+            .run();
+        } finally {
+          skipEditorChangeRef.current = false;
+        }
+        finishApply(currentEditor);
+        item.experimental_onSelect();
+        return;
+      }
+
       const trailingText = mentionPillTrailingText(
         currentEditor.state.doc,
         activeTrigger.to,
@@ -2582,7 +2602,7 @@ export function PromptBoxInternal({
         },
       });
     },
-    [activeTrigger, insertPromptMentionPill],
+    [activeTrigger, finishApply, insertPromptMentionPill, setComposerMenu],
   );
 
   const applyTrigger = useCallback(
@@ -3581,6 +3601,9 @@ export function PromptBoxInternal({
                       onAttachFiles
                         ? () => attachmentInputRef.current?.click()
                         : undefined
+                    }
+                    onAttachMcpResource={
+                      attachmentConfig.experimental_onAttachMcpResource
                     }
                     onAction={applyPromptAction}
                   />

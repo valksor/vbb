@@ -2,6 +2,7 @@ import {
   createContext,
   memo,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -62,6 +63,11 @@ export const ComposerSearchProvider = memo(function ComposerSearchProvider({
     activeTrigger: commandQuery?.trigger ?? null,
     query: commandQuery?.text ?? null,
   });
+  useEffect(() => {
+    if (commandQuery?.trigger === "/") {
+      typeahead.command.source.onOpenMcpPrompts?.();
+    }
+  }, [commandQuery?.trigger, typeahead.command.source.onOpenMcpPrompts]);
   const searches: ComposerSearches = {
     mention: {
       status:

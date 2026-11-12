@@ -1,4 +1,9 @@
-import { getAppSettings, getQueuedThreadStartMessage, getThread } from "@bb/db";
+import {
+  getAppSettings,
+  getQueuedThreadStartMessage,
+  getStoredTurnRequestEventForTurn,
+  getThread,
+} from "@bb/db";
 import {
   DEFAULT_SERVICE_TIER,
   isStandardReasoningLevel,
@@ -27,7 +32,11 @@ import {
   resolveSupportedPermissionMode,
   type ThreadExecutionDefaults,
 } from "./thread-default-policy.js";
-import { getLastExecutionOptions } from "./thread-events.js";
+import {
+  getLastExecutionOptions,
+  parseStoredTurnRequestEvent,
+} from "./thread-events.js";
+import { resolvePermissionEscalation } from "./thread-runtime-config.js";
 import { toThreadQueuedMessage } from "./thread-queued-messages.js";
 import { getSupportedReasoningLevelsForProvider } from "./thread-reasoning-policy.js";
 
@@ -145,6 +154,32 @@ export function resolveExistingThreadPermissionMode(
     lastExecution: getStoredThreadExecutionOptions(deps, thread),
     thread,
   });
+}
+
+export function resolveActiveTurnMcpPolicy(
+  deps: Pick<AppDeps, "db" | "providerRegistry">,
+  args: { threadId: string; turnId: string },
+): {
+  permissionEscalation: "ask" | "deny" | null;
+  permissionMode: PermissionMode;
+} | null {
+  const thread = requireThread(deps, args.threadId);
+  const row = getStoredTurnRequestEventForTurn(deps.db, args);
+  if (row === null) return null;
+  const request = parseStoredTurnRequestEvent(row);
+  const permissionMode = resolveThreadPermissionMode(deps, {
+    defaults: loadThreadExecutionDefaults(deps, thread),
+    hostId: resolveEnvironmentHostId(deps, thread.environmentId),
+    lastExecution: request.execution,
+    thread,
+  });
+  return {
+    permissionEscalation:
+      permissionMode === "full"
+        ? null
+        : resolvePermissionEscalation({ initiator: request.initiator }),
+    permissionMode,
+  };
 }
 
 export function resolveThreadFallbackModel(

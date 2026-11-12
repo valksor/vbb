@@ -1,6 +1,7 @@
 import { outputJson } from "../../command-result.js";
 import type {
   ProviderCommand,
+  ThreadMcpPromptChoice,
   ThreadTimelineSessionOption,
 } from "@bb/server-contract";
 import { Command } from "commander";
@@ -92,6 +93,15 @@ export function formatThreadProviderCommands(
   });
 }
 
+export function formatThreadMcpPrompts(
+  prompts: readonly ThreadMcpPromptChoice[],
+): string[] {
+  return prompts.map((prompt) => {
+    const description = prompt.description ? `  ${prompt.description}` : "";
+    return `/${prompt.commandName}${description}`;
+  });
+}
+
 export function formatThreadSessionOptions(
   options: readonly ThreadTimelineSessionOption[] | null,
 ): string[] {
@@ -132,12 +142,24 @@ export function registerSessionStateCommands(
       action(
         async (id: string | undefined, opts: SessionStateCommandOptions) => {
           const threadId = requireThreadIdOrSelf(id, opts);
-          const { providerCommands: commands } = await createCliBbSdk(
+          const { mcp, providerCommands: commands } = await createCliBbSdk(
             getUrl(),
           ).threads.experimental_headState({ threadId });
-          if (outputJson(opts, { commands })) return;
+          const mcpPrompts = mcp?.prompts ?? [];
+          const mcpError = mcp?.error ?? null;
+          const mcpSessionId = mcp?.sessionId ?? null;
+          if (
+            outputJson(opts, { commands, mcpPrompts, mcpError, mcpSessionId })
+          )
+            return;
           for (const line of formatThreadProviderCommands(commands)) {
             console.log(line);
+          }
+          for (const line of formatThreadMcpPrompts(mcpPrompts)) {
+            console.log(line);
+          }
+          if (mcpError !== null) {
+            console.error(mcpError.message);
           }
         },
       ),

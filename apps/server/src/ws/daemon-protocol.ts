@@ -532,7 +532,11 @@ const DAEMON_LIVENESS_MAX_QUIET_CHECKS = Math.ceil(
 );
 
 export function startDaemonLivenessChecks(
-  deps: LoggedPendingInteractionWorkSessionDeps & Pick<AppDeps, "sharedPorts">,
+  deps: LoggedPendingInteractionWorkSessionDeps &
+    Pick<
+      AppDeps,
+      "mcpAuthorization" | "mcpSessions" | "mcpTools" | "sharedPorts"
+    >,
 ): () => void {
   const interval = setInterval(() => {
     for (const sessionId of deps.hub.takeSilentDaemonSessionIds(
@@ -566,7 +570,11 @@ export function endDaemonSessionChannels(
 }
 
 export function onDaemonSocketClose(
-  deps: LoggedPendingInteractionWorkSessionDeps & Pick<AppDeps, "sharedPorts">,
+  deps: LoggedPendingInteractionWorkSessionDeps &
+    Pick<
+      AppDeps,
+      "mcpAuthorization" | "mcpSessions" | "mcpTools" | "sharedPorts"
+    >,
   sessionId: string,
 ): void {
   handleDaemonSocketClosed(deps, {

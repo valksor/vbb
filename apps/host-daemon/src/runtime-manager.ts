@@ -11,7 +11,14 @@ import {
 } from "@bb/agent-runtime";
 import type { Logger } from "@bb/logger";
 import { sliceUtf16Tail } from "@bb/text-utils";
-import { type ThreadEvent, threadScope, turnScope } from "@bb/domain";
+import {
+  type McpSessionBinding,
+  type PendingInteractionCreate,
+  type PendingInteractionResolution,
+  type ThreadEvent,
+  threadScope,
+  turnScope,
+} from "@bb/domain";
 import type {
   HostDaemonActiveThread,
   HostDaemonLoadedEnvironment,
@@ -42,6 +49,10 @@ import type { SkillTreeTransport } from "./skill-trees.js";
 import { userExecutableProcessOptions } from "./user-executable-env.js";
 import { runInSerialLane } from "./serial-lane.js";
 import { WorkspaceError } from "bb-environment-provider-host/workspace-git";
+import type {
+  McpRuntimeBinding,
+  McpSessionManager,
+} from "./mcp/session-manager.js";
 
 type StopWatching = () => void | Promise<void>;
 
@@ -119,6 +130,7 @@ function buildProviderProcessExitDetail(
 
 export interface RuntimeEntry {
   environmentId: string;
+  mcpBindings: Map<string, McpRuntimeBinding>;
   runtime: AgentRuntime;
   shellEnvGeneration: number;
   skillCatalogHash: string | null;
@@ -182,6 +194,7 @@ export interface RuntimeManagerOptions {
   onToolCall?: AgentRuntimeOptions["onToolCall"];
   onStderr?: AgentRuntimeOptions["onStderr"];
   onProcessExit?: AgentRuntimeOptions["onProcessExit"];
+  mcpSessionManager?: McpSessionManager;
 }
 
 export interface RuntimeManagerReapIdleProviderSessionsArgs {
@@ -218,6 +231,24 @@ interface PendingEnvironmentProvision {
 interface ProviderMaintenanceRuntimeSlot {
   runtime: Promise<AgentRuntime>;
   activeRequests: number;
+}
+
+export interface RuntimeMcpSessionCandidate {
+  binding: McpRuntimeBinding | null;
+  entry: RuntimeEntry;
+  previous: McpRuntimeBinding | null;
+  reusesActiveBinding: boolean;
+  threadId: string;
+}
+
+function sameMcpSessionBinding(
+  left: McpSessionBinding,
+  right: McpSessionBinding,
+): boolean {
+  return (
+    left.sessionId === right.sessionId &&
+    left.snapshotHash === right.snapshotHash
+  );
 }
 
 const FNM_MULTISHELL_PATH_ENTRY = /([\\/]fnm_multishells[\\/])[^\\/]+/;
@@ -276,6 +307,7 @@ export class RuntimeManager {
     Promise<RuntimeEntry>
   >();
   private readonly pendingCatalogHashes = new Map<string, string>();
+  private nextMcpRuntimeGeneration = 0;
   private readonly pendingEnvironmentProvisions = new Map<
     string,
     PendingEnvironmentProvision
@@ -362,6 +394,140 @@ export class RuntimeManager {
     );
   }
 
+  bindMcpSession(args: {
+    binding: McpSessionBinding | null | undefined;
+    entry: RuntimeEntry;
+    threadId: string;
+  }): RuntimeMcpSessionCandidate {
+    const previous = args.entry.mcpBindings.get(args.threadId) ?? null;
+    const binding = args.binding ?? null;
+    if (binding === null) {
+      args.entry.mcpBindings.delete(args.threadId);
+      return {
+        binding: null,
+        entry: args.entry,
+        previous,
+        reusesActiveBinding: false,
+        threadId: args.threadId,
+      };
+    }
+    if (previous && sameMcpSessionBinding(previous.binding, binding)) {
+      return {
+        binding: previous,
+        entry: args.entry,
+        previous,
+        reusesActiveBinding: true,
+        threadId: args.threadId,
+      };
+    }
+    const manager = this.options.mcpSessionManager;
+    if (!manager) {
+      throw new Error("MCP session manager is unavailable");
+    }
+    const candidate = manager.bindThread({
+      binding,
+      environmentId: args.entry.environmentId,
+      runtimeGeneration: this.nextMcpRuntimeGeneration.toString(),
+      threadId: args.threadId,
+      workspacePath: args.entry.path,
+    });
+    this.nextMcpRuntimeGeneration += 1;
+    args.entry.mcpBindings.set(args.threadId, candidate);
+    return {
+      binding: candidate,
+      entry: args.entry,
+      previous,
+      reusesActiveBinding: false,
+      threadId: args.threadId,
+    };
+  }
+
+  async acceptMcpSession(
+    candidate: RuntimeMcpSessionCandidate,
+    providerThreadId: string | null,
+  ): Promise<void> {
+    if (
+      (candidate.entry.mcpBindings.get(candidate.threadId) ?? null) !==
+      candidate.binding
+    ) {
+      return;
+    }
+    if (candidate.binding)
+      candidate.binding.providerThreadId = providerThreadId;
+    if (candidate.reusesActiveBinding) return;
+    if (candidate.previous) {
+      await this.options.mcpSessionManager?.disposeRuntimeBinding(
+        candidate.previous,
+      );
+    }
+  }
+
+  async rejectMcpSession(candidate: RuntimeMcpSessionCandidate): Promise<void> {
+    if (
+      (candidate.entry.mcpBindings.get(candidate.threadId) ?? null) !==
+      candidate.binding
+    ) {
+      return;
+    }
+    if (candidate.reusesActiveBinding) return;
+    if (candidate.binding) {
+      await this.options.mcpSessionManager?.disposeRuntimeBinding(
+        candidate.binding,
+      );
+    }
+    if (candidate.previous) {
+      candidate.entry.mcpBindings.set(candidate.threadId, candidate.previous);
+    } else {
+      candidate.entry.mcpBindings.delete(candidate.threadId);
+    }
+  }
+
+  cancelMcpSession(entry: RuntimeEntry, threadId: string): void {
+    const binding = entry.mcpBindings.get(threadId);
+    if (binding) this.options.mcpSessionManager?.cancelRuntimeBinding(binding);
+  }
+
+  async releaseMcpSession(
+    entry: RuntimeEntry,
+    threadId: string,
+  ): Promise<void> {
+    await this.disposeMcpSession(entry, threadId);
+  }
+
+  private async disposeMcpSession(
+    entry: RuntimeEntry,
+    threadId: string,
+  ): Promise<void> {
+    const binding = entry.mcpBindings.get(threadId);
+    if (!binding) return;
+    entry.mcpBindings.delete(threadId);
+    await this.options.mcpSessionManager?.disposeRuntimeBinding(binding);
+  }
+
+  private async disposeMcpSessions(entry: RuntimeEntry): Promise<void> {
+    await Promise.all(
+      [...entry.mcpBindings.keys()].map((threadId) =>
+        this.disposeMcpSession(entry, threadId),
+      ),
+    );
+  }
+
+  private async disposeExitedMcpSession(
+    entry: RuntimeEntry,
+    threadId: string,
+    providerThreadId: string | null,
+  ): Promise<void> {
+    const binding = entry.mcpBindings.get(threadId);
+    if (
+      !binding ||
+      providerThreadId === null ||
+      binding.providerThreadId !== providerThreadId
+    ) {
+      return;
+    }
+    await this.disposeMcpSession(entry, threadId);
+  }
+
   private async waitForThreadCommandsInOtherEnvironments(args: {
     environmentId: string;
     threadId: string;
@@ -404,6 +570,11 @@ export class RuntimeManager {
     const stopResults = await Promise.all(
       releasedEntries.map((entry) =>
         entry.runtime.stopThread({ threadId: args.threadId }),
+      ),
+    );
+    await Promise.all(
+      releasedEntries.map((entry) =>
+        this.disposeMcpSession(entry, args.threadId),
       ),
     );
     const providerCheckpointIds = new Set(
@@ -704,6 +875,7 @@ export class RuntimeManager {
     }
 
     this.entries.delete(args.entry.environmentId);
+    await this.disposeMcpSessions(args.entry);
     await args.entry.runtime.shutdown();
     await this.cleanupUnusedInjectedSkillStagingDirs([
       args.skillConfig.catalogHash,
@@ -719,6 +891,7 @@ export class RuntimeManager {
       !this.hasInFlightThreadCommand(args.entry, args.targetThreadId)
     ) {
       this.entries.delete(args.entry.environmentId);
+      await this.disposeMcpSessions(args.entry);
       await args.entry.runtime.shutdown();
       await this.cleanupUnusedInjectedSkillStagingDirs(
         args.skillConfig ? [args.skillConfig.catalogHash] : [],
@@ -1077,6 +1250,7 @@ export class RuntimeManager {
     }
 
     this.entries.delete(environmentId);
+    await this.disposeMcpSessions(entry);
     await entry.runtime.shutdown();
     return entry;
   }
@@ -1107,6 +1281,7 @@ export class RuntimeManager {
     this.entries.clear();
     this.pendingEntries.clear();
 
+    await Promise.all(entries.map((entry) => this.disposeMcpSessions(entry)));
     for (const entry of entries) {
       await entry.runtime.shutdown();
     }
@@ -1232,6 +1407,7 @@ export class RuntimeManager {
       threadStorageRootPath: this.options.threadStorageRootPath,
       workspaceRoots: workspaceWriteRoots,
     });
+    let entry: RuntimeEntry | null = null;
     let runtime: AgentRuntime | null = null;
     const shellEnv = this.getShellEnv();
     const shellEnvGeneration = this.shellEnvGeneration;
@@ -1250,12 +1426,24 @@ export class RuntimeManager {
           event,
         });
       },
-      onToolCall:
-        this.options.onToolCall ??
-        (async () => ({
-          contentItems: [],
-          success: true,
-        })),
+      onToolCall: this.options.onToolCall
+        ? (request, signal) => {
+            const { mcpSession: _providerMcpSession, ...toolRequest } = request;
+            const binding = entry?.mcpBindings.get(request.threadId);
+            return (
+              this.options.onToolCall?.(
+                {
+                  ...toolRequest,
+                  ...(binding ? { mcpSession: binding.binding } : {}),
+                },
+                signal,
+              ) ?? Promise.resolve({ contentItems: [], success: true })
+            );
+          }
+        : async () => ({
+            contentItems: [],
+            success: true,
+          }),
       onInteractiveRequest: this.options.onInteractiveRequest,
       onStderr: this.options.onStderr,
       onProviderRecovery: (hint) => {
@@ -1288,12 +1476,22 @@ export class RuntimeManager {
         ) {
           this.entries.delete(args.environmentId);
         }
+        if (!info.expected && entry) {
+          for (const thread of info.threads) {
+            void this.disposeExitedMcpSession(
+              entry,
+              thread.threadId,
+              thread.providerThreadId,
+            ).catch(() => undefined);
+          }
+        }
         this.options.onProcessExit?.(info);
       },
     });
 
-    return {
+    entry = {
       environmentId: args.environmentId,
+      mcpBindings: new Map(),
       runtime,
       shellEnvGeneration,
       skillCatalogHash: args.skillConfig?.catalogHash ?? null,
@@ -1305,6 +1503,7 @@ export class RuntimeManager {
       workspace,
       path: workspace.path,
     };
+    return entry;
   }
 
   private provisionHostWorkspace(

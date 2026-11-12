@@ -68,6 +68,7 @@ import {
   resolveThreadMessageEditRefusal,
   type ThreadMessageEditPolicyDeps,
 } from "./thread-message-edit-policy.js";
+import { validateMcpContextAttachments } from "../mcp/context-attachments.js";
 
 type ThreadRewindPrepareCommand = Extract<
   HostDaemonCommand,
@@ -494,6 +495,11 @@ export async function editThreadMessage(
     initialTarget.requestSequence,
   );
   const readyEnvironment = requireReadyThreadEnvironment(args.environment);
+  await validateMcpContextAttachments({
+    dataDir: deps.config.dataDir,
+    input: args.payload.input,
+    projectId: editableThread.projectId,
+  });
   await ensureHostSessionReadyForWork(deps, {
     hostId: readyEnvironment.hostId,
   });

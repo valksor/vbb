@@ -2,6 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { AgentRuntime, AgentRuntimeOptions } from "@bb/agent-runtime";
 import { type ThreadEvent, threadScope, turnScope } from "@bb/domain";
@@ -19,6 +20,8 @@ import {
   SkillCatalogConflictError,
 } from "./runtime-manager.js";
 import { createRuntimeShellEnvCache } from "./runtime-shell-env-cache.js";
+import { McpSessionManager } from "./mcp/session-manager.js";
+import { mcpBinding, mcpScope } from "../test/mcp/fixtures.js";
 
 type GetCurrentBranchArgs = Parameters<HostWorkspace["getCurrentBranch"]>;
 type GetLocalStateFingerprintResult = Awaited<
@@ -254,6 +257,264 @@ function createProvisionWorkspaceMock(path: string) {
 }
 
 describe("RuntimeManager", () => {
+  it("forwards the bound MCP session to a callback before provider construction settles", async () => {
+    const privateDataDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "bb-runtime-manager-mcp-"),
+    );
+    const scope = mcpScope({ workspacePath: process.cwd() });
+    const binding = mcpBinding({ sessionId: "runtime-manager-session" });
+    const mcpSessionManager = new McpSessionManager({
+      effectiveEnvironment: () => ({}),
+      hostId: scope.hostId,
+      privateDataDir,
+    });
+    const fixture = fileURLToPath(
+      new URL("../test/mcp/fixture-stdio-server.ts", import.meta.url),
+    );
+    const runtime = createFakeRuntime();
+    const callbackEntered = createDeferredPromise<void>();
+    const releaseConstruction = createDeferredPromise<void>();
+    const forwardedRequests: unknown[] = [];
+    const runtimeOptions: RuntimeOptionsRef = { current: null };
+    try {
+      await mcpSessionManager.prepare(
+        {
+          config: {
+            mcpServers: {
+              fixture: {
+                args: ["--import", "tsx", fixture],
+                command: process.execPath,
+                env: {},
+                type: "stdio",
+              },
+            },
+          },
+          contributedEnv: [],
+          preparationId: binding.sessionId,
+          scope,
+          snapshotHash: binding.snapshotHash,
+        },
+        new AbortController().signal,
+      );
+      const manager = new RuntimeManager({
+        createRuntime: (options) => {
+          runtimeOptions.current = options;
+          return runtime;
+        },
+        mcpSessionManager,
+        onToolCall: async (request) => {
+          forwardedRequests.push(request);
+          return { contentItems: [], success: true };
+        },
+        provisionWorkspace: createProvisionWorkspaceMock(
+          scope.workspacePath,
+        ).mockResolvedValue(createFakeWorkspace(scope.workspacePath)),
+      });
+      const entry = await manager.ensureEnvironment({
+        environmentId: scope.environmentId,
+        workspacePath: scope.workspacePath,
+      });
+      const candidate = manager.bindMcpSession({
+        binding,
+        entry,
+        threadId: scope.threadId,
+      });
+      const onToolCall = runtimeOptions.current?.onToolCall;
+      if (!onToolCall) {
+        throw new Error(
+          "Expected the runtime to receive an onToolCall callback",
+        );
+      }
+      runtime.startThread.mockImplementation(async () => {
+        await onToolCall(
+          {
+            callId: "call-before-settlement",
+            requestId: "request-before-settlement",
+            providerThreadId: "provider-thread",
+            mcpSession: {
+              sessionId: "provider-forged-session",
+              snapshotHash: "provider-forged-snapshot",
+            },
+            threadId: scope.threadId,
+            tool: "fixture-tool",
+            turnId: "turn-1",
+          },
+          new AbortController().signal,
+        );
+        callbackEntered.resolve();
+        await releaseConstruction.promise;
+        return { providerThreadId: "provider-thread" };
+      });
+      const starting = runtime.startThread({
+        bridgeLaunch: {
+          capabilities: {
+            fork: "none",
+            permissionModes: ["full"],
+            providerInstallation: false,
+            supportsServiceTier: false,
+            supportsThreadArchive: false,
+            supportsThreadRename: false,
+          },
+          dataDir: "/tmp/runtime-manager-mcp",
+          envPassthrough: [],
+          pluginId: "fake",
+          providerOptions: {},
+          source: {
+            artifactPath: "/tmp/runtime-manager-mcp/bridge.mjs",
+            digest: "digest",
+            kind: "artifact",
+          },
+        },
+        environmentId: scope.environmentId,
+        options: {
+          approvalReviewer: null,
+          model: "model",
+          permissionEscalation: null,
+          permissionMode: "full",
+          permissionScope: "full",
+          providerOptions: {},
+          reasoningLevel: "medium",
+          serviceTier: "default",
+        },
+        projectId: "project-1",
+        providerId: "fake",
+        threadId: scope.threadId,
+      });
+      await callbackEntered.promise;
+      expect(forwardedRequests).toEqual([
+        {
+          callId: "call-before-settlement",
+          mcpSession: binding,
+          providerThreadId: "provider-thread",
+          requestId: "request-before-settlement",
+          threadId: scope.threadId,
+          tool: "fixture-tool",
+          turnId: "turn-1",
+        },
+      ]);
+      await expect(
+        onToolCall(
+          {
+            callId: "call-after-settlement",
+            requestId: "request-after-settlement",
+            providerThreadId: "provider-thread",
+            threadId: scope.threadId,
+            tool: "fixture-tool",
+            turnId: "turn-1",
+          },
+          new AbortController().signal,
+        ),
+      ).resolves.toEqual({ contentItems: [], success: true });
+      releaseConstruction.resolve();
+      await starting;
+      await manager.acceptMcpSession(candidate, "provider-thread");
+      const sameBindingCandidate = manager.bindMcpSession({
+        binding,
+        entry,
+        threadId: scope.threadId,
+      });
+      await manager.rejectMcpSession(sameBindingCandidate);
+      expect(
+        mcpSessionManager.recover({ binding, scope }).session?.binding,
+      ).toEqual(binding);
+      await expect(
+        mcpSessionManager.callTool(
+          {
+            arguments: {},
+            binding,
+            callId: "call-after-same-binding-failure",
+            scope,
+            serverName: "fixture",
+            toolName: "fixture-tool",
+          },
+          new AbortController().signal,
+        ),
+      ).resolves.toMatchObject({
+        content: [{ text: "fixture-result", type: "text" }],
+      });
+      const replacementBinding = mcpBinding({
+        sessionId: "runtime-manager-replacement",
+      });
+      await mcpSessionManager.prepare(
+        {
+          config: {
+            mcpServers: {
+              fixture: {
+                args: ["--import", "tsx", fixture],
+                command: process.execPath,
+                env: {},
+                type: "stdio",
+              },
+            },
+          },
+          contributedEnv: [],
+          preparationId: replacementBinding.sessionId,
+          scope,
+          snapshotHash: replacementBinding.snapshotHash,
+        },
+        new AbortController().signal,
+      );
+      const replacementCandidate = manager.bindMcpSession({
+        binding: replacementBinding,
+        entry,
+        threadId: scope.threadId,
+      });
+      await manager.acceptMcpSession(
+        replacementCandidate,
+        "provider-thread-replacement",
+      );
+      runtime.listRunningProviders.mockReturnValue(["fake"]);
+      runtimeOptions.current?.onProcessExit?.({
+        code: 1,
+        expected: false,
+        providerId: "fake",
+        signal: null,
+        stderr: null,
+        threads: [
+          {
+            activeTurnId: null,
+            pendingTurnStart: false,
+            providerThreadId: "provider-thread",
+            threadId: scope.threadId,
+          },
+        ],
+      });
+      expect(
+        mcpSessionManager.recover({
+          binding: replacementBinding,
+          scope,
+        }).session?.binding,
+      ).toEqual(replacementBinding);
+      const noMcpCandidate = manager.bindMcpSession({
+        binding: null,
+        entry,
+        threadId: scope.threadId,
+      });
+      await onToolCall(
+        {
+          callId: "call-without-mcp",
+          mcpSession: {
+            sessionId: "provider-forged-session",
+            snapshotHash: "provider-forged-snapshot",
+          },
+          providerThreadId: "provider-thread",
+          requestId: "request-without-mcp",
+          threadId: scope.threadId,
+          tool: "fixture-tool",
+          turnId: "turn-1",
+        },
+        new AbortController().signal,
+      );
+      expect(forwardedRequests[2]).not.toHaveProperty("mcpSession");
+      await manager.acceptMcpSession(noMcpCandidate, null);
+      await manager.shutdownAll();
+    } finally {
+      releaseConstruction.resolve();
+      await mcpSessionManager.shutdown();
+      await fs.rm(privateDataDir, { force: true, recursive: true });
+    }
+  });
+
   it("refreshes the workspace on the resident runtime entry", async () => {
     const plainWorkspace = createFakeWorkspace("/tmp/env-refresh", false);
     const gitWorkspace = createFakeWorkspace("/tmp/env-refresh");

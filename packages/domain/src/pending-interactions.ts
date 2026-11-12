@@ -600,12 +600,18 @@ const pendingInteractionPluginOriginSchema = z.object({
   rendererId: z.string().min(1),
 });
 
+const pendingInteractionCoreOriginSchema = z.object({
+  kind: z.literal("core"),
+  feature: z.literal("mcp"),
+});
+
 export const pendingInteractionCreateSchema = z.object({
   threadId: z.string().min(1),
   turnId: z.string().min(1),
   providerId: z.string().min(1),
   providerThreadId: z.string().min(1),
   providerRequestId: z.string().min(1),
+  origin: z.never().optional(),
   payload: pendingInteractionPayloadSchema,
 });
 export type PendingInteractionCreate = z.infer<
@@ -631,13 +637,13 @@ const providerPendingInteractionBaseSchema =
     origin: pendingInteractionProviderOriginSchema.optional(),
   });
 
-const approvalPendingInteractionSchema =
+const providerApprovalPendingInteractionSchema =
   providerPendingInteractionBaseSchema.extend({
     payload: approvalPendingInteractionPayloadSchema,
     resolution: approvalPendingInteractionResolutionSchema.nullable(),
   });
-export type ApprovalPendingInteraction = z.infer<
-  typeof approvalPendingInteractionSchema
+export type ProviderApprovalPendingInteraction = z.infer<
+  typeof providerApprovalPendingInteractionSchema
 >;
 
 const userQuestionPendingInteractionSchema =
@@ -659,7 +665,7 @@ export type PluginExtensionPendingInteraction = z.infer<
 >;
 
 const providerPendingInteractionSchema = z.union([
-  approvalPendingInteractionSchema,
+  providerApprovalPendingInteractionSchema,
   userQuestionPendingInteractionSchema,
   pluginExtensionPendingInteractionSchema,
 ]);
@@ -677,18 +683,38 @@ export type PluginPendingInteraction = z.infer<
   typeof pluginPendingInteractionSchema
 >;
 
+const corePendingInteractionSchema = pendingInteractionBaseSchema.extend({
+  turnId: z.string().min(1),
+  origin: pendingInteractionCoreOriginSchema,
+  payload: approvalPendingInteractionPayloadSchema,
+  resolution: approvalPendingInteractionResolutionSchema.nullable(),
+});
+export type CorePendingInteraction = z.infer<typeof corePendingInteractionSchema>;
+
+export type ApprovalPendingInteraction =
+  | ProviderApprovalPendingInteraction
+  | CorePendingInteraction;
+
 export const pendingInteractionSchema = z.union([
   providerPendingInteractionSchema,
   pluginPendingInteractionSchema,
+  corePendingInteractionSchema,
 ]);
 export type PendingInteraction =
   | ProviderPendingInteraction
-  | PluginPendingInteraction;
+  | PluginPendingInteraction
+  | CorePendingInteraction;
 
 export function isPluginPendingInteraction(
   interaction: PendingInteraction,
 ): interaction is PluginPendingInteraction {
   return interaction.payload.kind === "plugin";
+}
+
+export function isCorePendingInteraction(
+  interaction: PendingInteraction,
+): interaction is CorePendingInteraction {
+  return interaction.origin?.kind === "core";
 }
 
 export function isApprovalPendingInteraction(
@@ -721,6 +747,11 @@ const interactionLifecycleProviderOriginSchema = z.object({
   providerRequestId: z.string().min(1),
 });
 
+const interactionLifecycleCoreOriginSchema = z.object({
+  kind: z.literal("core"),
+  feature: z.literal("mcp"),
+});
+
 const approvalInteractionLifecycleRecordPayloadSchema =
   approvalPendingInteractionPayloadSchema.omit({ availableDecisions: true });
 
@@ -732,6 +763,16 @@ const approvalInteractionLifecycleSchema =
   });
 export type ApprovalInteractionLifecycle = z.infer<
   typeof approvalInteractionLifecycleSchema
+>;
+
+const coreApprovalInteractionLifecycleSchema =
+  interactionLifecycleRecordBaseSchema.extend({
+    origin: interactionLifecycleCoreOriginSchema,
+    payload: approvalInteractionLifecycleRecordPayloadSchema,
+    resolution: approvalPendingInteractionResolutionSchema.nullable(),
+  });
+export type CoreApprovalInteractionLifecycle = z.infer<
+  typeof coreApprovalInteractionLifecycleSchema
 >;
 
 const userQuestionInteractionLifecycleSchema =
@@ -767,6 +808,7 @@ const pluginExtensionInteractionLifecycleSchema =
 
 export const interactionLifecycleSchema = z.union([
   approvalInteractionLifecycleSchema,
+  coreApprovalInteractionLifecycleSchema,
   userQuestionInteractionLifecycleSchema,
   pluginInteractionLifecycleSchema,
   pluginExtensionInteractionLifecycleSchema,
@@ -775,7 +817,9 @@ export type InteractionLifecycle = z.infer<typeof interactionLifecycleSchema>;
 
 export function isApprovalInteractionLifecycle(
   lifecycle: InteractionLifecycle,
-): lifecycle is ApprovalInteractionLifecycle {
+): lifecycle is
+  | ApprovalInteractionLifecycle
+  | CoreApprovalInteractionLifecycle {
   return lifecycle.payload.kind === "approval";
 }
 
@@ -801,6 +845,16 @@ export function toInteractionLifecycle(
   };
   if (isPluginPendingInteraction(interaction)) {
     const { data: _data, ...payload } = interaction.payload;
+    return {
+      ...base,
+      origin: interaction.origin,
+      payload,
+      resolution: interaction.resolution,
+    };
+  }
+  if (isCorePendingInteraction(interaction)) {
+    const { availableDecisions: _availableDecisions, ...payload } =
+      interaction.payload;
     return {
       ...base,
       origin: interaction.origin,

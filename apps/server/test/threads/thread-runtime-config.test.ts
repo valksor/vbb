@@ -101,6 +101,27 @@ function registerRemoteRuntimeFileResponder(
     hostId: args.hostId,
     sessionId: args.sessionId,
     handle: ({ command }) => {
+      if (command.type === "mcp.session.prepare") {
+        if (Object.keys(command.config.mcpServers).length !== 0) {
+          throw new Error("Unexpected configured MCP preparation");
+        }
+        return {
+          ok: true,
+          result: {
+            session: {
+              binding: {
+                sessionId: command.preparationId,
+                snapshotHash: command.snapshotHash,
+              },
+              catalogs: [],
+            },
+            status: "ready",
+          },
+        };
+      }
+      if (command.type === "mcp.session.dispose") {
+        return { ok: true, result: { disposed: true } };
+      }
       if (command.type === "host.read_workspace_agent_context") {
         const skillsRootPath = path.posix.join(
           command.rootPath,
@@ -901,7 +922,9 @@ describe("thread runtime config", () => {
         harness.deps,
         {
           thread,
+          execution: { permissionMode: "auto" },
           model: "test-model",
+          permissionEscalation: "ask",
           environment: {
             hostId: environment.hostId,
             id: environment.id,
@@ -996,14 +1019,23 @@ describe("thread runtime config", () => {
         {
           thread,
           environment,
+          execution: { permissionMode: "auto" },
           model: "test-model",
+          permissionEscalation: "ask",
         },
       );
 
       expect(runtimeConfig.instructions).toContain(
         "# Remote Rules\n\nRead me from the remote daemon.",
       );
-      expect(responder.requests.map(({ command }) => command)).toEqual([
+      expect(
+        responder.requests
+          .filter(
+            ({ command }) =>
+              command.type === "host.read_workspace_agent_context",
+          )
+          .map(({ command }) => command),
+      ).toEqual([
         expect.objectContaining({
           type: "host.read_workspace_agent_context",
           rootPath: workspacePath,
@@ -1046,7 +1078,13 @@ describe("thread runtime config", () => {
 
       const runtimeConfig = await resolveThreadRuntimeCommandConfig(
         harness.deps,
-        { thread, environment, model: "test-model" },
+        {
+          thread,
+          environment,
+          execution: { permissionMode: "auto" },
+          model: "test-model",
+          permissionEscalation: "ask",
+        },
       );
 
       expect(runtimeConfig.instructions).not.toContain(
@@ -1108,7 +1146,13 @@ describe("thread runtime config", () => {
 
       const runtimeConfig = await resolveThreadRuntimeCommandConfig(
         harness.deps,
-        { thread, environment, model: "test-model" },
+        {
+          thread,
+          environment,
+          execution: { permissionMode: "auto" },
+          model: "test-model",
+          permissionEscalation: "ask",
+        },
       );
 
       expect(runtimeConfig.injectedSkillSources).toContainEqual({
@@ -1119,7 +1163,14 @@ describe("thread runtime config", () => {
         sourceRootPath: skillRootPath,
         skillFilePath,
       });
-      expect(responder.requests.map(({ command }) => command)).toEqual([
+      expect(
+        responder.requests
+          .filter(
+            ({ command }) =>
+              command.type === "host.read_workspace_agent_context",
+          )
+          .map(({ command }) => command),
+      ).toEqual([
         expect.objectContaining({
           type: "host.read_workspace_agent_context",
           rootPath: workspacePath,
@@ -1182,7 +1233,13 @@ describe("thread runtime config", () => {
 
         const runtimeConfig = await resolveThreadRuntimeCommandConfig(
           harness.deps,
-          { thread, environment, model: "test-model" },
+          {
+            thread,
+            environment,
+            execution: { permissionMode: "auto" },
+            model: "test-model",
+            permissionEscalation: "ask",
+          },
         );
 
         expect(runtimeConfig.injectedSkillSources).toContainEqual({
@@ -1193,7 +1250,14 @@ describe("thread runtime config", () => {
           sourceRootPath: path.posix.dirname(skillFilePath),
           skillFilePath,
         });
-        expect(responder.requests.map(({ command }) => command)).toMatchObject([
+        expect(
+          responder.requests
+            .filter(
+              ({ command }) =>
+                command.type === "host.read_workspace_agent_context",
+            )
+            .map(({ command }) => command),
+        ).toMatchObject([
           {
             type: "host.read_workspace_agent_context",
             includeAgentInstructions: true,
@@ -1250,7 +1314,9 @@ describe("thread runtime config", () => {
         harness.deps,
         {
           thread,
+          execution: { permissionMode: "auto" },
           model: "test-model",
+          permissionEscalation: "ask",
           environment: {
             hostId: environment.hostId,
             id: environment.id,
@@ -1362,7 +1428,9 @@ describe("thread runtime config", () => {
           harness.deps,
           {
             thread,
+            execution: { permissionMode: "auto" },
             model: "test-model",
+            permissionEscalation: "ask",
             environment: {
               hostId: environment.hostId,
               id: environment.id,
@@ -1444,7 +1512,9 @@ describe("thread runtime config", () => {
           harness.deps,
           {
             thread,
+            execution: { permissionMode: "auto" },
             model: "test-model",
+            permissionEscalation: "ask",
             environment: {
               hostId: environment.hostId,
               id: environment.id,

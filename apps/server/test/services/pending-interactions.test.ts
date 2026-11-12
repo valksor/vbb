@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import {
+  createPendingInteraction,
   events as eventTable,
   listPendingInteractionsByThread,
   pendingInteractions as pendingInteractionTable,
@@ -45,6 +46,7 @@ import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
 import { createMockHubSocket } from "../helpers/mock-hub-socket.js";
 import {
   forgetQueuedCommand,
+  listQueuedThreadCommands,
   registerTestHostRpcCapture,
   reportQueuedCommandError,
   reportQueuedCommandSuccess,
@@ -147,7 +149,302 @@ function requestPluginInteraction(
   });
 }
 
+function requestCoreInteraction(
+  deps: AppDeps,
+  args: {
+    threadId: string;
+    turnId: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  },
+) {
+  return deps.pendingInteractions.requestCoreInteraction({
+    threadId: args.threadId,
+    turnId: args.turnId,
+    payload: createToolUseApprovalPayload(),
+    timeoutMs: args.timeoutMs ?? 10_000,
+    ...(args.signal ? { signal: args.signal } : {}),
+  });
+}
+
 describe("pending interaction lifecycle", () => {
+  it("resolves core MCP approvals locally without a provider identity", async () => {
+    await withTestHarness(async (harness) => {
+      const thread = seedPluginInteractionThread(harness.deps, "core-local");
+      const turnId = "turn_core_local";
+      seedTurnStarted(harness.deps, {
+        threadId: thread.id,
+        turnId,
+        providerThreadId: "provider_core_local",
+      });
+      const pending = requestCoreInteraction(harness.deps, {
+        threadId: thread.id,
+        turnId,
+      });
+      const [interaction] =
+        harness.deps.pendingInteractions.listPendingThreadInteractions(
+          thread.id,
+        );
+      expect(interaction).toMatchObject({
+        origin: { kind: "core", feature: "mcp" },
+        turnId,
+      });
+      expect(interaction).not.toHaveProperty("providerId");
+      expect(interaction).not.toHaveProperty("pluginId");
+
+      harness.deps.pendingInteractions.resolvePendingInteraction({
+        threadId: thread.id,
+        interactionId: interaction!.id,
+        resolution: createAllowOnceResolution(),
+      });
+
+      await expect(pending).resolves.toMatchObject({ outcome: "resolved" });
+      expect(
+        listQueuedThreadCommands(harness, "interactive.resolve", thread.id),
+      ).toEqual([]);
+      expect(
+        listPendingInteractionsByThread(harness.db, { threadId: thread.id }),
+      ).toMatchObject([
+        {
+          originKind: "core",
+          providerId: null,
+          providerThreadId: null,
+          providerRequestId: null,
+          pluginId: null,
+          rendererId: null,
+          status: "resolved",
+        },
+      ]);
+    });
+  });
+
+  it("keeps provider identifiers while core identifiers remain null", async () => {
+    await withTestHarness(async (harness) => {
+      const thread = seedPluginInteractionThread(harness.deps, "core-fields");
+      const provider = registerPendingInteraction(
+        harness.deps,
+        harness.deps.pendingInteractions,
+        {
+          threadId: thread.id,
+          turnId: "turn_core_fields_provider",
+          providerId: "codex",
+          providerThreadId: "provider-thread-core-fields",
+          providerRequestId: "provider-request-core-fields",
+          payload: createToolUseApprovalPayload(),
+        },
+      );
+      requireRegisteredInteraction(provider);
+      const coreTurnId = "turn_core_fields_core";
+      seedTurnStarted(harness.deps, {
+        threadId: thread.id,
+        turnId: coreTurnId,
+        providerThreadId: "provider-thread-core-fields-core",
+      });
+      const pending = requestCoreInteraction(harness.deps, {
+        threadId: thread.id,
+        turnId: coreTurnId,
+      });
+      const rows = listPendingInteractionsByThread(harness.db, {
+        threadId: thread.id,
+      });
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            originKind: "provider",
+            providerId: "codex",
+            providerThreadId: "provider-thread-core-fields",
+            providerRequestId: "provider-request-core-fields",
+          }),
+          expect.objectContaining({
+            originKind: "core",
+            providerId: null,
+            providerThreadId: null,
+            providerRequestId: null,
+          }),
+        ]),
+      );
+      harness.deps.pendingInteractions.interruptPendingInteractionsForThreadIds(
+        {
+          threadIds: [thread.id],
+          reason: "thread-stopped",
+        },
+      );
+      await expect(pending).resolves.toEqual({ outcome: "interrupted" });
+    });
+  });
+
+  it("resolves core MCP denials once and rejects unavailable decisions", async () => {
+    await withTestHarness(async (harness) => {
+      const thread = seedPluginInteractionThread(
+        harness.deps,
+        "core-decisions",
+      );
+      const turnId = "turn_core_decisions";
+      seedTurnStarted(harness.deps, {
+        threadId: thread.id,
+        turnId,
+        providerThreadId: "provider_core_decisions",
+      });
+      const pending = requestCoreInteraction(harness.deps, {
+        threadId: thread.id,
+        turnId,
+      });
+      const [interaction] =
+        harness.deps.pendingInteractions.listPendingThreadInteractions(
+          thread.id,
+        );
+      expect(() =>
+        harness.deps.pendingInteractions.resolvePendingInteraction({
+          threadId: thread.id,
+          interactionId: interaction!.id,
+          resolution: createAllowForSessionResolution(),
+        }),
+      ).toThrow();
+
+      const first = harness.deps.pendingInteractions.resolvePendingInteraction({
+        threadId: thread.id,
+        interactionId: interaction!.id,
+        resolution: createDenyResolution(),
+      });
+      const second = harness.deps.pendingInteractions.resolvePendingInteraction(
+        {
+          threadId: thread.id,
+          interactionId: interaction!.id,
+          resolution: createDenyResolution(),
+        },
+      );
+      expect(second).toEqual(first);
+      await expect(pending).resolves.toEqual({
+        outcome: "resolved",
+        resolution: createDenyResolution(),
+      });
+    });
+  });
+
+  it("interrupts core MCP approvals on expiry, thread lifecycle, and shutdown", async () => {
+    await withTestHarness(async (harness) => {
+      const thread = seedPluginInteractionThread(harness.deps, "core-cleanup");
+      vi.useFakeTimers();
+      try {
+        const expiryTurnId = "turn_core_expiry";
+        seedTurnStarted(harness.deps, {
+          threadId: thread.id,
+          turnId: expiryTurnId,
+          providerThreadId: "provider_core_expiry",
+        });
+        const expires = requestCoreInteraction(harness.deps, {
+          threadId: thread.id,
+          turnId: expiryTurnId,
+          timeoutMs: 1,
+        });
+        await expect(advanceUntilSettled(expires, 1)).resolves.toEqual({
+          outcome: "interrupted",
+        });
+
+        const stoppedTurnId = "turn_core_stopped";
+        seedTurnStarted(harness.deps, {
+          threadId: thread.id,
+          turnId: stoppedTurnId,
+          providerThreadId: "provider_core_stopped",
+        });
+        const stopped = requestCoreInteraction(harness.deps, {
+          threadId: thread.id,
+          turnId: stoppedTurnId,
+        });
+        harness.deps.pendingInteractions.interruptPendingInteractionsForThreadIds(
+          {
+            threadIds: [thread.id],
+            reason: "thread-deleted",
+          },
+        );
+        await expect(stopped).resolves.toEqual({ outcome: "interrupted" });
+
+        const shutdownTurnId = "turn_core_shutdown";
+        seedTurnStarted(harness.deps, {
+          threadId: thread.id,
+          turnId: shutdownTurnId,
+          providerThreadId: "provider_core_shutdown",
+        });
+        const shutdown = requestCoreInteraction(harness.deps, {
+          threadId: thread.id,
+          turnId: shutdownTurnId,
+        });
+        harness.deps.pendingInteractions.shutdown();
+        harness.deps.pendingInteractions.shutdown();
+        await expect(shutdown).resolves.toEqual({ outcome: "interrupted" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("interrupts abandoned core MCP approvals when the server restarts", async () => {
+    await withTestHarness(async (harness) => {
+      const thread = seedPluginInteractionThread(harness.deps, "core-restart");
+      seedTurnStarted(harness.deps, {
+        threadId: thread.id,
+        turnId: "turn_core_restart",
+        providerThreadId: "provider_core_restart",
+      });
+      const row = createPendingInteraction(harness.db, {
+        originKind: "core",
+        threadId: thread.id,
+        turnId: "turn_core_restart",
+        payload: JSON.stringify(createToolUseApprovalPayload()),
+      });
+      const restarted = new PendingInteractionLifecycle(harness.deps);
+      restarted.start();
+      expect(
+        listPendingInteractionsByThread(harness.db, { threadId: thread.id }),
+      ).toEqual([
+        expect.objectContaining({
+          id: row.id,
+          status: "interrupted",
+          statusReason: "MCP tool approval was interrupted.",
+        }),
+      ]);
+    });
+  });
+
+  it("interrupts a core MCP approval once when its caller aborts", async () => {
+    await withTestHarness(async (harness) => {
+      const thread = seedPluginInteractionThread(harness.deps, "core-abort");
+      const turnId = "turn_core_abort";
+      seedTurnStarted(harness.deps, {
+        threadId: thread.id,
+        turnId,
+        providerThreadId: "provider_core_abort",
+      });
+      const controller = new AbortController();
+      const pending = requestCoreInteraction(harness.deps, {
+        threadId: thread.id,
+        turnId,
+        signal: controller.signal,
+      });
+      const [interaction] =
+        harness.deps.pendingInteractions.listPendingThreadInteractions(
+          thread.id,
+        );
+      controller.abort();
+      await expect(pending).resolves.toEqual({ outcome: "interrupted" });
+      expect(() =>
+        harness.deps.pendingInteractions.resolvePendingInteraction({
+          threadId: thread.id,
+          interactionId: interaction!.id,
+          resolution: createAllowOnceResolution(),
+        }),
+      ).toThrow();
+      expect(
+        listPendingInteractionsByThread(harness.db, { threadId: thread.id }),
+      ).toMatchObject([
+        {
+          status: "interrupted",
+          statusReason: "MCP tool approval was interrupted.",
+        },
+      ]);
+    });
+  });
+
   it("announces each committed plugin prompt once without read duplicates", async () => {
     await withTestHarness(async (harness) => {
       const thread = seedPluginInteractionThread(harness.deps, "pending-event");
@@ -611,6 +908,9 @@ describe("pending interaction lifecycle", () => {
         lifecycleDedupers: harness.deps.lifecycleDedupers,
         logger,
         machineAuth: harness.deps.machineAuth,
+        mcpAuthorization: harness.deps.mcpAuthorization,
+        mcpSessions: harness.deps.mcpSessions,
+        mcpTools: harness.deps.mcpTools,
         providerRegistry: harness.deps.providerRegistry,
         aiServices: harness.deps.aiServices,
         pluginHostArtifacts: harness.deps.pluginHostArtifacts,

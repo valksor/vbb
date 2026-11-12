@@ -3,6 +3,7 @@ import {
   pendingInteractionMacOsPermissionsSchema,
   pendingInteractionCreateSchema,
   pendingInteractionSchema,
+  toInteractionLifecycle,
   USER_QUESTION_MAX_FREE_TEXT_LENGTH,
   USER_QUESTION_MAX_OPTIONS,
   USER_QUESTION_MAX_QUESTIONS,
@@ -11,6 +12,70 @@ import {
 } from "../src/index.js";
 
 describe("pending interaction schemas", () => {
+  it("parses core MCP approvals without provider or plugin identities", () => {
+    const interaction = pendingInteractionSchema.parse({
+      id: "pi_core_1",
+      threadId: "thr_core_1",
+      turnId: "turn_core_1",
+      origin: { kind: "core", feature: "mcp" },
+      status: "pending",
+      statusReason: null,
+      createdAt: 1,
+      expiresAt: 2,
+      resolvedAt: null,
+      payload: {
+        kind: "approval",
+        subject: {
+          kind: "tool_use",
+          itemId: "item_core_1",
+          tool: "mcp/fixtures/lookup",
+          presentation: {
+            label: { pending: "Looking up", completed: "Looked up" },
+            icon: { glyph: "Globe" },
+          },
+        },
+        reason: null,
+        availableDecisions: ["allow_once", "deny"],
+      },
+      resolution: null,
+    });
+
+    expect(interaction.origin).toEqual({ kind: "core", feature: "mcp" });
+    expect(interaction).not.toHaveProperty("providerId");
+    expect(interaction).not.toHaveProperty("pluginId");
+    expect(toInteractionLifecycle(interaction).origin).toEqual({
+      kind: "core",
+      feature: "mcp",
+    });
+  });
+
+  it("keeps provider creation provider-only", () => {
+    expect(
+      pendingInteractionCreateSchema.safeParse({
+        threadId: "thr_core_1",
+        turnId: "turn_core_1",
+        providerId: "provider",
+        providerThreadId: "provider-thread",
+        providerRequestId: "provider-request",
+        origin: { kind: "core", feature: "mcp" },
+        payload: {
+          kind: "approval",
+          subject: {
+            kind: "tool_use",
+            itemId: "item_core_1",
+            tool: "mcp/fixtures/lookup",
+            presentation: {
+              label: { pending: "Looking up", completed: "Looked up" },
+              icon: { glyph: "Globe" },
+            },
+          },
+          reason: null,
+          availableDecisions: ["allow_once", "deny"],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("parses semantic command approval interactions", () => {
     expect(
       pendingInteractionCreateSchema.parse({

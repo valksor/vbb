@@ -118,8 +118,18 @@ Inspecting:
   `thread commands` lists the slash commands advertised for the current
   session; ACP agents and Claude Code report these live, so the list is empty
   until the agent sends one. `bb project commands` also lists Claude Code's
-  commands before a thread starts. `thread options --set` takes `true` or `false` for an on/off
+  commands before a thread starts. MCP prompt choices appear in the same output
+  with names such as `/mcp/server-name/prompt-name`. The JSON result keeps
+  provider commands in `commands` and adds `mcpPrompts`, `mcpError`, and
+  `mcpSessionId`. A catalog failure is reported instead of being shown as an
+  empty complete list. `thread
+  options --set` takes `true` or `false` for an on/off
   option; `bb provider models <provider>` lists the options a model declares.
+
+  `bb thread mcp resources list [id]` lists the current resource and template
+  choices. `bb thread mcp prompts list [id]` lists the current prompt choices.
+  Both commands support `--self` and `--json`. Catalogs are for selection. They
+  are not MCP server-status or tool-inspection commands.
 
   bb thread log [id]                       Show thread event log
     --self                                 Target current thread

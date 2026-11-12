@@ -5,6 +5,7 @@ import { runSettlementError } from "./run-settlement.js";
 import {
   experimental_buildBridgeToolCallContent as buildBridgeToolCallContent,
   experimental_buildProviderCliEnv as buildProviderCliEnv,
+  internal_DO_NOT_USE_projectMcpToolResult,
 } from "@get-bb/plugin-sdk/provider-bridge";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import {
@@ -42,8 +43,32 @@ export type ToolCallForwarder = (
   toolName: string,
   args: Record<string, unknown>,
 ) => Promise<
-  Parameters<typeof buildBridgeToolCallContent>[0] & { isError?: boolean }
+  Parameters<typeof buildBridgeToolCallContent>[0] & {
+    isError?: boolean;
+    mcpResult?: Parameters<typeof internal_DO_NOT_USE_projectMcpToolResult>[0];
+  }
 >;
+
+type PiToolCallResult = Awaited<ReturnType<ToolCallForwarder>>;
+
+export function projectPiToolCallResult(result: PiToolCallResult): {
+  content: ReturnType<typeof buildBridgeToolCallContent>;
+  isError: boolean;
+} {
+  if (result.mcpResult !== undefined) {
+    const projected = internal_DO_NOT_USE_projectMcpToolResult(
+      result.mcpResult,
+    );
+    return {
+      content: projected.contentBlocks,
+      isError: !projected.success,
+    };
+  }
+  return {
+    content: buildBridgeToolCallContent(result),
+    isError: result.isError === true,
+  };
+}
 
 export type PiRpcEvent = Record<string, unknown> & { type: string };
 type PiSessionEventHandler = (event: PiRpcEvent) => void;
@@ -1111,8 +1136,7 @@ export class PiRpcSession {
           child.sendChannel({
             kind: "tool-result",
             id,
-            content: buildBridgeToolCallContent(result),
-            isError: result.isError === true,
+            ...projectPiToolCallResult(result),
           });
         },
         (error: unknown) => {

@@ -23,6 +23,7 @@ type PromptBoxActionKind = PromptBoxAction["kind"];
 interface PromptBoxActionsMenuProps {
   actions?: readonly PromptBoxAction[];
   onAttach?: () => void;
+  onAttachMcpResource?: () => void;
   onAction: (action: PromptBoxAction) => void;
   plugins?: Pick<
     ExperimentalComposerContributions,
@@ -73,6 +74,7 @@ function orderedPromptActions(
 export function PromptBoxActionsMenu({
   actions = [],
   onAttach,
+  onAttachMcpResource,
   onAction,
   plugins,
 }: PromptBoxActionsMenuProps) {
@@ -112,7 +114,12 @@ export function PromptBoxActionsMenu({
     [],
   );
 
-  if (visibleActions.length === 0 && !onAttach && pluginItems.length === 0) {
+  if (
+    visibleActions.length === 0 &&
+    !onAttach &&
+    !onAttachMcpResource &&
+    pluginItems.length === 0
+  ) {
     return null;
   }
 
@@ -175,6 +182,21 @@ export function PromptBoxActionsMenu({
             </DropdownMenuItem>
             {visibleActions.length > 0 ? <DropdownMenuSeparator /> : null}
           </>
+        ) : null}
+        {onAttachMcpResource ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              selectedItemRef.current = true;
+              onAttachMcpResource();
+            }}
+          >
+            <Icon
+              name="Paperclip"
+              className="size-4 text-muted-foreground"
+              aria-hidden
+            />
+            Attach MCP resource
+          </DropdownMenuItem>
         ) : null}
         {visibleActions.map((action) => {
           const presentation = PROMPT_ACTION_PRESENTATION[action.kind];

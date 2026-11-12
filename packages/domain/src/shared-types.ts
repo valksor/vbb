@@ -249,6 +249,7 @@ export const promptInputSchema = z.discriminatedUnion("type", [
     name: z.string().optional(),
     sizeBytes: z.number().int().nonnegative().optional(),
     mimeType: z.string().optional(),
+    experimental_mcpContext: z.literal(true).optional(),
     ...promptInputVisibilityFields,
   }),
 ]);

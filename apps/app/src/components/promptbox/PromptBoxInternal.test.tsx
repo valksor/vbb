@@ -491,7 +491,7 @@ async function selectPromptAction(label: string) {
   }
 }
 
-async function selectCommandSuggestion(label: string) {
+async function selectCommandSuggestion(label: string | RegExp) {
   const suggestion = await screen.findByRole("button", { name: label });
   fireEvent.mouseDown(suggestion, { button: 0 });
 }
@@ -6086,6 +6086,46 @@ describe("ComposerBox prompt actions", () => {
         },
       },
     ]);
+  });
+
+  it("runs an MCP command callback without creating a command pill", async () => {
+    const onSelect = vi.fn();
+    const { changes, onCommandQueryChange, onSubmit, promptBoxRef } =
+      renderPromptBox(
+        "before /mcp/files/review after",
+        {
+          commandSuggestions: [
+            {
+              kind: "command",
+              name: "mcp/files/review",
+              source: "command",
+              origin: "builtin",
+              description: "Review",
+              argumentHint: null,
+              experimental_onSelect: onSelect,
+            },
+          ],
+        },
+      );
+
+    await focusPromptEnd(promptBoxRef);
+    const editor = (getPromptEditorElement() as TiptapEditorHTMLElement).editor;
+    if (!editor) throw new Error("Editor was not mounted");
+    act(() => {
+      editor.commands.setTextSelection("before /mcp/files/review".length + 1);
+    });
+    await waitFor(() =>
+      expect(onCommandQueryChange).toHaveBeenLastCalledWith(
+        "mcp/files/review",
+        "/",
+      ),
+    );
+    await selectCommandSuggestion(/^mcp\/files\/review\s*Review$/);
+
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(1));
+    expect(latestValue(changes)).toBe("before  after");
+    expect(latestChange(changes)?.mentions).toEqual([]);
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("keeps typed content when another command replaces the leading one", async () => {

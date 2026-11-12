@@ -3,6 +3,7 @@ import path from "node:path";
 import type { AgentRuntimeBridgeLaunch } from "@bb/agent-runtime";
 import { flattenPromptInputGroups } from "@bb/domain";
 import { killProcessesWithCwdUnder } from "@bb/process-utils";
+import { JsonRpcRequestTimeoutError } from "@bb/provider-bridge-protocol/bridge-kit";
 import {
   COMPETING_TURN_ERROR_CODE,
   STALE_TURN_ERROR_CODE,
@@ -100,6 +101,10 @@ function isUnconfirmedSubmitError(error: unknown): boolean {
     (error.code === STEER_UNCONFIRMED_ERROR_CODE ||
       error.code === TURN_START_UNCONFIRMED_ERROR_CODE)
   );
+}
+
+function isAmbiguousRuntimeConstructionError(error: unknown): boolean {
+  return error instanceof JsonRpcRequestTimeoutError;
 }
 
 async function requireSupportedProviderCliForThreadStart({
@@ -214,20 +219,36 @@ async function resumeThreadRuntimeIfMissing(
     command.resumeContext.bridgeLaunch ?? command.bridgeLaunch,
     options,
   );
-  await entry.runtime.resumeThread({
-    bridgeLaunch,
-    skillRoots: entry.skillRoots,
-    environmentId: command.environmentId,
+  const mcpCandidate = options.runtimeManager.bindMcpSession({
+    binding: resumeContext.mcpSession,
+    entry,
     threadId: command.threadId,
-    projectId: resumeContext.projectId,
-    providerThreadId: resumeContext.providerThreadId,
-    providerId: resumeContext.providerId,
-    contributedEnv: resumeContext.contributedEnv,
-    options: command.options,
-    instructions: resumeContext.instructions,
-    dynamicTools: resumeContext.dynamicTools,
-    instructionMode: resumeContext.instructionMode,
   });
+  try {
+    const result = await entry.runtime.resumeThread({
+      bridgeLaunch,
+      skillRoots: entry.skillRoots,
+      environmentId: command.environmentId,
+      threadId: command.threadId,
+      projectId: resumeContext.projectId,
+      providerThreadId: resumeContext.providerThreadId,
+      providerId: resumeContext.providerId,
+      contributedEnv: resumeContext.contributedEnv,
+      options: command.options,
+      instructions: resumeContext.instructions,
+      dynamicTools: resumeContext.dynamicTools,
+      instructionMode: resumeContext.instructionMode,
+    });
+    await options.runtimeManager.acceptMcpSession(
+      mcpCandidate,
+      result.providerThreadId,
+    );
+  } catch (error) {
+    if (!isAmbiguousRuntimeConstructionError(error)) {
+      await options.runtimeManager.rejectMcpSession(mcpCandidate);
+    }
+    throw error;
+  }
 }
 
 export async function startThread(
@@ -254,23 +275,39 @@ export async function startThread(
       command,
       options,
     );
-    const result = await entry.runtime.startThread({
-      bridgeLaunch,
-      skillRoots: entry.skillRoots,
-      environmentId: command.environmentId,
+    const mcpCandidate = options.runtimeManager.bindMcpSession({
+      binding: command.mcpSession,
+      entry,
       threadId: command.threadId,
-      projectId: command.projectId,
-      providerId: command.providerId,
-      contributedEnv: command.contributedEnv,
-      clientRequestId: command.requestId,
-      input: staged.input,
-      options: command.options,
-      instructions: command.instructions,
-      dynamicTools: command.dynamicTools,
-      instructionMode: command.instructionMode,
-      ...(command.fork ? { fork: command.fork } : {}),
     });
-    return result;
+    try {
+      const result = await entry.runtime.startThread({
+        bridgeLaunch,
+        skillRoots: entry.skillRoots,
+        environmentId: command.environmentId,
+        threadId: command.threadId,
+        projectId: command.projectId,
+        providerId: command.providerId,
+        contributedEnv: command.contributedEnv,
+        clientRequestId: command.requestId,
+        input: staged.input,
+        options: command.options,
+        instructions: command.instructions,
+        dynamicTools: command.dynamicTools,
+        instructionMode: command.instructionMode,
+        ...(command.fork ? { fork: command.fork } : {}),
+      });
+      await options.runtimeManager.acceptMcpSession(
+        mcpCandidate,
+        result.providerThreadId,
+      );
+      return result;
+    } catch (error) {
+      if (!isAmbiguousRuntimeConstructionError(error)) {
+        await options.runtimeManager.rejectMcpSession(mcpCandidate);
+      }
+      throw error;
+    }
   } catch (error) {
     await cleanupAfterPostStagingFailure(staged.cleanup);
     throw error;
@@ -286,22 +323,39 @@ export async function prepareThreadRewind(
     command,
     options,
   );
-  return entry.runtime.prepareThreadRewind({
-    bridgeLaunch,
-    skillRoots: entry.skillRoots,
-    environmentId: command.environmentId,
+  const mcpCandidate = options.runtimeManager.bindMcpSession({
+    binding: command.mcpSession,
+    entry,
     threadId: command.threadId,
-    leaseId: command.leaseId,
-    projectId: command.projectId,
-    providerId: command.providerId,
-    contributedEnv: command.contributedEnv,
-    sourceProviderThreadId: command.sourceProviderThreadId,
-    retainThroughProviderCheckpoint: command.retainThroughProviderCheckpoint,
-    options: command.options,
-    instructions: command.instructions,
-    dynamicTools: command.dynamicTools,
-    instructionMode: command.instructionMode,
   });
+  try {
+    const result = await entry.runtime.prepareThreadRewind({
+      bridgeLaunch,
+      skillRoots: entry.skillRoots,
+      environmentId: command.environmentId,
+      threadId: command.threadId,
+      leaseId: command.leaseId,
+      projectId: command.projectId,
+      providerId: command.providerId,
+      contributedEnv: command.contributedEnv,
+      sourceProviderThreadId: command.sourceProviderThreadId,
+      retainThroughProviderCheckpoint: command.retainThroughProviderCheckpoint,
+      options: command.options,
+      instructions: command.instructions,
+      dynamicTools: command.dynamicTools,
+      instructionMode: command.instructionMode,
+    });
+    await options.runtimeManager.acceptMcpSession(
+      mcpCandidate,
+      result.providerThreadId,
+    );
+    return result;
+  } catch (error) {
+    if (!isAmbiguousRuntimeConstructionError(error)) {
+      await options.runtimeManager.rejectMcpSession(mcpCandidate);
+    }
+    throw error;
+  }
 }
 
 export async function discardThreadRewind(

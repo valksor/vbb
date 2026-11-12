@@ -3,7 +3,10 @@ import type { TypeaheadConfig } from "@/components/promptbox/ComposerBox";
 import type { PromptMentionLinkResolver } from "@bb/client-core";
 import type { PromptBoxAction } from "@/components/promptbox/ComposerBox";
 import type { ProviderComposerAction } from "@bb/domain";
-import type { ProviderCommand } from "@bb/server-contract";
+import type {
+  ProviderCommand,
+  ThreadMcpPromptChoice,
+} from "@bb/server-contract";
 import type { ProviderCommandSuggestion } from "@bb/client-core";
 import { buildProviderPromptActionProps } from "@bb/client-core";
 import { usePromptMentionTriggers } from "@/hooks/usePromptMentions";
@@ -20,6 +23,9 @@ interface UseComposerTypeaheadArgs {
     | undefined;
   threadProviderCommands?: readonly ProviderCommand[] | null;
   builtinCommands?: readonly ProviderCommandSuggestion[];
+  mcpPrompts?: readonly ThreadMcpPromptChoice[];
+  onSelectMcpPrompt?: (choice: ThreadMcpPromptChoice) => void;
+  onOpenMcpPrompts?: () => void;
   resolveMentionLink: PromptMentionLinkResolver;
 }
 
@@ -38,6 +44,9 @@ export function useComposerTypeahead({
   selectedProviderComposerActions,
   threadProviderCommands,
   builtinCommands,
+  mcpPrompts,
+  onSelectMcpPrompt,
+  onOpenMcpPrompts,
   resolveMentionLink,
 }: UseComposerTypeaheadArgs): UseComposerTypeaheadResult {
   const mentionTriggers = usePromptMentionTriggers();
@@ -69,6 +78,9 @@ export function useComposerTypeahead({
           promptActions,
           threadProviderCommands: threadProviderCommands ?? null,
           ...(builtinCommands === undefined ? {} : { builtinCommands }),
+          mcpPrompts,
+          onSelectMcpPrompt,
+          onOpenMcpPrompts,
           environmentId,
         },
       },
@@ -86,6 +98,9 @@ export function useComposerTypeahead({
       resolveMentionLink,
       skillsTriggers,
       threadProviderCommands,
+      mcpPrompts,
+      onSelectMcpPrompt,
+      onOpenMcpPrompts,
     ],
   );
 

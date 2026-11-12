@@ -6,6 +6,7 @@ import {
 } from "@bb/process-utils";
 import { startDesktopBrowserBroker } from "./desktop-browser-broker.js";
 import { MachineEnvironment } from "./machine-environment.js";
+import { operationEnvironment } from "./operation-environment.js";
 import { CommandRouter } from "./command-router.js";
 import { cancelEnvironmentHooks } from "./command-handlers/environment-hook.js";
 import { createDaemon, type HostDaemon } from "./daemon.js";
@@ -75,6 +76,7 @@ import {
   defaultServerMoveServiceOptions,
   ServerMoveService,
 } from "./server-move/service.js";
+import { McpSessionManager } from "./mcp/session-manager.js";
 
 interface SessionState {
   value: string | null;
@@ -611,6 +613,15 @@ export async function createHostDaemonApp(
         request: () => serverClient.fetchSkillTreeContent(treeHash, paths),
       }),
   };
+  const mcpSessionManager = new McpSessionManager({
+    effectiveEnvironment: ({ contributedEnv }) =>
+      operationEnvironment(contributedEnv, {
+        ...process.env,
+        ...runtimeManager.getShellEnv(),
+      }),
+    hostId: options.hostId,
+    privateDataDir: options.dataDir,
+  });
   runtimeManager = new RuntimeManager({
     bridgeBundleDir: options.bridgeBundleDir,
     createRuntime: options.createRuntime,
@@ -619,6 +630,7 @@ export async function createHostDaemonApp(
     skillTreeTransport,
     hostWatcher: options.hostWatcher,
     logger: options.logger,
+    mcpSessionManager,
     shellEnv: options.runtimeShellEnv,
     applyMachineEnvironment: (shell) =>
       machineEnvironment.shellEnvironment(shell),
@@ -899,6 +911,7 @@ export async function createHostDaemonApp(
         request: () => serverClient.fetchPluginHostArtifact(args),
       }),
     runtimeManager,
+    mcpSessionManager,
     listModels: (args) =>
       withMaintenanceRuntime({ allowStale: false }, (runtime) =>
         runtime.listModels(args),
@@ -1114,6 +1127,7 @@ export async function createHostDaemonApp(
       terminalManager.dispose();
       await cancelEnvironmentHooks(runtimeManager);
       await runtimeManager.shutdownAll();
+      await mcpSessionManager.shutdown();
       await eventSink.flush();
       await eventSink.dispose();
       await connection.shutdown();

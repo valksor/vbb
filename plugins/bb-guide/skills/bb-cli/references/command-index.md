@@ -244,6 +244,17 @@ terminal-permissions (TCC) and shell-history notes.
 - `bb thread clear`
 - `bb thread cancel-plan`
 - `bb thread clear-goal`
+- `bb thread mcp`
+- `bb thread mcp auth`
+- `bb thread mcp auth start`
+- `bb thread mcp auth finish`
+- `bb thread mcp auth disconnect`
+- `bb thread mcp resources`
+- `bb thread mcp resources list`
+- `bb thread mcp resources read`
+- `bb thread mcp prompts`
+- `bb thread mcp prompts list`
+- `bb thread mcp prompts resolve`
 - `bb thread interactions`
 - `bb thread interactions list`
 - `bb thread interactions show`
@@ -252,6 +263,9 @@ terminal-permissions (TCC) and shell-history notes.
 - `bb thread interactions answer`
 - `bb thread interactions respond`
 - `bb thread interactions deny`
+
+`bb thread tell` accepts repeatable `--mcp-context <path>` inputs for explicit
+MCP context snapshot attachments.
 
 ## environment
 

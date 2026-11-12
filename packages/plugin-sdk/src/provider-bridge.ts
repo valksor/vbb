@@ -89,6 +89,7 @@ export {
   threadDeltaNotificationParamsSchema,
   threadDeltaSchema,
   initializeParamsSchema,
+  projectMcpToolResult as internal_DO_NOT_USE_projectMcpToolResult,
   commandListParamsSchema,
   commandListResultSchema,
   modelListParamsSchema,

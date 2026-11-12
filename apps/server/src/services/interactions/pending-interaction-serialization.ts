@@ -61,11 +61,13 @@ export function toPendingInteraction(
               providerThreadId: row.providerThreadId,
               providerRequestId: row.providerRequestId,
             }
-          : {
+          : row.originKind === "plugin"
+            ? {
               kind: "plugin",
               pluginId: row.pluginId,
               rendererId: row.rendererId,
-            },
+              }
+            : { kind: "core", feature: "mcp" },
       status: row.status,
       payload,
       resolution,

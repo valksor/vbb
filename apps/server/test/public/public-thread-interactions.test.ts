@@ -25,6 +25,7 @@ import {
   createDenyResolution,
   createFileChangeApprovalPayload,
   createPermissionGrantApprovalPayload,
+  createToolUseApprovalPayload,
   createUserQuestionPayload,
 } from "../helpers/pending-interactions.js";
 import {
@@ -407,6 +408,64 @@ describe("public thread interaction routes", () => {
       );
       expect(postResolveListResponse.status).toBe(200);
       await expect(readJson(postResolveListResponse)).resolves.toEqual([]);
+    });
+  });
+
+  it("resolves core MCP approvals without a daemon resolution command", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedThreadFixture(harness, {
+        session: { id: "host-public-core-mcp-approval" },
+      });
+      const turnId = "turn-public-core-mcp-approval";
+      seedTurnStarted(harness.deps, {
+        threadId: thread.id,
+        turnId,
+        providerThreadId: "provider-thread-public-core-mcp-approval",
+      });
+      const pending = harness.deps.pendingInteractions.requestCoreInteraction({
+        threadId: thread.id,
+        turnId,
+        payload: createToolUseApprovalPayload({
+          tool: "mcp/fixtures/lookup",
+        }),
+        timeoutMs: 10_000,
+      });
+
+      const listResponse = await harness.app.request(
+        `/api/v1/threads/${thread.id}/interactions`,
+      );
+      expect(listResponse.status).toBe(200);
+      const interactions = await readJson(listResponse);
+      expect(Array.isArray(interactions)).toBe(true);
+      if (!Array.isArray(interactions)) {
+        throw new Error("Expected core interaction list");
+      }
+      const [interaction] = interactions;
+      if (
+        typeof interaction !== "object" ||
+        interaction === null ||
+        !("id" in interaction) ||
+        typeof interaction.id !== "string"
+      ) {
+        throw new Error("Expected a core interaction id");
+      }
+      expect(interaction).toMatchObject({
+        origin: { kind: "core", feature: "mcp" },
+        payload: {
+          subject: { kind: "tool_use", tool: "mcp/fixtures/lookup" },
+        },
+      });
+
+      const resolveResponse = await harness.app.request(
+        `/api/v1/threads/${thread.id}/interactions/${interaction.id}/resolve`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(createAllowOnceResolution()),
+        },
+      );
+      expect(resolveResponse.status).toBe(200);
+      await expect(pending).resolves.toMatchObject({ outcome: "resolved" });
     });
   });
 

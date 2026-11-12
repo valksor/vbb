@@ -309,6 +309,7 @@ export function registerTestHostRpcCapture(
   deps: Pick<TestAppHarness, "db" | "hub">,
   args: RegisterTestHostRpcCaptureArgs,
 ): TestHostRpcSocket {
+  const emptyMcpBindings = new Set<string>();
   testRpcCursorByHost.delete(args.hostId);
   for (let index = pendingHostRpcRequests.length - 1; index >= 0; index -= 1) {
     const queued = pendingHostRpcRequests[index];
@@ -328,6 +329,52 @@ export function registerTestHostRpcCapture(
         return;
       }
       const command = hostDaemonRpcCommandSchema.parse(message.command);
+      if (
+        command.type === "mcp.session.prepare" &&
+        Object.keys(command.config.mcpServers).length === 0
+      ) {
+        emptyMcpBindings.add(
+          `${command.preparationId}\u0000${command.snapshotHash}`,
+        );
+        deps.hub.recordHostOnlineRpcResponse({
+          message: hostDaemonOnlineRpcResponseMessageSchema.parse({
+            type: "host-rpc.response",
+            requestId: message.requestId,
+            commandType: command.type,
+            ok: true,
+            result: {
+              status: "ready",
+              session: {
+                binding: {
+                  sessionId: command.preparationId,
+                  snapshotHash: command.snapshotHash,
+                },
+                catalogs: [],
+              },
+            },
+          }),
+          sessionId: args.sessionId,
+        });
+        return;
+      }
+      if (
+        command.type === "mcp.session.dispose" &&
+        emptyMcpBindings.delete(
+          `${command.binding.sessionId}\u0000${command.binding.snapshotHash}`,
+        )
+      ) {
+        deps.hub.recordHostOnlineRpcResponse({
+          message: hostDaemonOnlineRpcResponseMessageSchema.parse({
+            type: "host-rpc.response",
+            requestId: message.requestId,
+            commandType: command.type,
+            ok: true,
+            result: { disposed: true },
+          }),
+          sessionId: args.sessionId,
+        });
+        return;
+      }
       if (
         command.type === "plugin.host.dispose" ||
         command.type === "plugin.host.cancel"

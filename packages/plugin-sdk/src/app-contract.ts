@@ -3049,6 +3049,7 @@ export interface ExperimentalComposerCommandSuggestion {
   argumentHint: string | null;
   /** The plugin that contributed the command; absent for the provider's own. */
   pluginId?: string;
+  experimental_onSelect?(): void;
 }
 
 /** Command results under one heading, such as "Skills", in display order. */
@@ -3090,6 +3091,7 @@ export interface ExperimentalComposerAttachments {
   error?: string | null;
   /** Upload files and add them to the draft; resolves with the added attachments. */
   onAttachFiles?(files: File[]): Promise<readonly ComposerAttachment[]>;
+  experimental_onAttachMcpResource?(): void;
   onUpdate?(
     update: (
       attachments: readonly ComposerAttachment[],
@@ -4549,6 +4551,7 @@ export interface ComposerDraft {
  * project, or an absolute path on one machine. Never both.
  */
 export type ComposerAttachment = {
+  experimental_mcpContext?: true;
   type: "localImage" | "localFile";
   path: string;
   name: string;

@@ -10,6 +10,7 @@ import {
 } from "../../src/services/hosts/online-rpc.js";
 import { runLiveHostCommand } from "../../src/services/hosts/live-command.js";
 import { runLiveCommandAndWait } from "../../src/services/hosts/live-command-wait.js";
+import { hostCommandMayWake } from "../../src/services/hosts/wake-policy.js";
 import { setPluginMachineProviderBridge } from "../../src/services/plugins/plugin-machine-provider-registry.js";
 import { installMachineProvider } from "../helpers/machine-provider.js";
 import { TRANSPORT_TEST_BRIDGE_LAUNCH } from "../helpers/provider-registry.js";
@@ -44,6 +45,61 @@ const commands: HostDaemonCommand[] = [
 afterEach(() => {
   vi.restoreAllMocks();
   setPluginMachineProviderBridge(undefined);
+});
+
+const mcpScope = {
+  serverInstanceScope: "scope-policy",
+  hostId: "host-policy",
+  environmentId: "environment-policy",
+  threadId: "thread-policy",
+  workspacePath: "/tmp/policy",
+};
+const mcpBinding = { sessionId: "session-policy", snapshotHash: "hash-policy" };
+
+it.each([
+  [
+    {
+      type: "mcp.session.dispose" as const,
+      scope: mcpScope,
+      binding: mcpBinding,
+    },
+    false,
+  ],
+  [
+    {
+      type: "mcp.authorization.cancel" as const,
+      scope: mcpScope,
+      binding: mcpBinding,
+      attemptId: "attempt-policy",
+    },
+    false,
+  ],
+  [
+    {
+      type: "mcp.tools.call" as const,
+      scope: mcpScope,
+      binding: mcpBinding,
+      callId: "call-policy",
+      serverName: "fixture",
+      toolName: "lookup",
+      arguments: {},
+    },
+    true,
+  ],
+  [
+    {
+      type: "mcp.prompts.get" as const,
+      scope: mcpScope,
+      binding: mcpBinding,
+      serverName: "fixture",
+      name: "review",
+      arguments: {},
+    },
+    true,
+  ],
+] satisfies ReadonlyArray<readonly [HostDaemonRpcCommand, boolean]>)
+("uses the MCP wake policy for %s", (command, expected) => {
+  expect(hostCommandMayWake(command)).toBe(expected);
 });
 
 it.each(commands)(

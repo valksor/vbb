@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 
-import { experimental_selectedSkillMentions as selectedSkillMentions } from "@get-bb/plugin-sdk/provider-bridge";
+import {
+  experimental_selectedSkillMentions as selectedSkillMentions,
+  decodeToolCallResponsePayload,
+  internal_DO_NOT_USE_projectMcpToolResult,
+  isRecord,
+} from "@get-bb/plugin-sdk/provider-bridge";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -825,6 +830,23 @@ const codexChildToolCallParamsSchema = z.object({
   arguments: z.unknown(),
 });
 
+export function projectCodexToolCallResult(result: unknown): unknown {
+  if (isRecord(result) && result.mcpResult !== undefined) {
+    const decoded = decodeToolCallResponsePayload(result);
+    if (decoded.mcpResult === undefined) {
+      return {
+        contentItems: [{ type: "inputText", text: decoded.content }],
+        success: typeof result.success === "boolean" ? result.success : true,
+      };
+    }
+    const { contentItems, success } = internal_DO_NOT_USE_projectMcpToolResult(
+      decoded.mcpResult,
+    );
+    return { contentItems, success };
+  }
+  return result;
+}
+
 function handleChildRequest(
   bbThreadId: string,
   serial: number,
@@ -864,7 +886,7 @@ function handleChildRequest(
       signal,
     )
       .then((result) => {
-        responder.result(result);
+        responder.result(projectCodexToolCallResult(result));
       })
       .catch((error: unknown) => {
         if (signal.aborted) return;

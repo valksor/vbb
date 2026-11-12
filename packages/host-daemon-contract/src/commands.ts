@@ -8,6 +8,8 @@ import {
   serverMoveCommandSchemas,
   serverMoveResultSchemas,
 } from "./server-move.js";
+import { mcpRpcSchemas } from "./mcp.js";
+import { hostDaemonContributedEnvEntrySchema } from "./contributed-env.js";
 import {
   availableModelSchema,
   discoveredWorkspacePropertiesSchema,
@@ -34,6 +36,7 @@ import {
   gitBranchOptionsSchema,
   gitCheckoutRefSchema,
   gitSourceInspectionSchema,
+  mcpSessionBindingSchema,
 } from "@bb/domain";
 import { z } from "zod";
 import { forkHostDaemonCommandRegistry } from "./commands.fork.js";
@@ -184,31 +187,8 @@ export type HostDaemonBridgeLaunch = z.infer<
   typeof hostDaemonBridgeLaunchSchema
 >;
 
-export const hostDaemonContributedEnvEntrySchema = z
-  .object({
-    name: z.string().regex(/^[A-Z_][A-Z0-9_]*$/u),
-    value: z.union([
-      z.string(),
-      z.object({ serverPath: z.string().startsWith("/") }).strict(),
-    ]),
-    source: z.union([
-      z.object({ plugin: z.string().min(1) }).strict(),
-      z
-        .object({
-          core: z.enum([
-            "machine-git",
-            "machine-environment",
-            "project-environment",
-          ]),
-        })
-        .strict(),
-    ]),
-    reason: z.string(),
-  })
-  .strict();
-export type HostDaemonContributedEnvEntry = z.infer<
-  typeof hostDaemonContributedEnvEntrySchema
->;
+export { hostDaemonContributedEnvEntrySchema } from "./contributed-env.js";
+export type { HostDaemonContributedEnvEntry } from "./contributed-env.js";
 
 const hostDaemonThreadRuntimeContextSchema = z
   .object({
@@ -219,6 +199,7 @@ const hostDaemonThreadRuntimeContextSchema = z
     options: runtimeThreadExecutionOptionsSchema,
     instructions: z.string().min(1),
     dynamicTools: z.array(dynamicToolSchema),
+    mcpSession: mcpSessionBindingSchema.nullable().optional(),
     contributedEnv: z.array(hostDaemonContributedEnvEntrySchema).default([]),
     injectedSkillSources: z.array(hostDaemonInjectedSkillSourceSchema),
     instructionMode: instructionModeSchema,
@@ -1968,6 +1949,114 @@ export const coreHostDaemonCommandRegistry = {
     retryable: false,
     flushEventsBeforeResult: false,
     envLane: null,
+  }),
+  "mcp.session.prepare": defineHostDaemonCommandDescriptor({
+    type: "mcp.session.prepare",
+    schema: mcpRpcSchemas["mcp.session.prepare"][0],
+    resultSchema: mcpRpcSchemas["mcp.session.prepare"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.session.dispose": defineHostDaemonCommandDescriptor({
+    type: "mcp.session.dispose",
+    schema: mcpRpcSchemas["mcp.session.dispose"][0],
+    resultSchema: mcpRpcSchemas["mcp.session.dispose"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.session.recover": defineHostDaemonCommandDescriptor({
+    type: "mcp.session.recover",
+    schema: mcpRpcSchemas["mcp.session.recover"][0],
+    resultSchema: mcpRpcSchemas["mcp.session.recover"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.tools.call": defineHostDaemonCommandDescriptor({
+    type: "mcp.tools.call",
+    schema: mcpRpcSchemas["mcp.tools.call"][0],
+    resultSchema: mcpRpcSchemas["mcp.tools.call"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.resources.list": defineHostDaemonCommandDescriptor({
+    type: "mcp.resources.list",
+    schema: mcpRpcSchemas["mcp.resources.list"][0],
+    resultSchema: mcpRpcSchemas["mcp.resources.list"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.resources.read": defineHostDaemonCommandDescriptor({
+    type: "mcp.resources.read",
+    schema: mcpRpcSchemas["mcp.resources.read"][0],
+    resultSchema: mcpRpcSchemas["mcp.resources.read"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.prompts.list": defineHostDaemonCommandDescriptor({
+    type: "mcp.prompts.list",
+    schema: mcpRpcSchemas["mcp.prompts.list"][0],
+    resultSchema: mcpRpcSchemas["mcp.prompts.list"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.prompts.get": defineHostDaemonCommandDescriptor({
+    type: "mcp.prompts.get",
+    schema: mcpRpcSchemas["mcp.prompts.get"][0],
+    resultSchema: mcpRpcSchemas["mcp.prompts.get"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.authorization.start": defineHostDaemonCommandDescriptor({
+    type: "mcp.authorization.start",
+    schema: mcpRpcSchemas["mcp.authorization.start"][0],
+    resultSchema: mcpRpcSchemas["mcp.authorization.start"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.authorization.finish": defineHostDaemonCommandDescriptor({
+    type: "mcp.authorization.finish",
+    schema: mcpRpcSchemas["mcp.authorization.finish"][0],
+    resultSchema: mcpRpcSchemas["mcp.authorization.finish"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.authorization.cancel": defineHostDaemonCommandDescriptor({
+    type: "mcp.authorization.cancel",
+    schema: mcpRpcSchemas["mcp.authorization.cancel"][0],
+    resultSchema: mcpRpcSchemas["mcp.authorization.cancel"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
+  }),
+  "mcp.authorization.disconnect": defineHostDaemonCommandDescriptor({
+    type: "mcp.authorization.disconnect",
+    schema: mcpRpcSchemas["mcp.authorization.disconnect"][0],
+    resultSchema: mcpRpcSchemas["mcp.authorization.disconnect"][1],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "read",
   }),
 };
 

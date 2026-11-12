@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, rmdir } from "node:fs/promises";
+import { mkdir, readFile, rm, rmdir } from "node:fs/promises";
 import path from "node:path";
 import {
   PROMPT_ATTACHMENT_MAX_BYTES,
@@ -17,6 +17,7 @@ import {
   writeVerifiedFile,
   type WrittenFile,
 } from "@bb/file-transfer";
+import { normalizeMcpContextInput } from "../mcp/context-input.js";
 
 type AttachmentPromptInput = Extract<
   PromptInput,
@@ -79,6 +80,15 @@ function shouldStageAttachment(
     return false;
   }
   return !pathLooksRuntimeReadable(input.path);
+}
+
+function isMcpContextAttachment(
+  input: PromptInput,
+): input is Extract<
+  PromptInput,
+  { type: "localFile"; experimental_mcpContext?: true }
+> {
+  return input.type === "localFile" && input.experimental_mcpContext === true;
 }
 
 function attachmentFilename(attachment: AttachmentPromptInput): string {
@@ -241,13 +251,28 @@ async function stagePromptInputList(
 ): Promise<PromptInput[]> {
   const stagedInput: PromptInput[] = [];
   for (const input of args.input) {
-    if (!shouldStageAttachment(input)) {
-      stagedInput.push(input);
+    let resolvedInput = input;
+    if (shouldStageAttachment(input)) {
+      const stagedPath = await stageAttachment({ ...args, attachment: input });
+      resolvedInput = { ...input, path: stagedPath };
+      args.stagedPaths.push(stagedPath);
+    }
+    if (!isMcpContextAttachment(resolvedInput)) {
+      stagedInput.push(resolvedInput);
       continue;
     }
-    const stagedPath = await stageAttachment({ ...args, attachment: input });
-    stagedInput.push({ ...input, path: stagedPath });
-    args.stagedPaths.push(stagedPath);
+    let bytes: Uint8Array;
+    try {
+      bytes = await readFile(resolvedInput.path);
+    } catch {
+      throw new CommandDispatchError(
+        "mcp_input_invalid_snapshot",
+        "MCP context snapshot is invalid.",
+      );
+    }
+    stagedInput.push(
+      ...normalizeMcpContextInput(bytes, resolvedInput.visibility),
+    );
   }
   return stagedInput;
 }
@@ -270,7 +295,9 @@ export async function stagePromptAttachmentGroups(
 ): Promise<StagedPromptAttachmentGroups> {
   if (
     !args.inputGroups.some((inputGroup) =>
-      inputGroup.some(shouldStageAttachment),
+      inputGroup.some(
+        (input) => shouldStageAttachment(input) || isMcpContextAttachment(input),
+      ),
     )
   ) {
     return {

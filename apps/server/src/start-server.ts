@@ -36,6 +36,10 @@ import { removeLeftoverServerExportWorkDirs } from "./services/server-move/expor
 import { createColdStorageService } from "./services/threads/cold-storage.js";
 import { PendingInteractionLifecycle } from "./services/interactions/pending-interactions.js";
 import { createMachineAuthService } from "./services/machine-auth.js";
+import { McpSessionService } from "./services/mcp/sessions.js";
+import { McpToolService } from "./services/mcp/tools.js";
+import { McpContextService } from "./services/mcp/context.js";
+import { McpAuthorizationService } from "./services/mcp/authorization.js";
 import { resolveBuiltinSkillsRootPath } from "./services/skills/builtin-skills-copy.js";
 import { resolveServedBuiltinSkillsRoot } from "./services/skills/builtin-skills-copy.fork.js";
 import { SkillTreeRegistry } from "./services/skills/injected-skills.js";
@@ -292,6 +296,10 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     logger,
   });
   await machineAuth.ensureReady();
+  const mcpSessions = new McpSessionService();
+  const mcpTools = new McpToolService(mcpSessions);
+  const mcpContext = new McpContextService(mcpSessions);
+  const mcpAuthorization = new McpAuthorizationService(mcpSessions);
   const skillTreeRegistry = new SkillTreeRegistry();
   const pluginHostArtifacts = new PluginHostArtifactRegistry();
   const providerNativeRoots = createProviderNativeRootsCache();
@@ -307,6 +315,9 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     lifecycleDedupers,
     logger,
     machineAuth,
+    mcpAuthorization,
+    mcpSessions,
+    mcpTools,
     providerRegistry,
     pluginHostArtifacts,
     aiServices,
@@ -340,6 +351,9 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     lifecycleDedupers,
     logger,
     machineAuth,
+    mcpAuthorization,
+    mcpSessions,
+    mcpTools,
     pendingInteractions,
     pluginHostArtifacts,
     providerRegistry,
@@ -422,6 +436,10 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       lifecycleDedupers,
       logger,
       machineAuth,
+      mcpAuthorization,
+      mcpContext,
+      mcpSessions,
+      mcpTools,
       pendingInteractions,
       providerRegistry,
       pluginHostArtifacts,
@@ -458,6 +476,9 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     lifecycleDedupers,
     logger,
     machineAuth,
+    mcpAuthorization,
+    mcpSessions,
+    mcpTools,
     pendingInteractions,
     pluginHostArtifacts,
     providerRegistry,
@@ -608,6 +629,36 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       }
       pluginCatalogService.stopPeriodicRefresh();
       await settleBackgroundWorkBeforeClose();
+      mcpTools.dispose();
+      pendingInteractions.shutdown();
+      await mcpAuthorization.dispose({
+        aiServices,
+        coldStorage,
+        config: runtimeConfig,
+        db,
+        hub,
+        lifecycleDedupers,
+        logger,
+        machineAuth,
+        pluginHostArtifacts,
+        providerRegistry,
+        skillTreeRegistry,
+        telemetry,
+      });
+      await mcpSessions.dispose({
+        aiServices,
+        coldStorage,
+        config: runtimeConfig,
+        db,
+        hub,
+        lifecycleDedupers,
+        logger,
+        machineAuth,
+        pluginHostArtifacts,
+        providerRegistry,
+        skillTreeRegistry,
+        telemetry,
+      });
       await coldStorage.dispose();
       await pluginService.stopPeriodicUpdateChecks();
       if (pendingServerMove === null) {

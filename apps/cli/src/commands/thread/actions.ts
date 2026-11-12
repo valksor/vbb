@@ -102,6 +102,7 @@ interface ThreadTellCommandOptions {
   plan?: boolean;
   file?: string[];
   image?: string[];
+  mcpContext?: string[];
   sendAt?: string;
   compactFirst?: boolean;
 }
@@ -143,6 +144,7 @@ interface PostThreadMessageArgs {
   plan?: boolean;
   files?: readonly string[];
   images?: readonly string[];
+  mcpContexts?: readonly string[];
   sendAt?: number;
   compactFirst: boolean;
 }
@@ -594,6 +596,12 @@ export function registerActionsCommands(
       collectOption,
       [],
     )
+    .option(
+      "--mcp-context <path>",
+      "Upload an MCP context snapshot from an absolute path or file: URL (repeatable)",
+      collectOption,
+      [],
+    )
     .action(
       action(
         async (
@@ -630,6 +638,7 @@ export function registerActionsCommands(
             plan: opts.plan,
             files: opts.file,
             images: opts.image,
+            mcpContexts: opts.mcpContext,
             ...(opts.sendAt === undefined
               ? {}
               : { sendAt: parseSendAt(opts.sendAt) }),
@@ -762,6 +771,7 @@ async function postThreadMessage(
       plan: args.plan,
       files: args.files,
       images: args.images,
+      mcpContexts: args.mcpContexts,
     }),
     resolveProjectId: async () =>
       (await sdk.threads.get({ threadId: args.threadId })).projectId,

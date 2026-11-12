@@ -8,7 +8,10 @@ import { z } from "zod";
 
 const draftAttachmentFields = uploadedPromptAttachmentSchema
   .omit({ sourceProjectId: true })
-  .extend({ sizeBytes: z.number().nonnegative().optional() });
+  .extend({
+    experimental_mcpContext: z.literal(true).optional(),
+    sizeBytes: z.number().nonnegative().optional(),
+  });
 
 const promptDraftAttachmentSchema = z.union([
   draftAttachmentFields.extend({
@@ -331,6 +334,9 @@ export function promptDraftToInput(draft: PromptDraftState): PromptInput[] {
       name: attachment.name,
       ...(attachment.sizeBytes ? { sizeBytes: attachment.sizeBytes } : {}),
       ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
+      ...(attachment.experimental_mcpContext === true
+        ? { experimental_mcpContext: true }
+        : {}),
     });
   }
 
@@ -390,6 +396,9 @@ export function promptInputToDraft(
           ? {}
           : { sizeBytes: chunk.sizeBytes }),
         ...(chunk.mimeType ? { mimeType: chunk.mimeType } : {}),
+        ...(chunk.experimental_mcpContext === true
+          ? { experimental_mcpContext: true }
+          : {}),
       });
     }
   }

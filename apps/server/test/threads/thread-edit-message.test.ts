@@ -22,6 +22,7 @@ import { threadResponseSchema } from "@bb/server-contract";
 import { describe, expect, it, vi } from "vitest";
 import { editThreadMessage } from "../../src/services/threads/thread-edit-message.js";
 import { requestThreadStopForCurrentState } from "../../src/services/threads/thread-lifecycle.js";
+import { storeAttachment } from "../../src/services/projects/attachments.js";
 import {
   listQueuedThreadCommands,
   reportQueuedCommandError,
@@ -291,6 +292,46 @@ function seedEditableThread(
 }
 
 describe("editThreadMessage", () => {
+  it("rejects a malformed marked MCP context before rewinding or replacing history", async () => {
+    await withTestHarness(async (harness) => {
+      const { environment, thread } = seedEditableThread(harness);
+      const attachment = await storeAttachment(
+        harness.db,
+        harness.config.dataDir,
+        thread.projectId,
+        new File(["not JSON"], "context.json", {
+          type: "application/json",
+        }),
+      );
+      const before = listEvents(harness.db, { threadId: thread.id });
+
+      await expect(
+        editThreadMessage(harness.deps, {
+          environment,
+          thread,
+          payload: {
+            operationId: "edit-op-invalid-mcp-context",
+            input: [
+              {
+                experimental_mcpContext: true,
+                path: attachment.path,
+                type: "localFile",
+              },
+            ],
+          },
+        }),
+      ).rejects.toMatchObject({ body: { code: "mcp_context_invalid" } });
+
+      expect(listEvents(harness.db, { threadId: thread.id })).toEqual(before);
+      expect(
+        listQueuedThreadCommands(harness, "thread.rewind.prepare", thread.id),
+      ).toEqual([]);
+      expect(
+        listQueuedThreadCommands(harness, "thread.start", thread.id),
+      ).toEqual([]);
+    });
+  });
+
   it("preserves an agent caller and applies agent permission policy", async () => {
     await withTestHarness(async (harness) => {
       const { environment, thread } = seedEditableThread(harness, {

@@ -406,6 +406,7 @@ type ExpectedThreadsKey =
   | "experimental_listCascade"
   | "experimental_listPluginMetadata"
   | "experimental_headState"
+  | "experimental_mcp"
   | "experimental_regenerateTitle"
   | "experimental_executionProfile"
   | "experimental_restoreHistory"
@@ -463,6 +464,10 @@ type ExpectedThreadsKey =
   | "wait";
 
 type ExpectedThreadEventsKey = "list" | "wait";
+type ExpectedThreadMcpKey = "auth" | "prompts" | "resources";
+type ExpectedThreadMcpAuthKey = "disconnect" | "finish" | "start";
+type ExpectedThreadMcpResourcesKey = "list" | "read";
+type ExpectedThreadMcpPromptsKey = "list" | "resolve";
 /**
  * The cross-thread queue area answers exactly one question — what is queued
  * right now — so it has exactly one method. A row's own operations (send-now,
@@ -626,6 +631,18 @@ describe("SDK public type entrypoints", () => {
     expectTypeOf<
       keyof RootBbSdk["threads"]
     >().toEqualTypeOf<ExpectedThreadsKey>();
+    expectTypeOf<
+      keyof RootBbSdk["threads"]["experimental_mcp"]
+    >().toEqualTypeOf<ExpectedThreadMcpKey>();
+    expectTypeOf<
+      keyof RootBbSdk["threads"]["experimental_mcp"]["auth"]
+    >().toEqualTypeOf<ExpectedThreadMcpAuthKey>();
+    expectTypeOf<
+      keyof RootBbSdk["threads"]["experimental_mcp"]["resources"]
+    >().toEqualTypeOf<ExpectedThreadMcpResourcesKey>();
+    expectTypeOf<
+      keyof RootBbSdk["threads"]["experimental_mcp"]["prompts"]
+    >().toEqualTypeOf<ExpectedThreadMcpPromptsKey>();
     expectTypeOf<
       keyof RootBbSdk["threads"]["events"]
     >().toEqualTypeOf<ExpectedThreadEventsKey>();

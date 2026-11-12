@@ -1,6 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { mcpCallToolResultSchema } from "@bb/domain";
+import { createMcpToolResultCases } from "@bb/provider-bridge-protocol/testing";
 import { createServer, type Server, type Socket } from "node:net";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -16,6 +18,16 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const BRIDGE_MODULE = resolve(here, "bridge.ts");
 const TSX_LOADER = import.meta.resolve("tsx");
+
+const literalArguments = JSON.parse(`{
+  "constructor": "root constructor",
+  "__proto__": "root prototype",
+  "nested": {
+    "constructor": "nested constructor",
+    "__proto__": "nested prototype",
+    "whitespace": "  preserve\\t whitespace  "
+  }
+}`) as Record<string, unknown>;
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -298,6 +310,91 @@ describe("bb-bridge MCP server keeps long tool calls alive", () => {
       { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
     ]);
   }, 20_000);
+
+  it("forwards literal tool arguments without rewriting them", async () => {
+    const fakeBridge = await listenFakeBridge({ responseDelayMs: 0 });
+    const client = await connectLikeOpenCode(fakeBridge.port);
+
+    await client.request(
+      {
+        method: "tools/call",
+        params: { name: "AskUserQuestion", arguments: literalArguments },
+      },
+      mcpCallToolResultSchema,
+      { timeout: 5_000 },
+    );
+
+    expect(fakeBridge.requests).toHaveLength(1);
+    expect(fakeBridge.requests[0]).toMatchObject({
+      arguments: literalArguments,
+    });
+    expect(JSON.stringify(fakeBridge.requests[0])).toContain(
+      '"__proto__":"nested prototype"',
+    );
+    expect(JSON.stringify(fakeBridge.requests[0])).toContain(
+      '"whitespace":"  preserve\\t whitespace  "',
+    );
+  }, 20_000);
+
+  it("rejects malformed tool arguments before calling the bridge", async () => {
+    const fakeBridge = await listenFakeBridge({ responseDelayMs: 0 });
+    const client = await connectLikeOpenCode(fakeBridge.port);
+
+    try {
+      await expect(
+        client.request(
+          {
+            method: "tools/call",
+            params: { name: "AskUserQuestion", arguments: [] },
+          },
+          mcpCallToolResultSchema,
+          { timeout: 5_000 },
+        ),
+      ).rejects.toThrow();
+      expect(fakeBridge.requests).toHaveLength(0);
+    } finally {
+      await client.close();
+    }
+  }, 20_000);
+
+  it.each(createMcpToolResultCases())(
+    "returns the complete MCP $name result without projection",
+    async ({ name, result }) => {
+      const fakeBridge = await listenFakeBridge({
+        responseDelayMs: 0,
+        response: { ok: true, content: "", mcpResult: result },
+      });
+      const client = await connectLikeOpenCode(fakeBridge.port);
+
+      const received = await client.request(
+        {
+          method: "tools/call",
+          params: { name: "AskUserQuestion", arguments: {} },
+        },
+        mcpCallToolResultSchema,
+        { timeout: 5_000 },
+      );
+      expect(received).toEqual(result);
+      if (name === "literal nested structured content and metadata keys") {
+        const serialized = JSON.stringify(received);
+        expect(serialized).toContain('"constructor":"structured constructor"');
+        expect(serialized).toContain('"__proto__":"structured prototype"');
+        expect(serialized).toContain('"constructor":"nested constructor"');
+        expect(serialized).toContain('"__proto__":"metadata nested prototype"');
+        expect(serialized).toContain(
+          '"constructor":"metadata nested constructor"',
+        );
+        expect(serialized).toContain(
+          '"whitespace":"  preserve\\t whitespace  "',
+        );
+        expect(serialized).toContain(
+          '"whitespace":"  preserve\\n whitespace  "',
+        );
+      }
+      expect(fakeBridge.requests).toHaveLength(1);
+    },
+    20_000,
+  );
 });
 
 describe("bb-bridge MCP cancellation", () => {

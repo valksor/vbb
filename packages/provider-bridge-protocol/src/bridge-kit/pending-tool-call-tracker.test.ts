@@ -92,6 +92,40 @@ describe("createPendingToolCallTracker", () => {
     expect(tracker.handleToolCallResponse(response)).toBe(false);
   });
 
+  it("releases a settled MCP result instead of accepting a replacement response", async () => {
+    const { tracker } = createTracker();
+    const result = tracker.forwardToolCall({
+      arguments: {},
+      providerThreadId: "provider-1",
+      scope: {},
+      threadId: "thread-1",
+      toolName: "my_tool",
+    });
+    const mcpResult = {
+      content: [{ type: "text" as const, text: "first" }],
+    };
+
+    expect(
+      tracker.handleToolCallResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { success: true, contentItems: [], mcpResult },
+      }),
+    ).toBe(true);
+    await expect(result).resolves.toMatchObject({ mcpResult });
+    expect(
+      tracker.handleToolCallResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          success: true,
+          contentItems: [],
+          mcpResult: { content: [{ type: "text", text: "replacement" }] },
+        },
+      }),
+    ).toBe(false);
+  });
+
   it("error-resolves only the pending calls of the given scope", async () => {
     const { tracker } = createTracker();
     const sessionA = {};
@@ -133,6 +167,35 @@ describe("createPendingToolCallTracker", () => {
       images: [],
       isError: false,
     });
+  });
+
+  it("releases cancelled MCP results before late responses arrive", async () => {
+    const { tracker } = createTracker();
+    const scope = {};
+    const result = tracker.forwardToolCall({
+      arguments: {},
+      providerThreadId: "provider-1",
+      scope,
+      threadId: "thread-1",
+      toolName: "my_tool",
+    });
+
+    tracker.resolvePendingToolCalls(scope, "cancelled");
+    await expect(result).resolves.toEqual({
+      content: "cancelled",
+      isError: true,
+    });
+    expect(
+      tracker.handleToolCallResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          success: true,
+          contentItems: [],
+          mcpResult: { content: [{ type: "text", text: "late" }] },
+        },
+      }),
+    ).toBe(false);
   });
 });
 

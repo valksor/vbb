@@ -60,6 +60,7 @@ import {
   throwThreadNotWritable,
 } from "../lib/lifecycle-api-errors.js";
 import { resolvePromptAttachmentReferences } from "../projects/attachments.js";
+import { validateMcpContextAttachments } from "../mcp/context-attachments.js";
 import { threadTargetHostId } from "./dispatch-attempt.js";
 import { resolvePluginMentionContextInputs } from "../plugins/plugin-mentions.js";
 import { requireWorkAdmissionOpen } from "../system/work-admission.js";
@@ -607,6 +608,11 @@ async function sendThreadMessageWithoutContextClear(
     input,
     projectId: thread.projectId,
     hostId: threadTargetHostId(deps, thread),
+  });
+  await validateMcpContextAttachments({
+    dataDir: deps.config.dataDir,
+    input: resolvedInput,
+    projectId: thread.projectId,
   });
   const resolvedByInput = new Map(
     input.map((item, index) => [item, resolvedInput[index]!]),

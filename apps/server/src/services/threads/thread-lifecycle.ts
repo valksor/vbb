@@ -232,6 +232,30 @@ function lifecycleSideEffects(
   return { postCommitActions: [lifecyclePostCommit(outcome)] };
 }
 
+function activateMcpSessionAction(
+  command: ThreadStartCommand | TurnSubmitCommand,
+): CommandResultPostCommitAction | null {
+  const binding =
+    command.type === "thread.start"
+      ? command.mcpSession
+      : command.resumeContext.mcpSession;
+  if (binding === null || binding === undefined) return null;
+  return { run: (deps) => deps.mcpSessions.activate(deps, binding) };
+}
+
+function releaseMcpSessionAction(threadId: string): CommandResultPostCommitAction {
+  return {
+    run: async (deps) => {
+      deps.mcpTools.cancelThread(threadId);
+      try {
+        await deps.mcpAuthorization.invalidateThread(deps, threadId);
+      } finally {
+        await deps.mcpSessions.releaseThread(deps, threadId);
+      }
+    },
+  };
+}
+
 const UNCONFIRMED_REQUEST_ERROR_CODES: ReadonlySet<string> = new Set([
   STEER_UNCONFIRMED_ERROR_CODE,
   TURN_START_UNCONFIRMED_ERROR_CODE,
@@ -332,7 +356,12 @@ export function settleThreadStartCommandResult(
   if (outcome.thread?.deletedAt != null) {
     finalizeDeletedThreadInTransaction(deps, outcome.thread);
   }
-  return lifecycleSideEffects(outcome);
+  const postCommitActions = [lifecyclePostCommit(outcome)];
+  if (report.ok && outcome.statusChanged && outcome.thread?.deletedAt == null) {
+    const action = activateMcpSessionAction(command);
+    if (action !== null) postCommitActions.push(action);
+  }
+  return { postCommitActions };
 }
 
 export function settleTurnSubmitCommandResult(
@@ -348,7 +377,12 @@ export function settleTurnSubmitCommandResult(
     }),
   });
   const postCommitActions = [lifecyclePostCommit(outcome)];
-  if (outcome.effects.some((effect) => effect.kind === "redeliver-steer")) {
+  const redeliver = outcome.effects.some((effect) => effect.kind === "redeliver-steer");
+  if (args.report.ok && !redeliver) {
+    const action = activateMcpSessionAction(command);
+    if (action !== null) postCommitActions.push(action);
+  }
+  if (redeliver) {
     postCommitActions.push({
       run: (deps) => {
         startLiveHostCommand(deps, {
@@ -382,7 +416,7 @@ export function ensureThreadCanStartRequest(thread: Thread): void {
 }
 
 export async function prepareReadyThreadTurnCommand(
-  deps: LoggedWorkSessionDeps,
+  deps: LoggedWorkSessionDeps & Pick<AppDeps, "mcpSessions">,
   args: Omit<ThreadStartCommandArgs, "fork"> & { mayJoinRunningTurn: boolean },
 ): Promise<PreparedReadyThreadTurnCommand> {
   await ensureHostSessionReadyForWork(deps, {
@@ -450,25 +484,25 @@ export function settleThreadStopCommandResult(
   args: SettleCommandResultArgs<ThreadStopCommand, "thread.stop">,
 ): CommandResultSideEffectsResult {
   const { command, report } = args;
-  if (command.intent === "release") {
-    if (!report.ok) return emptyCommandResultSideEffects();
-    return lifecycleSideEffects(
-      runThreadLifecycleInTransaction(args.deps, command.threadId, {
+  if (command.intent === "release" && !report.ok) return emptyCommandResultSideEffects();
+  const outcome = command.intent === "release" && report.ok
+    ? runThreadLifecycleInTransaction(args.deps, command.threadId, {
         type: "release.answered",
         retained: report.result.activeTurnRetained === true,
-      }),
-    );
+      })
+    : runThreadLifecycleInTransaction(args.deps, command.threadId, {
+        type: "stop.answered",
+        answer:
+          report.ok && report.result.activeTurnRetained === true
+            ? { kind: "retained" }
+            : stopAnswerFromReport(report),
+        now: report.completedAt,
+      });
+  const postCommitActions = [lifecyclePostCommit(outcome)];
+  if (report.ok && report.result.activeTurnRetained !== true) {
+    postCommitActions.push(releaseMcpSessionAction(command.threadId));
   }
-  return lifecycleSideEffects(
-    runThreadLifecycleInTransaction(args.deps, command.threadId, {
-      type: "stop.answered",
-      answer:
-        report.ok && report.result.activeTurnRetained === true
-          ? { kind: "retained" }
-          : stopAnswerFromReport(report),
-      now: report.completedAt,
-    }),
-  );
+  return { postCommitActions };
 }
 
 export function settleThreadStorageDeleteCommandResult(
@@ -486,13 +520,12 @@ export function settleThreadStorageDeleteCommandResult(
   markThreadStorageDeleted(args.deps.db, {
     threadId: args.command.threadId,
   });
-  return lifecycleSideEffects(
-    finalizeStoppedThreadInTransaction(args.deps, {
+  const outcome = finalizeStoppedThreadInTransaction(args.deps, {
       providerCheckpointId: args.report.result.providerCheckpointId,
       fence: false,
       threadId: args.command.threadId,
-    }),
-  );
+    });
+  return { postCommitActions: [lifecyclePostCommit(outcome), releaseMcpSessionAction(args.command.threadId)] };
 }
 
 export function settleThreadPlanCancelCommandResult(
@@ -540,6 +573,7 @@ export function requestThreadStorageDeletion(
     threadIds: [thread.id],
     reason: "thread-deleted",
   });
+  deps.mcpTools.cancelThread(thread.id);
   abortPluginToolCallsForThreads([thread.id], "thread-deleted");
   const host =
     environment === null ? null : getHost(deps.db, environment.hostId);
@@ -549,6 +583,15 @@ export function requestThreadStorageDeletion(
   ) {
     markThreadStorageDeleted(deps.db, { threadId: thread.id });
     finalizeStoppedThread(deps, { fence: false, threadId: thread.id });
+    void (async () => {
+      try {
+        await deps.mcpAuthorization.invalidateThread(deps, thread.id);
+      } finally {
+        await deps.mcpSessions.releaseThread(deps, thread.id);
+      }
+    })().catch((error: unknown) => {
+      deps.logger.warn({ err: error, threadId: thread.id }, "MCP thread cleanup failed");
+    });
     return;
   }
   if (environment === null) {

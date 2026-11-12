@@ -73,6 +73,7 @@ export interface ProviderCommandSuggestion {
   description: string | null;
   argumentHint: string | null;
   pluginId?: string;
+  experimental_onSelect?(): void;
 }
 
 export function toProviderCommandSuggestion(

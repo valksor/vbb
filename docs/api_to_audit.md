@@ -739,6 +739,22 @@ Docs: `providers.md`.
 6. Decide whether the context and entry types should stabilize with the method
    or remain experimental for a longer compatibility window.
 
+## `bb.agents.experimental_configureAsync`
+
+Await a shared service decision before selecting this plugin's skills, tools,
+and instructions. Synchronous configuration remains available. The callback
+shares `configure`'s one registration slot, uses the five-second provider
+environment resolution timeout, and fails closed for that plugin when it
+rejects, times out, or returns an invalid selection.
+
+**Audit before stabilizing.**
+
+1. Confirm the shared timeout remains appropriate for service-backed selection.
+2. Confirm the per-plugin failure isolation matches the synchronous callback.
+3. Confirm `ExperimentalPluginRuntimeTarget` exposes only durable selection
+   inputs. Its model is the current-turn model, and the target is omitted for
+   threadless provider processes.
+
 ## Compatibility windows
 
 Open windows left by the SDK 0.4.16 stabilization renames. The bb-app
@@ -1488,6 +1504,35 @@ Docs: `backend-sdk.md`, `docs/timeline-pagination.md`.
    Retiring it is a breaking change: `bb thread context` calls it, and so do
    about 15 community plugins (amrtawfik160/bb-plugin-firstmate,
    cristoslc/bb-plugin-focus-board, gpambrozio/bb-plugins among them).
+
+## MCP composer surfaces
+
+`bb.sdk.threads.experimental_mcp` lets a composer list and read MCP resources,
+resolve MCP prompts, and complete authorization. `experimental_headState`
+adds the current MCP session, prompt choices, authorization interactions, and
+workflow error for the thread. Core callers are `ThreadDetailPromptArea`,
+`useThreadMcpComposer`, `McpResourceDrawer`, `McpPromptDrawer`, and
+`McpAuthorizationBanner`. Resource and prompt reads return context snapshots;
+only an explicit marked attachment submits one with a later turn.
+
+`ExperimentalComposerAttachments.experimental_onAttachMcpResource` opens the
+resource flow from the composer action menu.
+`ExperimentalComposerCommandSuggestion.experimental_onSelect` runs the
+catalog entry callback after it removes the active slash query. MCP prompt
+entries use this callback instead of creating provider command pills.
+`ComposerAttachment.experimental_mcpContext` marks an ordinary local file as
+an MCP context snapshot. The marker survives draft restore, plugin draft
+actions, composer conversion, and upload. A matching file name, MIME type, or
+JSON shape does not enable MCP processing.
+
+Core callers are `ThreadDetailPromptArea`, `useThreadMcpComposer`,
+`McpResourceDrawer`, `McpPromptDrawer`, `McpAuthorizationBanner`,
+`useCommandSuggestions`, and `PromptBoxInternal`.
+
+Before stabilization, test the same resource, prompt, authorization, and
+attachment flows through first-party and plugin composers. Settle whether the
+snapshot marker remains a public attachment field, then rename the surfaces
+project-wide and remove this entry.
 
 ## `bb.sdk.threads.experimental_listAncestors`
 
@@ -2533,6 +2578,7 @@ hash>` when the icon has one); a host glyph name
 
    For fork data-URI provider icons, see [fork
    additions](./api_to_audit.fork.md#bbprovidersregister-experimental_bridgeoptions-experimental_visibility-and-the-experimental_providerbridge-artifact-export).
+
 3. **Collision semantics.** Ids are first-come collision-rejected: a staged
    collision fails the whole plugin load; a post-activation registration
    throws to the plugin. A disabled first-party plugin leaves its id claimable
@@ -2588,6 +2634,26 @@ stay re-exported through the facade permanently.
    refuses anything else by name. Decide the deprecation window for a version
    bump (a plugin's artifact and the daemon update independently) before the
    first third-party bridge ships.
+
+## `internal_DO_NOT_USE_projectMcpToolResult` and `internal_DO_NOT_USE_createMcpToolResultCases`
+
+These named exports are first-party provider plumbing. They are not a public
+third-party provider capability or configuration API and can change without a
+stabilization path. `internal_DO_NOT_USE_projectMcpToolResult` projects a
+complete MCP tool result to the text and image fields accepted by native
+providers. `internal_DO_NOT_USE_createMcpToolResultCases` supplies the shared
+valid result table used by bundled provider result-delivery tests.
+
+The only production callers are
+`plugins/provider-codex/src/bridge/bridge.ts` and
+`plugins/provider-pi/src/bridge/rpc-session.ts`. The Codex and Pi contract
+tests are the only test callers. Claude Code and ACP return complete MCP
+results through their native MCP protocol and do not use the projection.
+
+Before any external exposure, audit native result schemas, supported binary
+content, metadata representation, and the boundary between provider plumbing
+and a stable Plugin SDK capability. Stabilization requires a project-wide
+rename and removal of this entry.
 
 ## `@get-bb/plugin-sdk/provider-bridge/testing` (the provider-bridge testing kit)
 

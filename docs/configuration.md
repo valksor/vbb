@@ -1657,6 +1657,86 @@ without `BB_APP_URL`. See the `tailscale` skill.
 | ------------------ | -------------------------------------------------------------------------------------- |
 | `BB_TAILSCALE_CLI` | Path of the `tailscale` binary to run instead of the platform's standard install path. |
 
+### Outbound MCP servers
+
+Configure agent-facing MCP servers in `<BB_DATA_DIR>/mcp.json`. The default
+data directory is `~/.bb`, so the default path is `~/.bb/mcp.json`. BB reads
+this file on the server. The selected execution host starts stdio servers and
+makes remote MCP connections.
+
+```json
+{
+  "mcpServers": {
+    "local-tools": {
+      "command": "/usr/local/bin/example-mcp",
+      "args": ["--workspace", "/work/project"],
+      "env": {
+        "EXAMPLE_TOKEN": "${EXAMPLE_TOKEN}"
+      }
+    },
+    "remote-tools": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${EXAMPLE_TOKEN}"
+      },
+      "oauth": {
+        "clientId": "bb-client",
+        "scopes": ["mcp.read"]
+      }
+    },
+    "legacy-tools": {
+      "type": "sse",
+      "url": "https://mcp.example.com/sse"
+    }
+  }
+}
+```
+
+`mcpServers` is an object whose keys are non-empty server names. A stdio server
+has `command`, optional `args`, and optional `env`. Its optional `type` is
+`"stdio"`. An HTTP server has `type: "http"`, `url`, optional `headers`, and
+optional `oauth`. A legacy SSE server has `type: "sse"`, `url`, optional
+`headers`, and optional `oauth`. URLs must use HTTP or HTTPS. Every field not
+listed here is rejected. Omitting `type` is valid only for a stdio entry with
+`command`.
+
+`env` and `headers` accept literal values and `${NAME}` references. BB resolves
+references from the selected host's effective environment. A missing reference
+rejects session construction. BB does not expand command arguments or other
+configuration values. A stdio child receives only these inherited environment
+variables, plus values declared in its `env`: `PATH`, `HOME`, `USER`, `LOGNAME`,
+`SHELL`, `TMPDIR`, `TMP`, `TEMP`, `SystemRoot`, `ComSpec`, `PATHEXT`, and
+`WINDIR`.
+
+Remote servers use standard OAuth discovery when they advertise it. The optional
+`oauth` object registers a client when needed. Set `clientId` or
+`clientMetadataUrl` as the registration requires, then add optional `scopes`.
+When a registration requires `clientSecret`, set its literal value. OAuth client
+fields do not expand environment references. Set `oauth` to `null` to use
+automatic discovery without explicit registration details. BB keeps issued
+credentials in private storage on the selected host. They belong to the BB
+installation owner boundary. No BB account sign-in is required. A different
+execution host needs its own credentials.
+
+Configuration changes apply when BB constructs the next provider session or
+resumes one. They do not change a running turn or its MCP catalog. BB does not
+provide configuration mutation, independent MCP status commands, or tool
+inspection commands.
+
+MCP resources and prompts are user-selected context. Select a resource or
+template, provide its declared arguments, and preview the returned snapshot
+before submitting it. Resolve a prompt, provide its declared arguments, and
+preview its ordered messages before submission. `bb thread mcp resources read`
+and `bb thread mcp prompts resolve` only return snapshots. Submit one with an
+explicit `bb thread tell --mcp-context <path>` input. Snapshots are attachments:
+catalog updates do not replace submitted content. Existing permission approval
+still controls MCP tool use. Discovery does not grant approval. You can cancel
+an unfinished sign-in attempt.
+
+Provider-specific MCP delivery verification is pending. This document makes no
+provider-specific compatibility claim until that verification completes.
+
 ### MCP server
 
 The bundled MCP server plugin is disabled by default; enable it with

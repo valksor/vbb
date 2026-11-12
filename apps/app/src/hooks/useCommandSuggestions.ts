@@ -1,6 +1,9 @@
 import { useMemo } from "react";
 import type { PromptMentionCommandTrigger } from "@bb/domain";
-import type { ProviderCommand } from "@bb/server-contract";
+import type {
+  ProviderCommand,
+  ThreadMcpPromptChoice,
+} from "@bb/server-contract";
 import {
   filterCommandSuggestions,
   toProviderCommandSuggestion,
@@ -17,6 +20,9 @@ interface UseCommandSuggestionsArgs {
   promptActions?: readonly CommandSuggestionPromptAction[];
   threadProviderCommands?: readonly ProviderCommand[] | null;
   builtinCommands?: readonly ProviderCommandSuggestion[];
+  mcpPrompts?: readonly ThreadMcpPromptChoice[];
+  onSelectMcpPrompt?: (choice: ThreadMcpPromptChoice) => void;
+  onOpenMcpPrompts?: () => void;
   environmentId: string | null;
   hostId?: string | null;
   query: string | null;
@@ -204,6 +210,21 @@ export function useCommandSuggestions(
       return [];
     }
     const catalog = commandsQuery.data?.commands ?? [];
+    const mcpSuggestions =
+      trigger === "/"
+        ? filterCommandSuggestions(
+            (args.mcpPrompts ?? []).map((choice) => ({
+              argumentHint: null,
+              description: choice.description,
+              experimental_onSelect: () => args.onSelectMcpPrompt?.(choice),
+              kind: "command" as const,
+              name: choice.commandName,
+              origin: "builtin" as const,
+              source: "command" as const,
+            })),
+            trimmedQuery,
+          )
+        : [];
     const discoveredSuggestions = discoveredCommandSuggestions({
       commands: catalog,
       trigger,
@@ -212,7 +233,7 @@ export function useCommandSuggestions(
     });
     return mergeCommandSuggestions(
       mergeCommandSuggestions(
-        [...builtinSuggestions, ...promptActionSuggestions],
+        mergeCommandSuggestions([...builtinSuggestions, ...promptActionSuggestions], mcpSuggestions),
         threadProviderCommandSuggestions({
           commands: args.threadProviderCommands,
           catalog,
@@ -225,6 +246,8 @@ export function useCommandSuggestions(
   }, [
     args.threadProviderCommands,
     builtinSuggestions,
+    args.mcpPrompts,
+    args.onSelectMcpPrompt,
     commandsQuery.data?.commands,
     args.commandScope,
     trigger,

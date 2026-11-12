@@ -73,6 +73,7 @@ import {
 } from "../path-list-policy.js";
 import { parseFileListLimit } from "../file-list-query.js";
 import { createThreadDerivedCache } from "../../services/threads/thread-derived-cache.js";
+import { prepareMcpSessionForThread } from "./mcp.js";
 
 function parseThreadEventTypes(
   value: string | undefined,
@@ -229,16 +230,58 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
     });
   });
 
-  get(routes.headState, (context) => {
+  get(routes.headState, async (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     restoreHistory(thread);
-    return context.json(
-      readThreadHeadState(
-        deps.db,
-        thread,
-        resolveThreadHeadStateOptions(deps, thread.providerId),
-      ),
+    const headState = readThreadHeadState(
+      deps.db,
+      thread,
+      resolveThreadHeadStateOptions(deps, thread.providerId),
     );
+    let session = deps.mcpSessions.current(thread.id);
+    let error: { code: string; message: string } | null = null;
+    if (session === null) {
+      try {
+        const prepared = await prepareMcpSessionForThread(deps, {
+          signal: context.req.raw.signal,
+          threadId: thread.id,
+        });
+        if (prepared.status === "ready") session = prepared.session;
+      } catch {
+        error = {
+          code: "mcp_preparation_failed",
+          message: "MCP servers could not be prepared.",
+        };
+      }
+    }
+    const authorizations = deps.mcpAuthorization.readForThread(thread.id);
+    return context.json({
+      ...headState,
+      mcp:
+        session === null && authorizations.length === 0 && error === null
+          ? null
+          : {
+              authorizations,
+              error,
+              prompts:
+                session === null
+                  ? []
+                  : (
+                      await deps.mcpContext.prompts(
+                        deps,
+                        {
+                          sessionId: session.binding.sessionId,
+                          threadId: thread.id,
+                        },
+                        context.req.raw.signal,
+                      )
+                    ).prompts,
+              sessionId:
+                session?.binding.sessionId ??
+                authorizations[0]?.sessionId ??
+                "",
+            },
+    });
   });
 
   get(routes.timeline, (context, query) => {

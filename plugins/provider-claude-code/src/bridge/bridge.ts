@@ -72,9 +72,7 @@ import {
 } from "./sdk-session.js";
 import { MissingClaudeCliError } from "./missing-cli-error.js";
 import { claudeConfigDirectory, forkClaudeSession } from "./session-fork.js";
-import {
-  createClaudeCodeBridgeModelListMemo,
-} from "./model-list.js";
+import { createClaudeCodeBridgeModelListMemo } from "./model-list.js";
 import {
   PROVIDER_COMMANDS_STATE_KIND,
   createClaudeCodeBridgeCommandListMemo,
@@ -2405,7 +2403,10 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
           request.id,
           await listModelsMemoized(() => {
             const envVars = request.params.envVars ?? {};
-            const target = buildModelProbeTarget(() => buildSessionEnv(envVars), bridgeTempDir);
+            const target = buildModelProbeTarget(
+              () => buildSessionEnv(envVars),
+              bridgeTempDir,
+            );
             return target.tokenProfile === null
               ? { ...target, env: buildSessionEnv(envVars) }
               : target;

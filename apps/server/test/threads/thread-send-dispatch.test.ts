@@ -51,6 +51,7 @@ import { sendThreadMessage } from "../../src/services/threads/thread-send.js";
 import { retryFailedTurn } from "../../src/services/threads/turn-retry.js";
 import { compactThreadContext } from "../../src/services/threads/dispatch-attempt.js";
 import { recoverThreadLifecyclesAfterRestart } from "../../src/services/threads/thread-lifecycle.js";
+import { storeAttachment } from "../../src/services/projects/attachments.js";
 import {
   internalAuthHeaders,
   listQueuedThreadCommands,
@@ -147,6 +148,35 @@ function seedColdIdleThreadFixture(
   return { environment, sessionId: session.id, thread };
 }
 
+async function storeMcpContextAttachment(
+  harness: TestAppHarness,
+  projectId: string,
+  content: string,
+) {
+  return storeAttachment(
+    harness.db,
+    harness.config.dataDir,
+    projectId,
+    new File([content], "context.json", { type: "application/json" }),
+  );
+}
+
+const validMcpContextSnapshot = JSON.stringify({
+  kind: "resource",
+  origin: {
+    configSnapshotId: "snapshot",
+    hostId: "host",
+    serverName: "server",
+  },
+  requestedUri: "test://resource",
+  result: {
+    contents: [
+      { mimeType: "text/plain", text: "value", uri: "test://resource" },
+    ],
+  },
+  version: 1,
+});
+
 function installTelemetryCaptureSpy(harness: TestAppHarness) {
   const capture = vi.fn<TelemetryService["capture"]>();
   harness.deps.telemetry = { ...harness.deps.telemetry, capture };
@@ -174,6 +204,84 @@ function latestClientTurnRequestSequence(
   }
   return request.sequence;
 }
+describe("queued MCP context attachments", () => {
+  it("rejects a malformed marked snapshot before it creates a queued row", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 901 });
+      const attachment = await storeMcpContextAttachment(
+        harness,
+        thread.projectId,
+        "not JSON",
+      );
+
+      await expect(
+        createQueuedMessageForThread(harness.deps, {
+          thread,
+          payload: {
+            input: [
+              {
+                experimental_mcpContext: true,
+                path: attachment.path,
+                type: "localFile",
+              },
+            ],
+          },
+        }),
+      ).rejects.toMatchObject({ body: { code: "mcp_context_invalid" } });
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+    });
+  });
+
+  it("persists a valid marked snapshot", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 902 });
+      const attachment = await storeMcpContextAttachment(
+        harness,
+        thread.projectId,
+        validMcpContextSnapshot,
+      );
+
+      const queued = await createQueuedMessageForThread(harness.deps, {
+        thread,
+        payload: {
+          input: [
+            {
+              experimental_mcpContext: true,
+              path: attachment.path,
+              type: "localFile",
+            },
+          ],
+        },
+      });
+
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: queued.id })]),
+      );
+    });
+  });
+
+  it("keeps an unmarked lookalike as an ordinary attachment", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 903 });
+      const attachment = await storeMcpContextAttachment(
+        harness,
+        thread.projectId,
+        "not JSON",
+      );
+
+      const queued = await createQueuedMessageForThread(harness.deps, {
+        thread,
+        payload: {
+          input: [{ path: attachment.path, type: "localFile" }],
+        },
+      });
+
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: queued.id })]),
+      );
+    });
+  });
+});
 
 describe("queued message dispatch hook", () => {
   it("rolls back and sends no host command when the idle thread was archived between claim and dispatch", async () => {

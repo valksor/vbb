@@ -39,10 +39,21 @@ const DAEMON_RESTARTED_ENVIRONMENT_PROVISIONING_REASON =
 const DAEMON_DISCONNECTED_ENVIRONMENT_PROVISIONING_REASON =
   "The connection to the host was lost while preparing the workspace. Retry provisioning to continue.";
 
-type HostSessionOpenedDeps = LoggedPendingInteractionWorkSessionDeps;
+type McpHostCleanupDeps = Pick<
+  AppDeps,
+  "mcpAuthorization" | "mcpSessions" | "mcpTools"
+>;
+type HostSessionOpenedDeps = LoggedPendingInteractionWorkSessionDeps &
+  McpHostCleanupDeps;
 type DaemonSocketClosedDeps = LoggedPendingInteractionWorkSessionDeps &
-  Pick<AppDeps, "sharedPorts">;
-type LostHostWorkDeps = LoggedPendingInteractionWorkSessionDeps;
+  Pick<
+    AppDeps,
+    "mcpAuthorization" | "mcpSessions" | "mcpTools" | "sharedPorts"
+  >;
+type RemovedHostWorkDeps = Omit<DaemonSocketClosedDeps, "sharedPorts"> &
+  McpHostCleanupDeps;
+type LostHostWorkDeps = LoggedPendingInteractionWorkSessionDeps &
+  McpHostCleanupDeps;
 
 interface HandleHostSessionOpenedArgs {
   activeThreads: HostDaemonActiveThread[];
@@ -116,6 +127,7 @@ export async function handleHostSessionOpened(
   }
 
   if (replacedSession && !sameDaemonInstance) {
+    releaseMcpHostWork(deps, args.hostId);
     const continuations = planRestartResumes(deps, {
       hostId: args.hostId,
       ownerStoppedSinceMs: replacedSession.createdAt,
@@ -231,6 +243,7 @@ function handleDaemonSessionLost(
 
   notifyHostThreadRuntimeStatusChanged(deps, session.hostId);
   if (args.reason === "expired") {
+    releaseMcpHostWork(deps, session.hostId);
     return;
   }
   deps.hub.scheduleDaemonDisconnect(
@@ -242,12 +255,13 @@ function handleDaemonSessionLost(
       }
       deps.hub.notifyHost(session.hostId, ["host-disconnected"]);
       notifyHostThreadRuntimeStatusChanged(deps, session.hostId);
+      releaseMcpHostWork(deps, session.hostId);
     },
   );
 }
 
 export function handleHostRemoved(
-  deps: Omit<DaemonSocketClosedDeps, "sharedPorts">,
+  deps: RemovedHostWorkDeps,
   args: HandleHostRemovedArgs,
 ): void {
   const session = getSessionById(deps.db, { sessionId: args.sessionId });
@@ -268,7 +282,7 @@ export function handleHostRemoved(
 }
 
 export function settleRemovedHostWork(
-  deps: Omit<DaemonSocketClosedDeps, "sharedPorts">,
+  deps: RemovedHostWorkDeps,
   args: { hostId: string },
 ): void {
   interruptPendingInteractionsForHostThreads(deps, {
@@ -290,6 +304,7 @@ export function settleRemovedHostWork(
     hostId: args.hostId,
     reason: "host-removed",
   });
+  releaseMcpHostWork(deps, args.hostId);
   notifyHostThreadRuntimeStatusChanged(deps, args.hostId);
 }
 
@@ -344,6 +359,28 @@ function settleLostHostWork(
     hostId: args.hostId,
     reason: DAEMON_DISCONNECTED_ENVIRONMENT_PROVISIONING_REASON,
   });
+  releaseMcpHostWork(deps, args.hostId);
+}
+
+function releaseMcpHostWork(
+  deps: LoggedPendingInteractionWorkSessionDeps & McpHostCleanupDeps,
+  hostId: string,
+): void {
+  for (const threadId of listHostThreadIds(deps.db, { hostId })) {
+    deps.mcpTools.cancelThread(threadId);
+    void (async () => {
+      try {
+        await deps.mcpAuthorization.invalidateThread(deps, threadId);
+      } finally {
+        await deps.mcpSessions.releaseThread(deps, threadId);
+      }
+    })().catch((error: unknown) => {
+      deps.logger.warn(
+        { err: error, hostId, threadId },
+        "MCP host cleanup failed",
+      );
+    });
+  }
 }
 
 function notifyHostThreadRuntimeStatusChanged(

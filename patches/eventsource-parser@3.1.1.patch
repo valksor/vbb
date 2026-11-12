@@ -1,0 +1,18 @@
+diff --git a/package.json b/package.json
+index 5d8f3d4..a3d597e 100644
+--- a/package.json
++++ b/package.json
+@@ -25,13 +25,11 @@
+   "types": "./dist/index.d.ts",
+   "exports": {
+     ".": {
+-      "source": "./src/index.ts",
+       "import": "./dist/index.js",
+       "require": "./dist/index.cjs",
+       "default": "./dist/index.js"
+     },
+     "./stream": {
+-      "source": "./src/stream.ts",
+       "import": "./dist/stream.js",
+       "require": "./dist/stream.cjs",
+       "default": "./dist/stream.js"

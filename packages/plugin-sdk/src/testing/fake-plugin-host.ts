@@ -273,6 +273,10 @@ export interface ExperimentalFakeHostRpcCall {
   timeoutMs?: number;
 }
 
+type FakeAgentConfigurationProvider = (
+  context: PluginAgentConfigurationContext,
+) => PluginAgentConfiguration | Promise<PluginAgentConfiguration>;
+
 /** Everything the plugin registered, exposed raw for assertions. */
 export interface FakePluginRegistrations {
   settingsDescriptors: PluginSettingDescriptors;
@@ -286,10 +290,7 @@ export interface FakePluginRegistrations {
   schedules: FakeScheduleRecord[];
   cli: FakeCliRecord | null;
   agentTools: FakeAgentToolRecord[];
-  /** Provider from bb.agents.configure, or null when none registered. */
-  agentConfigurationProvider:
-    | ((context: PluginAgentConfigurationContext) => PluginAgentConfiguration)
-    | null;
+  agentConfigurationProvider: FakeAgentConfigurationProvider | null;
   /** Provider from contributeInstructions, or null when none registered. */
   instructionProvider:
     | ((ctx: { threadId: string; projectId: string }) => string | null)
@@ -624,6 +625,46 @@ function readSettingsValues(
 
 function isNeedsConfigurationError(error: unknown): error is Error {
   return error instanceof Error && error.name === "NeedsConfigurationError";
+}
+
+const AGENT_CONFIGURATION_TIMEOUT_MS = 5_000;
+
+async function resolveWithAgentConfigurationTimeout<T>(
+  promise: Promise<T>,
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new Error(`timed out after ${AGENT_CONFIGURATION_TIMEOUT_MS}ms`),
+        ),
+      AGENT_CONFIGURATION_TIMEOUT_MS,
+    );
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([promise, timedOut]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function registerFakeAgentConfiguration(
+  provider: FakeAgentConfigurationProvider,
+  existing: FakeAgentConfigurationProvider | null,
+  assertLive: () => void,
+): FakeAgentConfigurationProvider {
+  assertLive();
+  if (existing !== null) {
+    throw new Error("agent configuration is already registered");
+  }
+  if (typeof provider !== "function") {
+    throw new Error(
+      "configure requires a provider function (context) => ({ tools, skills, instructions? })",
+    );
+  }
+  return provider;
 }
 
 function errorMessage(error: unknown): string {
@@ -1019,9 +1060,7 @@ function createFakePluginHostInternal(
       | null
       | Promise<ExperimentalPluginProviderEnvHealth | null>
   >();
-  let agentConfigurationProvider:
-    | ((context: PluginAgentConfigurationContext) => PluginAgentConfiguration)
-    | null = null;
+  let agentConfigurationProvider: FakeAgentConfigurationProvider | null = null;
   let instructionProvider:
     | ((ctx: { threadId: string; projectId: string }) => string | null)
     | null = null;
@@ -1099,16 +1138,18 @@ function createFakePluginHostInternal(
 
   const agents: PluginAgents = {
     configure(provider) {
-      assertLive();
-      if (agentConfigurationProvider !== null) {
-        throw new Error("agent configuration is already registered");
-      }
-      if (typeof provider !== "function") {
-        throw new Error(
-          "configure requires a provider function (context) => ({ tools, skills, instructions? })",
-        );
-      }
-      agentConfigurationProvider = provider;
+      agentConfigurationProvider = registerFakeAgentConfiguration(
+        provider,
+        agentConfigurationProvider,
+        assertLive,
+      );
+    },
+    experimental_configureAsync(provider) {
+      agentConfigurationProvider = registerFakeAgentConfiguration(
+        provider,
+        agentConfigurationProvider,
+        assertLive,
+      );
     },
     contributeInstructions(provider) {
       assertLive();
@@ -2293,7 +2334,11 @@ function createFakePluginHostInternal(
           knownSkillIds: new Set(agentSkillIds),
           knownToolIds: new Set(agentTools.map((tool) => tool.name)),
           pluginId,
-          value: agentConfigurationProvider({ ...context, pluginMetadata }),
+          value: await resolveWithAgentConfigurationTimeout(
+            Promise.resolve(
+              agentConfigurationProvider({ ...context, pluginMetadata }),
+            ),
+          ),
         });
         const selectedTools = new Set(normalized.toolIds);
         return {

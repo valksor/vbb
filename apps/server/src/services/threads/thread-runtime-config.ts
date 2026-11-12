@@ -11,13 +11,15 @@ import type {
   Thread,
   ThreadTurnInitiator,
   EnvironmentStatus,
+  McpSessionBinding,
+  PermissionMode,
 } from "@bb/domain";
 import type {
   HostDaemonContributedEnvEntry,
   HostDaemonInjectedSkillSource,
 } from "@bb/host-daemon-contract";
 import { ApiError } from "../../errors.js";
-import type { LoggedWorkSessionDeps } from "../../types.js";
+import type { AppDeps, LoggedWorkSessionDeps } from "../../types.js";
 import { throwEnvironmentNotReady } from "../lib/lifecycle-api-errors.js";
 import { requireLiveThreadStoragePath } from "./thread-storage.js";
 import {
@@ -40,6 +42,8 @@ import { readWorkspaceAgentContext } from "./workspace-agent-context.js";
 import { resolveDeprecatedWorkspaceProvisionType } from "../environments/environment-response.js";
 import { markTurnTraceSpan } from "../system/turn-trace.js";
 import { sliceUtf16Head } from "@bb/text-utils";
+import { mcpAuthorizationRequired } from "../mcp/errors.js";
+import { clampPermissionModeToHost } from "../hosts/permission-ceiling.js";
 
 const UPDATE_ENVIRONMENT_DIRECTORY_INSTRUCTIONS =
   "If the user asks you to move this thread to another checkout, worktree, or directory, make sure the target directory exists, then call `update_environment_directory` with its absolute path. After it succeeds, end the current turn; bb starts the next turn in the updated environment automatically so you can continue there.";
@@ -53,7 +57,10 @@ export interface ThreadRuntimeCommandEnvironment {
 
 interface ResolveThreadRuntimeCommandConfigArgs {
   environment: ThreadRuntimeCommandEnvironment;
+  execution: { permissionMode: PermissionMode };
+  mcpConstruction?: "prepare" | "reuse";
   model: string;
+  permissionEscalation: PermissionEscalation;
   thread: Thread;
 }
 
@@ -68,6 +75,7 @@ export interface ResolvedThreadRuntimeCommandConfig {
   instructionMode: InstructionMode;
   instructions: string;
   projectId: string;
+  mcpSession: McpSessionBinding | null;
   providerId: string;
   threadStoragePath: string;
   workspacePath: string;
@@ -117,7 +125,7 @@ export function resolvePermissionEscalation(
 }
 
 export async function resolveThreadRuntimeCommandConfig(
-  deps: LoggedWorkSessionDeps,
+  deps: LoggedWorkSessionDeps & Pick<AppDeps, "mcpSessions">,
   args: ResolveThreadRuntimeCommandConfigArgs,
 ): Promise<ResolvedThreadRuntimeCommandConfig> {
   markTurnTraceSpan("runtimeConfig.started");
@@ -134,6 +142,16 @@ export async function resolveThreadRuntimeCommandConfig(
   if (!host) {
     throw new ApiError(404, "host_not_found", "Host not found");
   }
+  const runtimeTarget = Object.freeze({
+    provider: Object.freeze({ id: args.thread.providerId, model: args.model }),
+    thread: Object.freeze({
+      id: args.thread.id,
+      title: args.thread.title,
+      parentThreadId: args.thread.parentThreadId,
+    }),
+    project: Object.freeze({ id: project.id, name: project.name }),
+    environment: Object.freeze({ id: environment.id, path: environment.path }),
+  });
 
   const workspaceAgentContext = await readWorkspaceAgentContext(deps, {
     includeAgentInstructions: true,
@@ -149,21 +167,21 @@ export async function resolveThreadRuntimeCommandConfig(
   const conditionalConfiguration = await resolvePluginAgentConfiguration({
     context: {
       thread: {
-        id: args.thread.id,
-        title: args.thread.title,
-        parentThreadId: args.thread.parentThreadId,
+        id: runtimeTarget.thread.id,
+        title: runtimeTarget.thread.title,
+        parentThreadId: runtimeTarget.thread.parentThreadId,
         sourceThreadId: args.thread.sourceThreadId,
       },
       project: {
-        id: project.id,
+        id: runtimeTarget.project.id,
         kind: project.kind,
-        name: project.name,
+        name: runtimeTarget.project.name,
         gitRemoteUrl: project.gitRemoteUrl,
       },
       environment: {
-        id: environment.id,
+        id: runtimeTarget.environment.id,
         name: environment.name,
-        path: environment.path,
+        path: runtimeTarget.environment.path,
         branchName: environment.branchName,
         workspaceProvisionType: resolveDeprecatedWorkspaceProvisionType(
           environment.environmentProviderId,
@@ -171,8 +189,8 @@ export async function resolveThreadRuntimeCommandConfig(
       },
       host: { id: host.id, name: host.name },
       provider: {
-        id: args.thread.providerId,
-        model: args.model,
+        id: runtimeTarget.provider.id,
+        model: runtimeTarget.provider.model,
         capabilities: {
           supportsNativeUserQuestion:
             deps.providerRegistry.get(args.thread.providerId)?.info.capabilities
@@ -198,6 +216,7 @@ export async function resolveThreadRuntimeCommandConfig(
         threadId: args.thread.id,
         projectId: project.id,
         hostId: host.id,
+        experimental_runtimeTarget: runtimeTarget,
       },
     }),
   );
@@ -267,14 +286,58 @@ export async function resolveThreadRuntimeCommandConfig(
     hostId: args.environment.hostId,
     threadId: args.thread.id,
   });
+  const policy = {
+    permissionEscalation: args.permissionEscalation,
+    permissionMode: clampPermissionModeToHost(deps, {
+      hostId: environment.hostId,
+      permissionMode: args.execution.permissionMode,
+      providerId: args.thread.providerId,
+    }),
+  };
+  const currentMcp =
+    args.mcpConstruction === "reuse"
+      ? deps.mcpSessions.current(args.thread.id)
+      : null;
+  const preparedMcp =
+    currentMcp === null
+      ? await deps.mcpSessions.prepare(deps, {
+          contributedEnv,
+          environmentId: environment.id,
+          hostId: environment.hostId,
+          policy,
+          threadId: args.thread.id,
+          workspacePath,
+        })
+      : { session: currentMcp, status: "ready" as const };
+  if (preparedMcp.status === "authorization_required") {
+    throw mcpAuthorizationRequired(preparedMcp.serverName);
+  }
+  const mcpSession =
+    preparedMcp.status === "ready" ? preparedMcp.session.binding : null;
+  const mcpTools =
+    mcpSession === null
+      ? []
+      : (deps.mcpSessions.dynamicTools(mcpSession) ?? []);
+  const existingToolNames = new Set(dynamicTools.map((tool) => tool.name));
+  for (const tool of mcpTools) {
+    if (existingToolNames.has(tool.name)) {
+      throw new ApiError(
+        409,
+        "mcp_tool_name_collision",
+        "MCP tool names conflict",
+      );
+    }
+    existingToolNames.add(tool.name);
+  }
   markTurnTraceSpan("runtimeConfig.built");
   return {
     contributedEnv,
-    dynamicTools,
+    dynamicTools: [...dynamicTools, ...mcpTools],
     injectedSkillSources,
     instructionMode: "append",
     instructions,
     projectId: args.thread.projectId,
+    mcpSession,
     providerId: args.thread.providerId,
     threadStoragePath,
     workspacePath,

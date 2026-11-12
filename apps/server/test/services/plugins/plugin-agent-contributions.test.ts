@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type DbConnection } from "@bb/db";
+import { setThreadExecutionOverride, type DbConnection } from "@bb/db";
 import { createMigratedConnection } from "@bb/db/testing";
 import { encodeClientTurnRequestIdNumber } from "@bb/domain";
 import type { Logger } from "@bb/logger";
@@ -19,6 +19,7 @@ import {
 import {
   buildExecutionOptions,
   buildThreadStartCommand,
+  prepareTurnSubmitCommandPayload,
 } from "../../../src/services/threads/thread-commands.js";
 import { textInput } from "../../helpers/prompt-input.js";
 import {
@@ -261,6 +262,256 @@ describe("plugin agent contributions reach thread runtime config", () => {
     }
   });
 
+  it("isolates asynchronous configuration failures while preserving another plugin's selection", async () => {
+    const db = createMigratedConnection();
+    const service = createPluginService({
+      aiServices: createAiServiceRegistry(),
+      telemetry: createNoopTelemetryService(),
+      db,
+      hub: {
+        getDaemonSessionIdForHost: () => null,
+        notifyPluginChanged: () => {},
+        onWatchedTargets: () => () => {},
+        notifyPluginSignal: () => 0,
+        notifySystem: () => {},
+      },
+      logger,
+      dataDir: join(pluginsDir, "async-config-data"),
+      appVersion: "0.9.0",
+      loadTimeoutMs: 2_000,
+      providerEnvResolveTimeoutMs: 10,
+    });
+    try {
+      const accepted = await writePlugin(pluginsDir, {
+        name: "bb-plugin-async-accepted",
+        serverSource: `
+          export default function plugin(bb) {
+            bb.agents.registerTool({
+              name: "accepted_async_tool",
+              description: "Accepted asynchronous tool",
+              parameters: { type: "object" },
+              execute: () => "accepted",
+            });
+            bb.agents.experimental_configureAsync(async () => ({
+              tools: ["accepted_async_tool"],
+              skills: [],
+              instructions: "Accepted asynchronous instructions",
+            }));
+          }
+        `,
+      });
+      const rejected = await writePlugin(pluginsDir, {
+        name: "bb-plugin-async-rejected",
+        serverSource: `
+          export default function plugin(bb) {
+            bb.agents.registerTool({
+              name: "rejected_async_tool",
+              description: "Rejected asynchronous tool",
+              parameters: { type: "object" },
+              execute: () => "rejected",
+            });
+            bb.agents.experimental_configureAsync(async () => {
+              throw new Error("rejected selection");
+            });
+          }
+        `,
+      });
+      const timedOut = await writePlugin(pluginsDir, {
+        name: "bb-plugin-async-timeout",
+        serverSource: `
+          export default function plugin(bb) {
+            bb.agents.registerTool({
+              name: "timed_out_async_tool",
+              description: "Timed out asynchronous tool",
+              parameters: { type: "object" },
+              execute: () => "timed out",
+            });
+            bb.agents.experimental_configureAsync(() => new Promise(() => {}));
+          }
+        `,
+      });
+      const invalid = await writePlugin(pluginsDir, {
+        name: "bb-plugin-async-invalid",
+        serverSource: `
+          export default function plugin(bb) {
+            bb.agents.registerTool({
+              name: "invalid_async_tool",
+              description: "Invalid asynchronous tool",
+              parameters: { type: "object" },
+              execute: () => "invalid",
+            });
+            bb.agents.experimental_configureAsync(async () => ({
+              tools: "invalid",
+              skills: [],
+            }));
+          }
+        `,
+      });
+      await service.installPath(accepted);
+      await service.installPath(rejected);
+      await service.installPath(timedOut);
+      await service.installPath(invalid);
+
+      const resolved = await service.resolveAgentConfiguration({
+        context: {
+          thread: {
+            id: "thread-async-config",
+            title: "Async config",
+            parentThreadId: null,
+            sourceThreadId: null,
+          },
+          project: {
+            id: "project-async-config",
+            kind: "standard",
+            name: "Async config",
+            gitRemoteUrl: null,
+          },
+          environment: {
+            id: "environment-async-config",
+            name: null,
+            path: null,
+            branchName: null,
+            workspaceProvisionType: null,
+          },
+          host: { id: "host-async-config", name: "Async config" },
+          provider: {
+            id: "codex",
+            model: "current-turn-model",
+            capabilities: { supportsNativeUserQuestion: false },
+          },
+          origin: { kind: null, pluginId: null },
+        },
+        skillIdsByPlugin: new Map(),
+      });
+
+      expect(resolved.tools.map((tool) => tool.tool.name)).toEqual([
+        "accepted_async_tool",
+      ]);
+      expect(resolved.dynamicInstructions).toEqual([
+        {
+          pluginId: "async-accepted",
+          text: "Accepted asynchronous instructions",
+        },
+      ]);
+      expect(resolved.selectedSkillIdsByPlugin.get("async-rejected")).toEqual(
+        new Set(),
+      );
+      expect(resolved.selectedSkillIdsByPlugin.get("async-timeout")).toEqual(
+        new Set(),
+      );
+      expect(resolved.selectedSkillIdsByPlugin.get("async-invalid")).toEqual(
+        new Set(),
+      );
+    } finally {
+      await service.stop();
+    }
+  });
+
+  it("keeps an in-flight asynchronous configuration result through reload", async () => {
+    const db = createMigratedConnection();
+    const service = createPluginService({
+      aiServices: createAiServiceRegistry(),
+      telemetry: createNoopTelemetryService(),
+      db,
+      hub: {
+        getDaemonSessionIdForHost: () => null,
+        notifyPluginChanged: () => {},
+        onWatchedTargets: () => () => {},
+        notifyPluginSignal: () => 0,
+        notifySystem: () => {},
+      },
+      logger,
+      dataDir: join(pluginsDir, "async-config-reload-data"),
+      appVersion: "0.9.0",
+      loadTimeoutMs: 2_000,
+    });
+    let enter: (() => void) | undefined;
+    let release: (() => void) | undefined;
+    let dispose: (() => void) | undefined;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const disposed = new Promise<void>((resolve) => {
+      dispose = resolve;
+    });
+    const globals = globalThis as Record<string, unknown>;
+    globals.__asyncConfigureEntered = enter;
+    globals.__asyncConfigureGate = gate;
+    globals.__asyncConfigureDisposed = dispose;
+    try {
+      const root = await writePlugin(pluginsDir, {
+        name: "bb-plugin-async-reload",
+        serverSource: `
+          export default function plugin(bb) {
+            bb.agents.registerTool({
+              name: "retired_async_tool",
+              description: "Retired asynchronous tool",
+              parameters: { type: "object" },
+              execute: () => "retired",
+            });
+            bb.agents.experimental_configureAsync(async () => {
+              (globalThis as any).__asyncConfigureEntered();
+              await (globalThis as any).__asyncConfigureGate;
+              return { tools: ["retired_async_tool"], skills: [] };
+            });
+            bb.onDispose(() => (globalThis as any).__asyncConfigureDisposed());
+          }
+        `,
+      });
+      await service.installPath(root);
+
+      const resolving = service.resolveAgentConfiguration({
+        context: {
+          thread: {
+            id: "thread-async-reload",
+            title: "Async reload",
+            parentThreadId: null,
+            sourceThreadId: null,
+          },
+          project: {
+            id: "project-async-reload",
+            kind: "standard",
+            name: "Async reload",
+            gitRemoteUrl: null,
+          },
+          environment: {
+            id: "environment-async-reload",
+            name: null,
+            path: null,
+            branchName: null,
+            workspaceProvisionType: null,
+          },
+          host: { id: "host-async-reload", name: "Async reload" },
+          provider: {
+            id: "codex",
+            model: "current-turn-model",
+            capabilities: { supportsNativeUserQuestion: false },
+          },
+          origin: { kind: null, pluginId: null },
+        },
+        skillIdsByPlugin: new Map(),
+      });
+      await entered;
+      const reloading = service.reload("async-reload");
+      await disposed;
+      release?.();
+      await reloading;
+
+      await expect(resolving).resolves.toMatchObject({
+        tools: [expect.objectContaining({ pluginId: "async-reload" })],
+        dynamicInstructions: [],
+      });
+    } finally {
+      delete globals.__asyncConfigureEntered;
+      delete globals.__asyncConfigureGate;
+      delete globals.__asyncConfigureDisposed;
+      await service.stop();
+    }
+  });
+
   afterEach(async () => {
     await harness.pluginService.stop();
     await harness.cleanup();
@@ -341,6 +592,13 @@ describe("plugin agent contributions reach thread runtime config", () => {
               reason: "Expose resolution context",
             },
             {
+              name: "PLUGIN_TARGET",
+              value: context.experimental_runtimeTarget
+                ? JSON.stringify(context.experimental_runtimeTarget)
+                : "threadless",
+              reason: "Expose runtime target",
+            },
+            {
               name: "SHARED_TOKEN",
               value: "first",
               reason: "First registration wins",
@@ -387,6 +645,10 @@ describe("plugin agent contributions reach thread runtime config", () => {
       environmentId: environment.id,
       providerId: "codex",
     });
+    setThreadExecutionOverride(harness.db, {
+      threadId: thread.id,
+      modelOverride: "saved-thread-model",
+    });
     const execution = await buildExecutionOptions(
       harness.deps,
       { model: "gpt-5" },
@@ -413,6 +675,21 @@ describe("plugin agent contributions reach thread runtime config", () => {
         source: { plugin: "env-first" },
       },
       {
+        name: "PLUGIN_TARGET",
+        value: JSON.stringify({
+          provider: { id: "codex", model: "gpt-5" },
+          thread: {
+            id: thread.id,
+            title: thread.title,
+            parentThreadId: null,
+          },
+          project: { id: project.id, name: project.name },
+          environment: { id: environment.id, path: environment.path },
+        }),
+        reason: "Expose runtime target",
+        source: { plugin: "env-first" },
+      },
+      {
         name: "SHARED_TOKEN",
         value: "first",
         reason: "First registration wins",
@@ -425,5 +702,44 @@ describe("plugin agent contributions reach thread runtime config", () => {
         source: { plugin: "env-second" },
       },
     ]);
+    const targetEntry = command.contributedEnv.find(
+      (entry) => entry.name === "PLUGIN_TARGET",
+    );
+    expect(JSON.parse(String(targetEntry?.value))).toEqual({
+      provider: { id: "codex", model: "gpt-5" },
+      thread: {
+        id: thread.id,
+        title: thread.title,
+        parentThreadId: null,
+      },
+      project: { id: project.id, name: project.name },
+      environment: { id: environment.id, path: environment.path },
+    });
+
+    const submit = await prepareTurnSubmitCommandPayload(harness.deps, {
+      environment,
+      execution,
+      permissionEscalation: "ask",
+      input: textInput("continue"),
+      providerThreadId: "provider-thread-env",
+      target: { mode: "start" },
+      thread,
+    });
+    expect(submit.resumeContext.contributedEnv).toEqual(command.contributedEnv);
+
+    const threadless = await harness.pluginService.resolveProviderEnv({
+      providerId: "codex",
+      context: {
+        threadId: null,
+        projectId: null,
+        hostId: host.id,
+      },
+    });
+    expect(
+      threadless.entries.find((entry) => entry.name === "PLUGIN_TARGET"),
+    ).toMatchObject({
+      value: "threadless",
+      source: { plugin: "env-first" },
+    });
   });
 });

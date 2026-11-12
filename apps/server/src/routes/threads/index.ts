@@ -7,6 +7,7 @@ import { registerThreadBaseRoutes } from "./base.js";
 import { registerThreadDataRoutes } from "./data.js";
 import { registerThreadInteractionRoutes } from "./interactions.js";
 import { registerThreadTabRoutes } from "./tabs.js";
+import { registerThreadMcpRoutes } from "./mcp.js";
 
 export function registerThreadRoutes(
   app: Hono,
@@ -18,5 +19,6 @@ export function registerThreadRoutes(
   registerThreadActionRoutes(app, deps, plugins);
   registerThreadDataRoutes(app, deps);
   registerThreadInteractionRoutes(app, deps);
+  registerThreadMcpRoutes(app, deps);
   registerThreadTabRoutes(app, deps);
 }

@@ -83,6 +83,7 @@ export * from "./thread.js";
 export * from "./project-attachment.js";
 
 export * from "./mobile-app.js";
+export * from "./mcp.js";
 export * from "./environment-removal.js";
 export * from "./branch-promotion.fork.js";
 

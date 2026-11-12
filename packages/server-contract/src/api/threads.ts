@@ -39,6 +39,7 @@ import {
 } from "@bb/domain";
 import type { CallerExecutionInputSource } from "@bb/domain";
 import { THREAD_EVENT_LIST_PAGE_SIZE } from "../common.js";
+import { threadMcpHeadStateSchema } from "./thread-mcp.js";
 import { providerCommandSchema } from "./projects.js";
 import {
   timelineConversationRowSchema,
@@ -1372,6 +1373,7 @@ export const threadHeadStateResponseSchema = z.object({
   activePromptMode: threadTimelineWindowFieldsShape.activePromptMode,
   contextWindowUsage: threadContextWindowUsageSchema.nullable(),
   extensionStates: threadTimelineWindowFieldsShape.extensionStates,
+  mcp: threadMcpHeadStateSchema.nullable().optional(),
   modelFallback: threadTimelineWindowFieldsShape.modelFallback,
   pendingTodos: threadTimelineWindowFieldsShape.pendingTodos,
   providerCommands: threadTimelineWindowFieldsShape.providerCommands,

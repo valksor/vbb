@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { apiKey } from "@better-auth/api-key";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
@@ -105,6 +105,7 @@ interface CreateMachineAuthServiceArgs {
 }
 
 export interface MachineAuthService {
+  readonly serverInstanceScope: string;
   ensureReady(): Promise<void>;
   enrollHost(args: EnrollHostArgs): Promise<EnrollHostResult | null>;
   issueDaemonHostKey(args: IssueDaemonHostKeyArgs): Promise<string>;
@@ -149,6 +150,9 @@ export async function createMachineAuthService(
   args: CreateMachineAuthServiceArgs,
 ): Promise<MachineAuthService> {
   const secret = await readOrCreateAuthSecret(args.dataDir);
+  const serverInstanceScope = createHmac("sha256", secret)
+    .update("bb:mcp:server-instance:bb-machine-auth-system-user:v1")
+    .digest("hex");
   const auth = betterAuth({
     baseURL: "http://localhost",
     secret,
@@ -298,6 +302,7 @@ export async function createMachineAuthService(
   }
 
   return {
+    serverInstanceScope,
     async ensureReady(): Promise<void> {
       await ensureReady();
     },

@@ -2,9 +2,11 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { getCachedProjectThreadListInvalidationQueryKeys } from "./query-cache";
 import {
   allProjectPathsQueryKeyPrefix,
+  allThreadMcpHeadStateQueryKeyPrefix,
   allProjectSourceBranchesQueryKeyPrefix,
   allThreadConversationOutlineQueryKeyPrefix,
   allThreadPendingInteractionsQueryKeyPrefix,
+  threadMcpHeadStateQueryKey,
   allThreadQueuedMessagesQueryKeyPrefix,
   allThreadQueryKeyPrefix,
   allThreadTimelineQueryKeyPrefix,
@@ -174,6 +176,12 @@ export function getThreadPendingInteractionInvalidationQueryKeys({
   threadId,
 }: ThreadScopedInvalidationArgs): QueryKey[] {
   return threadId
-    ? [threadPendingInteractionsQueryKey(threadId)]
-    : [allThreadPendingInteractionsQueryKeyPrefix()];
+    ? [
+        threadPendingInteractionsQueryKey(threadId),
+        threadMcpHeadStateQueryKey(threadId),
+      ]
+    : [
+        allThreadPendingInteractionsQueryKeyPrefix(),
+        allThreadMcpHeadStateQueryKeyPrefix(),
+      ];
 }

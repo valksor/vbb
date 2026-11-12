@@ -1,3 +1,4 @@
+import type { McpCallToolResult } from "@bb/domain";
 import { z } from "zod";
 import { toolCallResultSchema } from "../bridge-requests.js";
 
@@ -74,6 +75,14 @@ export type BridgeToolCallContent =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string };
 
+export interface DecodedBridgeToolCallResponse {
+  content: string;
+  contentBlocks: BridgeToolCallContent[];
+  images: BridgeToolCallImage[];
+  isError: boolean;
+  mcpResult?: McpCallToolResult;
+}
+
 const IMAGE_DATA_URL = /^data:(.+);base64,(.+)$/s;
 
 function decodeImageDataUrl(imageUrl: string): BridgeToolCallImage | null {
@@ -88,12 +97,9 @@ function decodeImageDataUrl(imageUrl: string): BridgeToolCallImage | null {
   return { data, mimeType };
 }
 
-export function decodeToolCallResponsePayload(result: unknown): {
-  content: string;
-  contentBlocks: BridgeToolCallContent[];
-  images: BridgeToolCallImage[];
-  isError: boolean;
-} {
+export function decodeToolCallResponsePayload(
+  result: unknown,
+): DecodedBridgeToolCallResponse {
   const parsed = toolCallResultSchema.safeParse(result);
   if (!parsed.success) {
     return {
@@ -107,6 +113,10 @@ export function decodeToolCallResponsePayload(result: unknown): {
   const texts: string[] = [];
   const contentBlocks: BridgeToolCallContent[] = [];
   const images: BridgeToolCallImage[] = [];
+  const mcpResult =
+    parsed.data.mcpResult === undefined
+      ? {}
+      : { mcpResult: parsed.data.mcpResult };
   for (const item of parsed.data.contentItems) {
     if (item.type === "inputText") {
       texts.push(item.text);
@@ -134,6 +144,7 @@ export function decodeToolCallResponsePayload(result: unknown): {
       contentBlocks: [{ type: "text", text: fallback }],
       images,
       isError,
+      ...mcpResult,
     };
   }
   return {
@@ -141,6 +152,7 @@ export function decodeToolCallResponsePayload(result: unknown): {
     contentBlocks,
     images,
     isError,
+    ...mcpResult,
   };
 }
 

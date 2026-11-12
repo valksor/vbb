@@ -1753,6 +1753,17 @@ export interface PluginAgents {
     ) => PluginAgentConfiguration,
   ): void;
   /**
+   * Await a shared service decision before selecting this plugin's skills,
+   * tools, and instructions. Synchronous configuration remains available.
+   * This callback shares `configure`'s one registration slot. The server
+   * waits at most five seconds, then fails this plugin's selection closed.
+   */
+  experimental_configureAsync(
+    provider: (
+      context: PluginAgentConfigurationContext,
+    ) => PluginAgentConfiguration | Promise<PluginAgentConfiguration>,
+  ): void;
+  /**
    * Register a native dynamic tool. `parameters` is either a
    * zod schema (validated per call; execute receives the parsed value) or a
    * plain JSON-schema object (no validation; execute receives the raw
@@ -1842,6 +1853,14 @@ export interface PluginProviders {
   ): void;
 }
 
+/** Narrow current-turn inputs a plugin can pass to a generic selection service. */
+export interface ExperimentalPluginRuntimeTarget {
+  provider: { id: string; model: string };
+  thread: { id: string; title: string | null; parentThreadId: string | null };
+  project: { id: string; name: string };
+  environment: { id: string; path: string | null };
+}
+
 /**
  * `threadId` and `projectId` are `null` when bb resolves the environment for a
  * provider process that serves no thread, such as model catalog listing.
@@ -1850,6 +1869,12 @@ export interface ExperimentalPluginProviderEnvContext {
   threadId: string | null;
   projectId: string | null;
   hostId: string;
+  /**
+   * The current runtime target for a thread-scoped provider process. `model`
+   * is the current-turn selection, not a model saved on the thread. Omitted
+   * when the provider process serves no thread.
+   */
+  experimental_runtimeTarget?: ExperimentalPluginRuntimeTarget;
 }
 
 export interface ExperimentalPluginProviderEnvEntry {

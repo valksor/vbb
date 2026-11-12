@@ -70,6 +70,7 @@ export interface CommandRouterOptions {
   skillTreeTransport?: CommandDispatchOptions["skillTreeTransport"];
   fetchPluginHostArtifact?: CommandDispatchOptions["fetchPluginHostArtifact"];
   runtimeManager: RuntimeManager;
+  mcpSessionManager?: CommandDispatchOptions["mcpSessionManager"];
   eventSink: CommandDispatchOptions["eventSink"];
   listModels: CommandDispatchOptions["listModels"];
   listCommands: CommandDispatchOptions["listCommands"];
@@ -339,6 +340,7 @@ export class CommandRouter {
       skillTreeTransport: this.options.skillTreeTransport,
       fetchPluginHostArtifact: this.options.fetchPluginHostArtifact,
       runtimeManager: this.options.runtimeManager,
+      mcpSessionManager: this.options.mcpSessionManager,
       desktopBrowserBroker: this.options.desktopBrowserBroker,
       dataDir: this.options.dataDir,
       eventSink: this.options.eventSink,

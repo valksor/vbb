@@ -11,6 +11,7 @@ import {
   type QueuedMessageWaitHolder,
   type ThreadQueuedMessage,
   type ThreadStatus,
+  type McpContextSnapshot,
   validatePluginMetadata,
 } from "@bb/domain";
 import {
@@ -86,6 +87,13 @@ import type {
   UpdateThreadTabsRequest,
   UpdateThreadRequest,
   UpdateQueuedMessageRequest,
+  ThreadMcpAuthFinishRequest,
+  ThreadMcpAuthFinishResponse,
+  ThreadMcpAuthStartResponse,
+  ThreadMcpPromptCatalog,
+  ThreadMcpPromptsResolveRequest,
+  ThreadMcpResourceCatalog,
+  ThreadMcpResourcesReadRequest,
 } from "@bb/server-contract";
 import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
 import {
@@ -645,6 +653,53 @@ export interface ThreadQueueArea {
   list(args?: ThreadQueueListArgs): Promise<ThreadQueueListResult>;
 }
 
+export interface ThreadMcpArea {
+  auth: {
+    start(args: {
+      threadId: string;
+      sessionId: string;
+      serverName: string;
+      signal?: AbortSignal;
+    }): Promise<ThreadMcpAuthStartResponse>;
+    finish(
+      args: ThreadMcpAuthFinishRequest & {
+        threadId: string;
+        signal?: AbortSignal;
+      },
+    ): Promise<ThreadMcpAuthFinishResponse>;
+    disconnect(args: {
+      threadId: string;
+      sessionId: string;
+      serverName: string;
+      signal?: AbortSignal;
+    }): Promise<{ ok: true }>;
+  };
+  resources: {
+    list(args: {
+      threadId: string;
+      signal?: AbortSignal;
+    }): Promise<ThreadMcpResourceCatalog>;
+    read(
+      args: ThreadMcpResourcesReadRequest & {
+        threadId: string;
+        signal?: AbortSignal;
+      },
+    ): Promise<McpContextSnapshot>;
+  };
+  prompts: {
+    list(args: {
+      threadId: string;
+      signal?: AbortSignal;
+    }): Promise<ThreadMcpPromptCatalog>;
+    resolve(
+      args: ThreadMcpPromptsResolveRequest & {
+        threadId: string;
+        signal?: AbortSignal;
+      },
+    ): Promise<McpContextSnapshot>;
+  };
+}
+
 export interface ThreadsArea extends ForkThreadsArea {
   experimental_backgroundTaskOutput(
     args: ThreadBackgroundTaskOutputArgs,
@@ -652,6 +707,7 @@ export interface ThreadsArea extends ForkThreadsArea {
   experimental_executionProfile(
     args: ThreadStatusArgs,
   ): Promise<ThreadExecutionProfileResult>;
+  experimental_mcp: ThreadMcpArea;
   archive(args: ThreadActionArgs): Promise<ThreadArchiveResult>;
   archiveAll(args: ThreadActionArgs): Promise<ThreadArchiveAllResult>;
   childSummary(args: ThreadStatusArgs): Promise<ThreadChildSummaryResult>;
@@ -1193,6 +1249,76 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       );
     },
   };
+  const experimental_mcp: ThreadMcpArea = {
+    auth: {
+      async start(input) {
+        const { signal, threadId, ...json } = input;
+        return transport.readJson(
+          transport.api.v1.threads[":id"].mcp.auth.start.$post(
+            { param: { id: threadId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      async finish(input) {
+        const { signal, threadId, ...json } = input;
+        return transport.readJson(
+          transport.api.v1.threads[":id"].mcp.auth.finish.$post(
+            { param: { id: threadId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      async disconnect(input) {
+        const { signal, threadId, ...json } = input;
+        await transport.readVoid(
+          transport.api.v1.threads[":id"].mcp.auth.disconnect.$post(
+            { param: { id: threadId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+        return { ok: true };
+      },
+    },
+    resources: {
+      async list(input) {
+        return transport.readJson(
+          transport.api.v1.threads[":id"].mcp.resources.$get(
+            { param: { id: input.threadId } },
+            ...signalRequestArgs(input.signal),
+          ),
+        );
+      },
+      async read(input) {
+        const { signal, threadId, ...json } = input;
+        return transport.readJson(
+          transport.api.v1.threads[":id"].mcp.resources.read.$post(
+            { param: { id: threadId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+    },
+    prompts: {
+      async list(input) {
+        return transport.readJson(
+          transport.api.v1.threads[":id"].mcp.prompts.$get(
+            { param: { id: input.threadId } },
+            ...signalRequestArgs(input.signal),
+          ),
+        );
+      },
+      async resolve(input) {
+        const { signal, threadId, ...json } = input;
+        return transport.readJson(
+          transport.api.v1.threads[":id"].mcp.prompts.resolve.$post(
+            { param: { id: threadId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+    },
+  };
   const queuedMessages: ThreadQueuedMessagesArea = {
     async create(input) {
       const { threadId, ...json } = input;
@@ -1695,6 +1821,7 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
         ),
       );
     },
+    experimental_mcp,
     timeline,
     async timelineTurnSummaryDetails(input) {
       return transport.readJson(

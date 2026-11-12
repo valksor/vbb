@@ -18,6 +18,9 @@ import {
   handleUpdateEnvironmentDirectoryToolCall,
   UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
 } from "../services/threads/thread-environment-directory.js";
+import { getActiveTurnId } from "../services/threads/thread-events.js";
+import { resolveActiveTurnMcpPolicy } from "../services/threads/thread-execution-plan.js";
+import { mcpSessionStale } from "../services/mcp/errors.js";
 import { requireAuthenticatedDaemonSession } from "./session-state.js";
 import { invokeForkEnvironmentTool } from "./tool-calls.fork.js";
 
@@ -130,6 +133,38 @@ export function registerInternalToolCallRoutes(app: Hono, deps: AppDeps): void {
             }),
         });
         return streamToolCallResponse(response, roundTrip);
+      }
+
+      if (payload.mcpSession !== undefined && payload.mcpSession !== null) {
+        if (
+          environment.path === null ||
+          getActiveTurnId(deps, thread.id) !== payload.turnId
+        ) {
+          throw mcpSessionStale();
+        }
+        const policy = resolveActiveTurnMcpPolicy(deps, {
+          threadId: thread.id,
+          turnId: payload.turnId,
+        });
+        if (policy === null) throw mcpSessionStale();
+        return context.json(
+          await deps.mcpTools.invoke(
+            deps,
+            {
+              arguments: payload.arguments,
+              binding: payload.mcpSession,
+              callId: payload.callId,
+              environmentId: environment.id,
+              hostId: session.hostId,
+              policy,
+              threadId: thread.id,
+              turnId: payload.turnId,
+              toolName: payload.tool,
+              workspacePath: environment.path,
+            },
+            context.req.raw.signal,
+          ),
+        );
       }
 
       return context.json({

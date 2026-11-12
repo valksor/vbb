@@ -27,6 +27,46 @@ describe("decodeToolCallResponsePayload", () => {
     });
   });
 
+  it("keeps a complete MCP result beside legacy content", () => {
+    const mcpResult = {
+      content: [{ type: "text" as const, text: "MCP result" }],
+      structuredContent: { complete: true },
+      _meta: { source: "server" },
+    };
+
+    expect(
+      decodeToolCallResponsePayload({
+        success: true,
+        contentItems: [],
+        mcpResult,
+      }),
+    ).toEqual({
+      content: "OK",
+      contentBlocks: [{ type: "text", text: "OK" }],
+      images: [],
+      isError: false,
+      mcpResult,
+    });
+  });
+
+  it("keeps an empty MCP result distinct from an empty successful legacy result", () => {
+    const mcpResult = { content: [] };
+
+    expect(
+      decodeToolCallResponsePayload({
+        success: true,
+        contentItems: [
+          { type: "inputText", text: 'MCP tool result:\n{"content":[]}' },
+        ],
+        mcpResult,
+      }),
+    ).toMatchObject({
+      content: 'MCP tool result:\n{"content":[]}',
+      isError: false,
+      mcpResult,
+    });
+  });
+
   it("decodes an image-only result into an image rather than OK", () => {
     expect(
       decodeToolCallResponsePayload({

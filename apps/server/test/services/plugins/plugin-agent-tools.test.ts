@@ -128,7 +128,7 @@ describe("bb.agents.registerTool", () => {
 
   it("rejects duplicate configure registrations within one factory execution", async () => {
     const rootDir = await writePlugin(workDir, {
-      name: "bb-plugin-double-configure",
+      name: "bb-plugin-double-sync-sync",
       serverSource: `
         export default function plugin(bb: any) {
           bb.agents.configure(() => ({ tools: [], skills: [] }));
@@ -141,6 +141,41 @@ describe("bb.agents.registerTool", () => {
     expect(entry.statusDetail).toContain(
       "agent configuration is already registered",
     );
+  });
+
+  it("rejects asynchronous configuration registration conflicts", async () => {
+    for (const { first, name, second } of [
+      {
+        name: "bb-plugin-double-sync-async",
+        first: "configure",
+        second: "experimental_configureAsync",
+      },
+      {
+        name: "bb-plugin-double-async-sync",
+        first: "experimental_configureAsync",
+        second: "configure",
+      },
+      {
+        name: "bb-plugin-double-async-async",
+        first: "experimental_configureAsync",
+        second: "experimental_configureAsync",
+      },
+    ]) {
+      const rootDir = await writePlugin(workDir, {
+        name,
+        serverSource: `
+          export default function plugin(bb: any) {
+            bb.agents.${first}(() => ({ tools: [], skills: [] }));
+            bb.agents.${second}(() => ({ tools: [], skills: [] }));
+          }
+        `,
+      });
+      const entry = await service.installPath(rootDir);
+      expect(entry.status).toBe("error");
+      expect(entry.statusDetail).toContain(
+        "agent configuration is already registered",
+      );
+    }
   });
 
   it("two tools from different plugins dispatch by name (design §9 regression)", async () => {

@@ -7,9 +7,11 @@ import {
   getPendingInteractionByProviderRequest,
   getThread,
   hasStoredTurnCompleted,
+  hasStoredTurnStarted,
   interruptPendingInteractionsForThreadIds,
   interruptPendingInteractionsForThreads,
   interruptPendingInteractionsForPlugin,
+  listActiveCorePendingInteractions,
   listActivePluginPendingInteractions,
   listPendingInteractionsByThread,
   setPendingInteractionInterrupted,
@@ -23,6 +25,8 @@ import {
 import { NotificationBuffer } from "../lib/notification-buffer.js";
 import {
   isApprovalPendingInteractionPayload,
+  isApprovalPendingInteractionResolution,
+  isCorePendingInteraction,
   isPluginPendingInteractionPayload,
   isPluginExtensionInteractionRequestPayload,
   isPluginExtensionPendingInteraction,
@@ -34,6 +38,8 @@ import {
   type PluginInteractionDescription,
   type ThreadEventItemPresentation,
   type PendingInteractionCreate,
+  type ApprovalPendingInteractionPayload,
+  type ApprovalPendingInteractionResolution,
   type PendingInteractionResolution,
   type Thread,
   type ThreadChangeMetadata,
@@ -186,6 +192,28 @@ interface RequestPluginInteractionArgs {
   owner: PluginInteractionOwner;
 }
 
+interface RequestCoreInteractionArgs {
+  threadId: string;
+  turnId: string;
+  payload: ApprovalPendingInteractionPayload;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+export type CoreInteractionResult =
+  | { outcome: "resolved"; resolution: ApprovalPendingInteractionResolution }
+  | { outcome: "interrupted" };
+
+interface CoreInteractionWaiter {
+  resolve: (result: CoreInteractionResult) => void;
+  timer: ReturnType<typeof setTimeout>;
+  removeAbortListener: () => void;
+}
+
+const MCP_TOOL_APPROVAL_INTERRUPTED = "MCP tool approval was interrupted.";
+const MCP_TOOL_APPROVAL_SETUP_FAILED =
+  "MCP tool approval could not be prepared.";
+
 export interface PluginInteractionOwner {
   readonly pluginId: string;
 }
@@ -309,7 +337,10 @@ interface InterruptPendingInteractionsForThreadIdsLifecycleArgs {
 }
 
 type CreateLifecycleDeps = LoggedWorkSessionDeps &
-  Pick<AppDeps, "terminalSessions">;
+  Pick<
+    AppDeps,
+    "mcpAuthorization" | "mcpSessions" | "mcpTools" | "terminalSessions"
+  >;
 
 export function buildResolveConflictError(
   interaction: PendingInteraction,
@@ -349,8 +380,11 @@ function getUnsupportedPendingInteractionReason(
 function buildInteractiveResolveCommand(
   args: BuildInteractiveResolveCommandArgs,
 ): Extract<HostDaemonCommand, { type: "interactive.resolve" }> {
-  if (isPluginPendingInteraction(args.interaction)) {
-    throw new Error("Plugin interactions do not produce host resolve commands");
+  if (
+    isPluginPendingInteraction(args.interaction) ||
+    isCorePendingInteraction(args.interaction)
+  ) {
+    throw new Error("Only provider interactions produce host resolve commands");
   }
   return {
     type: "interactive.resolve",
@@ -403,6 +437,7 @@ function notifyInteractionChanged({
 export class PendingInteractionLifecycle {
   private readonly deps: CreateLifecycleDeps;
   private readonly pluginWaiters = new Map<string, PluginInteractionWaiter>();
+  private readonly coreWaiters = new Map<string, CoreInteractionWaiter>();
   private readonly answersAwaitingDaemon = new Set<string>();
   private readonly redeliveredAnswers = new Set<string>();
   private pluginDirectory: PendingInteractionPluginDirectory | null = null;
@@ -421,6 +456,9 @@ export class PendingInteractionLifecycle {
       lifecycleDedupers: args.lifecycleDedupers,
       logger: args.logger,
       machineAuth: args.machineAuth,
+      mcpAuthorization: args.mcpAuthorization,
+      mcpSessions: args.mcpSessions,
+      mcpTools: args.mcpTools,
       providerRegistry: args.providerRegistry,
       pluginHostArtifacts: args.pluginHostArtifacts,
       aiServices: args.aiServices,
@@ -446,6 +484,29 @@ export class PendingInteractionLifecycle {
           statusReason: "server-restarted",
         });
         return updated ? [updated] : [];
+      }),
+    );
+    this.settleInterruptedRows(
+      listActiveCorePendingInteractions(this.deps.db).flatMap((row) => {
+        const updated = setPendingInteractionInterrupted(this.deps.db, {
+          id: row.id,
+          statusReason: MCP_TOOL_APPROVAL_INTERRUPTED,
+        });
+        return updated ? [updated] : [];
+      }),
+    );
+  }
+
+  shutdown(): void {
+    this.settleInterruptedRows(
+      [...this.coreWaiters.keys()].flatMap((id) => {
+        const updated = setPendingInteractionInterrupted(this.deps.db, {
+          id,
+          statusReason: MCP_TOOL_APPROVAL_INTERRUPTED,
+        });
+        if (updated) return [updated];
+        this.settleCoreWaiter(id, { outcome: "interrupted" });
+        return [];
       }),
     );
   }
@@ -735,6 +796,81 @@ export class PendingInteractionLifecycle {
     );
   }
 
+  requestCoreInteraction(
+    args: RequestCoreInteractionArgs,
+  ): Promise<CoreInteractionResult> {
+    const thread = getThread(this.deps.db, args.threadId);
+    if (!thread || thread.deletedAt !== null) {
+      throw new ApiError(404, "invalid_request", "Thread does not exist");
+    }
+    if (
+      !hasStoredTurnStarted(this.deps.db, {
+        threadId: args.threadId,
+        turnId: args.turnId,
+      }) ||
+      hasStoredTurnCompleted(this.deps.db, {
+        threadId: args.threadId,
+        turnId: args.turnId,
+      })
+    ) {
+      return Promise.resolve({ outcome: "interrupted" });
+    }
+    if (args.signal?.aborted) {
+      return Promise.resolve({ outcome: "interrupted" });
+    }
+
+    const row = this.deps.db.transaction((tx) =>
+      createPendingInteraction(tx, {
+        originKind: "core",
+        threadId: args.threadId,
+        turnId: args.turnId,
+        expiresAt: Date.now() + args.timeoutMs,
+        payload: JSON.stringify(args.payload),
+      }),
+    );
+    const interaction = toPendingInteraction(row);
+    const pending = new Promise<CoreInteractionResult>((resolve) => {
+      const interrupt = () => {
+        this.interruptCoreInteraction(interaction.id);
+      };
+      args.signal?.addEventListener("abort", interrupt, { once: true });
+      const expire = () => {
+        if (isServerMoveFrozen(this.deps.db)) {
+          const waiter = this.coreWaiters.get(interaction.id);
+          if (waiter)
+            waiter.timer = setTimeout(expire, SERVER_MOVE_FROZEN_RETRY_MS);
+          return;
+        }
+        interrupt();
+      };
+      const timer = setTimeout(expire, args.timeoutMs);
+      this.coreWaiters.set(interaction.id, {
+        resolve,
+        timer,
+        removeAbortListener: () =>
+          args.signal?.removeEventListener("abort", interrupt),
+      });
+    });
+    try {
+      appendPendingInteractionTimelineEvent(this.deps, interaction);
+      notifyInteractionChanged({
+        deps: this.deps,
+        threadId: interaction.threadId,
+      });
+    } catch (error) {
+      const updated = setPendingInteractionInterrupted(this.deps.db, {
+        id: interaction.id,
+        statusReason: MCP_TOOL_APPROVAL_SETUP_FAILED,
+      });
+      this.settleCoreWaiter(interaction.id, { outcome: "interrupted" });
+      if (updated) {
+        this.settleInteractionTerminalState(toPendingInteraction(updated));
+      }
+      throw error;
+    }
+    return pending;
+  }
+
   async respondToInteraction(args: {
     interactionId: string;
     threadId: string;
@@ -909,6 +1045,25 @@ export class PendingInteractionLifecycle {
       throw buildResolveConflictError(current);
     }
     validatePendingInteractionResolution(current, args.resolution);
+
+    if (
+      isCorePendingInteraction(current) &&
+      isApprovalPendingInteractionResolution(args.resolution)
+    ) {
+      const updated = setPendingInteractionResolved(this.deps.db, {
+        id: current.id,
+        resolution: JSON.stringify(args.resolution),
+      });
+      if (!updated)
+        throw buildResolveConflictError(this.requireInteraction(current.id));
+      const interaction = toPendingInteraction(updated);
+      this.settleCoreWaiter(interaction.id, {
+        outcome: "resolved",
+        resolution: args.resolution,
+      });
+      this.settleInteractionTerminalState(interaction);
+      return interaction;
+    }
 
     const updated = this.queueInteractionResolutionCommand({
       interaction: current,
@@ -1140,6 +1295,7 @@ export class PendingInteractionLifecycle {
     const interactions = rows.map(toPendingInteraction);
     for (const interaction of interactions) {
       this.settleInterruptedPluginWaiter(interaction);
+      this.settleInterruptedCoreWaiter(interaction);
     }
     for (const interaction of interactions) {
       this.settleInteractionTerminalState(interaction);
@@ -1157,6 +1313,7 @@ export class PendingInteractionLifecycle {
     }
     for (const interaction of interactions) {
       this.settleInterruptedPluginWaiterAfterTransaction(interaction);
+      this.settleInterruptedCoreWaiterAfterTransaction(interaction);
     }
     return interactions;
   }
@@ -1471,6 +1628,29 @@ export class PendingInteractionLifecycle {
     }
   }
 
+  private settleInterruptedCoreWaiterAfterTransaction(
+    interaction: PendingInteraction,
+  ): void {
+    queueMicrotask(() => {
+      try {
+        const row = getPendingInteraction(this.deps.db, interaction.id);
+        if (!row) {
+          this.settleInterruptedCoreWaiter(interaction);
+          return;
+        }
+        const current = toPendingInteraction(row);
+        if (current.status === "interrupted") {
+          this.settleInterruptedCoreWaiter(current);
+        }
+      } catch (error) {
+        this.deps.logger.warn(
+          { err: error, interactionId: interaction.id },
+          "Failed to settle core interaction after transaction",
+        );
+      }
+    });
+  }
+
   private settlePluginWaiter(
     interactionId: string,
     result: PluginInteractionResult,
@@ -1479,6 +1659,38 @@ export class PendingInteractionLifecycle {
     if (!waiter) return;
     suppressDetachedCancelDelivery(waiter, { interactionId, result });
     this.pluginWaiters.delete(interactionId);
+    clearTimeout(waiter.timer);
+    waiter.removeAbortListener();
+    waiter.resolve(result);
+  }
+
+  private interruptCoreInteraction(interactionId: string): void {
+    const updated = setPendingInteractionInterrupted(this.deps.db, {
+      id: interactionId,
+      statusReason: MCP_TOOL_APPROVAL_INTERRUPTED,
+    });
+    if (!updated) return;
+    const interaction = toPendingInteraction(updated);
+    this.settleCoreWaiter(interaction.id, { outcome: "interrupted" });
+    this.settleInteractionTerminalState(interaction);
+  }
+
+  private settleInterruptedCoreWaiter(interaction: PendingInteraction): void {
+    if (
+      isCorePendingInteraction(interaction) &&
+      interaction.status === "interrupted"
+    ) {
+      this.settleCoreWaiter(interaction.id, { outcome: "interrupted" });
+    }
+  }
+
+  private settleCoreWaiter(
+    interactionId: string,
+    result: CoreInteractionResult,
+  ): void {
+    const waiter = this.coreWaiters.get(interactionId);
+    if (!waiter) return;
+    this.coreWaiters.delete(interactionId);
     clearTimeout(waiter.timer);
     waiter.removeAbortListener();
     waiter.resolve(result);

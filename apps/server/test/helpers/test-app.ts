@@ -27,6 +27,10 @@ import { createApp } from "../../src/server.js";
 import { createColdStorageService } from "../../src/services/threads/cold-storage.js";
 import { PendingInteractionLifecycle } from "../../src/services/interactions/pending-interactions.js";
 import { createMachineAuthService } from "../../src/services/machine-auth.js";
+import { McpSessionService } from "../../src/services/mcp/sessions.js";
+import { McpToolService } from "../../src/services/mcp/tools.js";
+import { McpContextService } from "../../src/services/mcp/context.js";
+import { McpAuthorizationService } from "../../src/services/mcp/authorization.js";
 import { createProviderRegistryService } from "../../src/services/providers/provider-registry.js";
 import { registerFirstPartyProviders } from "./provider-registry.js";
 import { validatePluginProviderDeclaration } from "@get-bb/plugin-sdk/internal/host-policy";
@@ -249,6 +253,10 @@ export async function createTestAppHarness(
       return machineAuth.verifyDaemonHostKey(token);
     },
   };
+  const mcpSessions = new McpSessionService();
+  const mcpTools = new McpToolService(mcpSessions);
+  const mcpContext = new McpContextService(mcpSessions);
+  const mcpAuthorization = new McpAuthorizationService(mcpSessions);
   const config: ServerRuntimeConfig = {
     appVersion: "0.0.0-test",
     builtinSkillsRootPath: join(dataDir, "builtin-skills"),
@@ -299,6 +307,9 @@ export async function createTestAppHarness(
     lifecycleDedupers,
     logger,
     machineAuth: testMachineAuth,
+    mcpAuthorization,
+    mcpSessions,
+    mcpTools,
     providerRegistry,
     pluginHostArtifacts,
     aiServices,
@@ -343,6 +354,9 @@ export async function createTestAppHarness(
           lifecycleDedupers,
           logger,
           machineAuth: testMachineAuth,
+          mcpAuthorization,
+          mcpSessions,
+          mcpTools,
           pendingInteractions,
           pluginHostArtifacts,
           providerRegistry,
@@ -387,6 +401,10 @@ export async function createTestAppHarness(
     lifecycleDedupers,
     logger,
     machineAuth: testMachineAuth,
+    mcpAuthorization,
+    mcpContext,
+    mcpSessions,
+    mcpTools,
     pendingInteractions,
     providerRegistry,
     pluginHostArtifacts,

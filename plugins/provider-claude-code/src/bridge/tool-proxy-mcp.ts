@@ -1,19 +1,26 @@
 import {
   type DynamicTool,
   experimental_buildBridgeToolCallContent,
+  internal_DO_NOT_USE_projectMcpToolResult,
 } from "@get-bb/plugin-sdk/provider-bridge";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  type CallToolRequest,
 } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 
 import { BB_BRIDGE_MCP_SERVER_NAME } from "../tool-classification.js";
 
 type BridgeToolCallContent =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string };
+
+type McpToolResult = Parameters<
+  typeof internal_DO_NOT_USE_projectMcpToolResult
+>[0];
 
 export type ToolCallForwarder = (
   toolName: string,
@@ -22,7 +29,16 @@ export type ToolCallForwarder = (
   content: string;
   contentBlocks?: BridgeToolCallContent[];
   isError?: boolean;
+  mcpResult?: McpToolResult;
 }>;
+
+const losslessCallToolRequestSchema = CallToolRequestSchema.extend({
+  params: z.custom<CallToolRequest["params"]>(
+    (params) =>
+      CallToolRequestSchema.safeParse({ method: "tools/call", params })
+        .success,
+  ),
+});
 
 export function buildBridgeMcpServer(
   dynamicTools: DynamicTool[],
@@ -40,28 +56,34 @@ export function buildBridgeMcpServer(
       inputSchema: normalizeInputSchema(def.inputSchema),
     })),
   }));
-  instance.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const def = toolsByName.get(request.params.name);
-    if (def === undefined) {
+  instance.server.setRequestHandler(
+    losslessCallToolRequestSchema,
+    async (request) => {
+      const def = toolsByName.get(request.params.name);
+      if (def === undefined) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Unknown tool: ${request.params.name}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+      const result = await forwardToolCall(
+        def.name,
+        request.params.arguments ?? {},
+      );
+      if (result.mcpResult !== undefined) {
+        return result.mcpResult;
+      }
       return {
-        content: [
-          {
-            type: "text" as const,
-            text: `Unknown tool: ${request.params.name}`,
-          },
-        ],
-        isError: true,
+        content: experimental_buildBridgeToolCallContent(result),
+        ...(result.isError ? { isError: true } : {}),
       };
-    }
-    const result = await forwardToolCall(
-      def.name,
-      request.params.arguments ?? {},
-    );
-    return {
-      content: experimental_buildBridgeToolCallContent(result),
-      ...(result.isError ? { isError: true } : {}),
-    };
-  });
+    },
+  );
   return { type: "sdk", name: BB_BRIDGE_MCP_SERVER_NAME, instance };
 }
 
