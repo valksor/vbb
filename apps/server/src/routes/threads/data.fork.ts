@@ -12,6 +12,7 @@ import { ApiError } from "../../errors.js";
 import { parseBoundedPositiveOptionalInteger } from "../../services/lib/validation.js";
 import { requirePublicThread } from "../../services/lib/entity-lookup.js";
 import { readThreadBackgroundTaskOutput } from "../../services/threads/background-task-output.js";
+import { requireThreadHistoryReady } from "../../services/threads/cold-storage.js";
 import { getLastExecutionOptions } from "../../services/threads/thread-events.js";
 import { tryResolveExistingThreadExecutionPlan } from "../../services/threads/thread-execution-plan.js";
 import type { AppDeps } from "../../types.js";
@@ -24,6 +25,7 @@ export function registerForkThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.backgroundTaskOutput, async (context, query) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    requireThreadHistoryReady(deps.coldStorage, thread.id);
     const tailBytes = parseBoundedPositiveOptionalInteger({
       defaultValue: BACKGROUND_TASK_OUTPUT_DEFAULT_TAIL_BYTES,
       max: BACKGROUND_TASK_OUTPUT_MAX_TAIL_BYTES,

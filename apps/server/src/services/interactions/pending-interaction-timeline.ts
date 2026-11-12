@@ -171,7 +171,7 @@ function buildPendingInteractionTimelineWrites(
 }
 
 export function appendPendingInteractionTimelineEvent(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "coldStorage" | "db" | "hub">,
   interaction: PendingInteraction,
   subjectItemOwner: PendingInteractionSubjectItemOwner,
 ): void {

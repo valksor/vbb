@@ -31,6 +31,7 @@ import {
 import { findServerUsingDataDir } from "@bb/config/admin-socket-fork";
 import { initDb } from "./db.js";
 import { createApp } from "./server.js";
+import { createColdStorageService } from "./services/threads/cold-storage.js";
 import { PendingInteractionLifecycle } from "./services/interactions/pending-interactions.js";
 import { createMachineAuthService } from "./services/machine-auth.js";
 import { resolveBuiltinSkillsRootPath } from "./services/skills/builtin-skills-copy.js";
@@ -187,6 +188,18 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
         })
       : null;
   const hub = new NotificationHub();
+  const coldStorage = createColdStorageService({
+    dataDir: serverConfig.BB_DATA_DIR,
+    databasePath: serverConfig.databasePath,
+    db,
+    logger,
+    notifyHistoryRewritten: (threadId) => {
+      hub.notifyThread(threadId, ["history-rewritten"]);
+    },
+  });
+  await coldStorage.recoverInterruptedRestores();
+  await coldStorage.recoverInterruptedMoves();
+  coldStorage.reclaimObsoleteFiles();
   const walCheckpointer = startGatedWalCheckpointer({ db, hub, logger });
   walCheckpointer.attach(db.$client);
   const forkMaintenance = createForkMaintenance({ db, hub, logger });
@@ -278,6 +291,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     onStatusChange: () => hub.notifySystem(["config-changed"]),
   });
   const pendingInteractions = new PendingInteractionLifecycle({
+    coldStorage,
     config: runtimeConfig,
     db,
     hub,
@@ -310,6 +324,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     getAppSettings(db).resumeThreadsAfterRestart;
   const sendHoldDeps = {
     aiServices,
+    coldStorage,
     config: runtimeConfig,
     db,
     hub,
@@ -391,6 +406,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       appVersion,
       bbAppManagedConfig,
       cliCommand,
+      coldStorage,
       config: runtimeConfig,
       db,
       hub,
@@ -424,24 +440,25 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       performanceDiagnosticsEnabled: () => diagnosticsEnabled(),
     },
   );
-  disconnectImportedDaemonSessions(
-    {
-      config: runtimeConfig,
-      db,
-      hub,
-      lifecycleDedupers,
-      logger,
-      machineAuth,
-      pendingInteractions,
-      providerRegistry,
-      pluginHostArtifacts,
-      aiServices,
-      skillTreeRegistry,
-      telemetry,
-      terminalSessions,
-    },
-    { sessions: serverImport.importedDaemonSessions },
-  );
+  const daemonSessionDeps = {
+    aiServices,
+    coldStorage,
+    config: runtimeConfig,
+    db,
+    hub,
+    lifecycleDedupers,
+    logger,
+    machineAuth,
+    pendingInteractions,
+    pluginHostArtifacts,
+    providerRegistry,
+    skillTreeRegistry,
+    telemetry,
+    terminalSessions,
+  };
+  disconnectImportedDaemonSessions(daemonSessionDeps, {
+    sessions: serverImport.importedDaemonSessions,
+  });
   const performanceDiagnostics = await startGatedPerformanceDiagnostics({
     allowed: serverConfig.BB_PERF_DIAGNOSTICS,
     codeOwners: () => pluginService.listCodeOwners(),
@@ -456,38 +473,14 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     thresholdMs: () => (diagnosticsEnabled() ? 100 : 500),
   });
   const stopDaemonLivenessChecks = startDaemonLivenessChecks({
-    config: runtimeConfig,
-    db,
-    hub,
-    lifecycleDedupers,
-    logger,
-    machineAuth,
-    pendingInteractions,
-    providerRegistry,
-    pluginHostArtifacts,
-    aiServices,
+    ...daemonSessionDeps,
     sharedPorts,
-    skillTreeRegistry,
-    telemetry,
-    terminalSessions,
   });
 
   const sweepDeps = {
-    config: runtimeConfig,
-    db,
-    hub,
-    lifecycleDedupers,
-    logger,
-    machineAuth,
-    pendingInteractions,
-    providerRegistry,
-    pluginHostArtifacts,
-    aiServices,
-    skillTreeRegistry,
+    ...daemonSessionDeps,
     pluginSchedules: pluginService,
     plugins: pluginService,
-    telemetry,
-    terminalSessions,
     walCheckpointer,
   };
   forkMaintenance.attach({ pluginService, sweepDeps });
@@ -594,6 +587,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
         clearInterval(sweepInterval);
       }
       pluginCatalogService.stopPeriodicRefresh();
+      await coldStorage.dispose();
       await pluginService.stopPeriodicUpdateChecks();
       if (pendingServerMove === null) {
         await pluginService.stop().catch((error: unknown) => {

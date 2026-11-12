@@ -28,6 +28,8 @@ The Linux ARM64 fork uses the `bb-local.service` systemd user service and the no
 
 Generate future migrations with `pnpm --filter @bb/db db:generate`. The compatibility command `pnpm --filter @bb/db db:generate:fork` and `drizzle-fork.config.ts` both use the canonical configuration. Do not generate new migrations into `drizzle-fork` or rewrite either applied history.
 
+The cold archive file registry depends on two hand-written SQLite triggers on `cold_thread_archives`, `cold_thread_archives_after_path_release` and `cold_thread_archives_after_delete`, which Drizzle snapshots do not record. A migration that rebuilds `cold_thread_archives` must recreate both triggers, and a test in `packages/db/test` fails when either is missing after `migrate()`.
+
 ## Database backup markers
 
 Two small files record the state of the backup that runs before a migrating start. Code: `packages/db/src/migrate-backup.fork.ts` and `packages/config/src/db-backup-progress.fork.ts`.
@@ -85,7 +87,7 @@ After every rebase on `get-bb/bb` `main` (named `_get-bb` in this checkout):
    merging them by hand.
 6. Update `FORK_ONLY_PUBLIC_MIGRATIONS` in `packages/db/src/migrate.fork.ts`. It
    lists the public migrations (tag and hash) that the fork carries and
-   upstream `get-bb/bb` does not have, 0155–0158 today. The backup
+   upstream `get-bb/bb` does not have, 0155–0158 and 0160–0162 today. The backup
    tests and the backup child fixtures use it, and a test checks every entry
    against `packages/db/drizzle/meta/_journal.json`.
    Make the list match the fork-only public migrations that remain after the

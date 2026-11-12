@@ -414,6 +414,7 @@ export class PendingInteractionLifecycle {
 
   constructor(args: PendingInteractionLifecycleArgs) {
     this.deps = {
+      coldStorage: args.coldStorage,
       config: args.config,
       db: args.db,
       hub: args.hub,

@@ -59,7 +59,10 @@ import {
 } from "../../services/lib/entity-lookup.js";
 import { listRunningThreadsWithIntendedHosts } from "../../services/threads/dispatch-attempt.js";
 import { syncThreadTitleToProvider } from "../../services/threads/thread-commands.js";
-import { requestThreadStorageDeletion } from "../../services/threads/thread-lifecycle.js";
+import {
+  cancelColdHistoryForDeletedThread,
+  requestThreadStorageDeletion,
+} from "../../services/threads/thread-lifecycle.js";
 import { createThreadFromRequest } from "../../services/threads/thread-create.js";
 import { createThreadForkFromRequest } from "../../services/threads/thread-fork.js";
 import { requireChildThreadsConfirmation } from "../../services/threads/child-thread-confirmation.js";
@@ -543,6 +546,11 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
           : getEnvironment(deps.db, deleted.environmentId),
       );
     }
+    await Promise.all(
+      dependents.map((dependent) =>
+        cancelColdHistoryForDeletedThread(deps, dependent.id),
+      ),
+    );
     return context.json(operationComplete());
   });
 }

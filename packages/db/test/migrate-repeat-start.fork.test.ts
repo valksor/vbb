@@ -16,6 +16,10 @@ const worktreePromotionHash =
 const legacyQuiesceWhen = 1_789_631_822_477;
 const legacyPromotionWhen = 1_789_631_836_275;
 
+const quiesceMigrationWhen = FORK_ONLY_PUBLIC_MIGRATIONS.find(
+  (entry) => entry.tag === "0158_sudden_goliath",
+)?.createdAt;
+
 const tempDirs: string[] = [];
 const openConnections: DbConnection[] = [];
 
@@ -152,7 +156,7 @@ describe("repeated vbb starts on a database shared with bb Local", () => {
         settled.public.length - 1,
       );
       expect(afterBbLocal.public.map((row) => row.createdAt)).not.toContain(
-        FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.createdAt,
+        quiesceMigrationWhen,
       );
       db = runStarts(dataDir, db, 3, settled, backups);
     }
@@ -192,7 +196,7 @@ describe("repeated vbb starts on a database shared with bb Local", () => {
     rmSync(formatDbBackupsDir(dataDir), { force: true, recursive: true });
     expect(stateOf(db).public).toHaveLength(settled.public.length - 1);
     expect(stateOf(db).public.map((row) => row.createdAt)).not.toContain(
-      FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.createdAt,
+      quiesceMigrationWhen,
     );
 
     runStarts(dataDir, db, 3, settled, []);

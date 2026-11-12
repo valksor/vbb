@@ -7,6 +7,8 @@ export function rewindForkMigrationSuffix(db: DbConnection): void {
   db.$client.pragma("foreign_keys = OFF");
   try {
     db.$client.exec(`
+      DROP TABLE IF EXISTS cold_archive_obsolete_files;
+      DROP TABLE IF EXISTS cold_thread_archives;
       DROP TABLE IF EXISTS work_quiesce_resolutions;
       DROP TABLE IF EXISTS work_quiesce;
       DROP TABLE IF EXISTS work_admissions;

@@ -3986,6 +3986,8 @@ describe("migrate", () => {
 
     try {
       migrate(db);
+      db.$client.prepare("DROP TABLE cold_archive_obsolete_files").run();
+      db.$client.prepare("DROP TABLE cold_thread_archives").run();
       db.$client
         .prepare<DeleteMigrationParameters>(
           `

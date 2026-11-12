@@ -18,6 +18,7 @@ import {
   lt,
   lte,
   max,
+  ne,
   notExists,
   notInArray,
   or,
@@ -62,6 +63,7 @@ import {
 import { alias, unionAll } from "drizzle-orm/sqlite-core";
 import type { DbNotifier } from "../notifier.js";
 import {
+  coldThreadArchives,
   environments,
   events,
   promptHistoryEntries,
@@ -286,6 +288,51 @@ export class MissingStoredTurnStartedError extends Error {
     );
     this.name = "MissingStoredTurnStartedError";
     this.details = details;
+  }
+}
+
+export class ThreadHistoryNotHotError extends Error {
+  readonly archiveState: Exclude<
+    (typeof coldThreadArchives.$inferSelect)["state"],
+    "hot"
+  >;
+  readonly threadId: string;
+
+  constructor(
+    threadId: string,
+    archiveState: ThreadHistoryNotHotError["archiveState"],
+  ) {
+    super(
+      `Thread ${threadId} history is ${archiveState}; restore must complete before appending.`,
+    );
+    this.name = "ThreadHistoryNotHotError";
+    this.archiveState = archiveState;
+    this.threadId = threadId;
+  }
+}
+
+export function assertThreadHistoriesAreHot(
+  db: DbQueryConnection,
+  threadIds: readonly string[],
+): void {
+  if (threadIds.length === 0) {
+    return;
+  }
+  const archive = db
+    .select({
+      state: coldThreadArchives.state,
+      threadId: coldThreadArchives.threadId,
+    })
+    .from(coldThreadArchives)
+    .where(
+      and(
+        inArray(coldThreadArchives.threadId, threadIds),
+        ne(coldThreadArchives.state, "hot"),
+      ),
+    )
+    .get();
+  if (archive !== undefined && archive.state !== "hot") {
+    throw new ThreadHistoryNotHotError(archive.threadId, archive.state);
   }
 }
 
@@ -843,6 +890,7 @@ export function appendDaemonEventsInTransaction(
   }
 
   const threadIds = [...new Set(eventInputs.map((input) => input.threadId))];
+  assertThreadHistoriesAreHot(db, threadIds);
   const highWaterMarks = getHighWaterMarks(db, threadIds);
   const nextSequencesByThreadId = new Map(
     threadIds.map((threadId) => [
@@ -1190,6 +1238,7 @@ export function appendStoredThreadEventsInTransaction(
 
   const now = Date.now();
   const threadIds = [...new Set(eventArgs.map((args) => args.threadId))];
+  assertThreadHistoriesAreHot(db, threadIds);
   const highWaterMarks = getHighWaterMarks(db, threadIds);
   const nextSequencesByThreadId = new Map(
     threadIds.map((threadId) => [

@@ -13,6 +13,7 @@ import {
   listStoredTurnCompletedKeys,
   listThreadEnvironmentAssignmentsOnHost,
   MissingStoredTurnStartedError,
+  ThreadHistoryNotHotError,
 } from "@bb/db";
 import type {
   AcceptedDaemonEvent,
@@ -37,6 +38,10 @@ import {
 } from "@bb/domain";
 import type { Hono } from "hono";
 import { ApiError } from "../errors.js";
+import {
+  threadHistoryNotHotApiError,
+  throwUnlessHistoryReady,
+} from "../services/threads/cold-storage.js";
 import type {
   AppDeps,
   LoggedPendingInteractionWorkSessionDeps,
@@ -283,7 +288,7 @@ function resolveProviderIdentifiers(event: HostDaemonEventEnvelope["event"]): {
 
 function toStoredEvent(args: ToStoredEventArgs): AppendDaemonEventInput {
   const envelope = args.envelope;
-  const { scope, type, threadId, ...data } = envelope.event;
+  const { scope, type, threadId: _threadId, ...data } = envelope.event;
   return {
     threadId: envelope.threadId,
     environmentId: args.environmentId,
@@ -886,6 +891,9 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
           environmentId: entry.environmentId,
         });
       });
+      for (const threadId of new Set(eventInputs.map((input) => input.threadId))) {
+        throwUnlessHistoryReady(await deps.coldStorage.waitForAppend(threadId));
+      }
       const postableEvents = labelledEntries.map((entry) => entry.envelope);
       let appendResult: AppendDaemonEventsResult;
       try {
@@ -912,6 +920,9 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
             "Rejected daemon event before turn/started",
           );
           throw new ApiError(409, "invalid_request", error.message);
+        }
+        if (error instanceof ThreadHistoryNotHotError) {
+          throw threadHistoryNotHotApiError(deps.db, error);
         }
         throw error;
       }

@@ -28,6 +28,7 @@ import { ApiError } from "../../errors.js";
 import { requirePublicThread } from "../../services/lib/entity-lookup.js";
 import { callHostRetryableOnlineRpc } from "../../services/hosts/online-rpc.js";
 import { requireThreadStorageTarget } from "../../services/threads/thread-storage.js";
+import { requireThreadHistoryReady } from "../../services/threads/cold-storage.js";
 import { toThreadQueuedMessage } from "../../services/threads/thread-queued-messages.js";
 import { isCompactionOfferEnabled } from "../../services/threads/compaction-offer.js";
 import {
@@ -156,6 +157,8 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
   const conversationOutlineCache = createThreadDerivedCache<
     ThreadConversationOutlineResponse["items"]
   >({ maxEntries: 128, bytes: null });
+  const restoreHistory = (thread: Thread) =>
+    requireThreadHistoryReady(deps.coldStorage, thread.id);
   const resolveConversationRowsOptions = (thread: Thread) => {
     const providerDisplayName = resolveThreadProviderDisplayName(
       deps,
@@ -214,6 +217,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.context, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    restoreHistory(thread);
     return context.json({
       usage: readThreadContextWindowUsage(deps.db, {
         compactionOfferEnabled: isCompactionOfferEnabled(
@@ -227,6 +231,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.headState, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    restoreHistory(thread);
     return context.json(
       readThreadHeadState(
         deps.db,
@@ -238,6 +243,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.timeline, (context, query) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    restoreHistory(thread);
     return context.json(
       timelineWindows.read(
         thread,
@@ -253,6 +259,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.conversationOutline, (context, query) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    restoreHistory(thread);
     const selectItems = (items: ThreadConversationOutlineResponse["items"]) =>
       query.role === undefined
         ? items
@@ -288,6 +295,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.message, (context, query) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    restoreHistory(thread);
     const seq = context.req.param("seq");
     if (!/^\d+$/.test(seq)) {
       throw new ApiError(
@@ -308,6 +316,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.timelineTurnSummaryDetails, (context, query) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    restoreHistory(thread);
     const settings = getAppSettings(deps.db);
     return context.json(
       buildTimelineTurnSummaryDetails(deps.db, thread, {
@@ -333,7 +342,8 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
   });
 
   get(routes.output, (context) => {
-    requirePublicThread(deps.db, context.req.param("id"));
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    restoreHistory(thread);
     return context.json({
       output: getLatestTurnFinalOutput(deps.db, context.req.param("id")),
     });
@@ -366,7 +376,8 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
   });
 
   get(routes.events, (context, query) => {
-    requirePublicThread(deps.db, context.req.param("id"));
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    restoreHistory(thread);
     return context.json(
       listThreadEventRows(deps.db, {
         threadId: context.req.param("id"),
@@ -386,7 +397,8 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.eventWait, async (context, query) => {
     const threadId = context.req.param("id");
-    requirePublicThread(deps.db, threadId);
+    const thread = requirePublicThread(deps.db, threadId);
+    restoreHistory(thread);
 
     const afterSeq = parseOptionalInteger(query.afterSeq, "afterSeq");
     const waitMs = Math.min(

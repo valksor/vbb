@@ -604,6 +604,7 @@ describe("pending interaction lifecycle", () => {
         warn: vi.fn(),
       };
       const lifecycle = new PendingInteractionLifecycle({
+        coldStorage: harness.deps.coldStorage,
         config: harness.deps.config,
         db: harness.db,
         hub: harness.hub,

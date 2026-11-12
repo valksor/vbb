@@ -36,6 +36,7 @@ type InstallGlobalCliSkillsResult = SystemInstallCliSkillsResponse;
 type GlobalSkillInstallDeps = Pick<
   AppDeps,
   | "config"
+  | "coldStorage"
   | "db"
   | "hub"
   | "lifecycleDedupers"
@@ -124,7 +125,7 @@ function resolveMachineSkillStatus(args: {
   const relevant = args.entries.filter((entry) =>
     expectedByName.has(entry.name),
   );
-  if (relevant.length === 0 || relevant.every((e) => e.treeHash === null)) {
+  if (relevant.every((e) => e.treeHash === null)) {
     return "missing";
   }
   if (relevant.some((entry) => expectedByName.get(entry.name) === null)) {

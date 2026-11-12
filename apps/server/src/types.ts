@@ -21,6 +21,7 @@ import type { PluginHostArtifactRegistry } from "./services/plugins/plugin-host-
 import type { ProviderNativeRootsCache } from "./services/providers/native-roots.js";
 import type { ProviderLiveCommandsCache } from "./services/providers/provider-live-commands.js";
 import type { WorkQuiesceService } from "./services/system/work-quiesce.js";
+import type { ColdStorageService } from "./services/threads/cold-storage.js";
 
 export type ServerLogger = Pick<Logger, "debug" | "error" | "info" | "warn">;
 
@@ -43,6 +44,7 @@ export interface ServerRuntimeConfig {
 }
 
 export interface AppDeps {
+  coldStorage: ColdStorageService;
   config: ServerRuntimeConfig;
   db: DbConnection;
   hub: NotificationHub;
@@ -74,6 +76,7 @@ export interface ServerAppDeps extends AppDeps {
 export type WorkSessionDeps = Pick<
   AppDeps,
   | "config"
+  | "coldStorage"
   | "db"
   | "hub"
   | "logger"

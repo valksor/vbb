@@ -24,6 +24,7 @@ import { deleteProjectAttachments } from "./attachments.js";
 import { deferAfterResponse } from "../lib/response-deferral.js";
 import {
   finalizeStoppedThread,
+  cancelColdHistoryForDeletedThread,
   requestThreadStorageDeletion,
 } from "../threads/thread-lifecycle.js";
 import { NotificationBuffer } from "../lib/notification-buffer.js";
@@ -166,6 +167,11 @@ export async function advanceProjectDeletion(
     deps.terminalSessions.closeDeletedThreadTerminals({ threadId: thread.id });
     requestProjectThreadStorageDeletion(deps, thread, environment);
   }
+  await Promise.all(
+    projectThreads.map((thread) =>
+      cancelColdHistoryForDeletedThread(deps, thread.id),
+    ),
+  );
 
   if (hasProjectThreads(deps.db, args.projectId)) {
     return false;

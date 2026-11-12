@@ -7,6 +7,7 @@ import {
   upsertHost,
 } from "@bb/db";
 import { createMigratedConnection } from "@bb/db/testing";
+import { createColdStorageService } from "../../src/services/threads/cold-storage.js";
 import { getThreadProvisionContext } from "../../src/services/threads/thread-startup-store.js";
 import { requestThreadProvision } from "../../src/services/threads/thread-provisioning.js";
 import { NotificationHub } from "../../src/ws/hub.js";
@@ -35,16 +36,23 @@ function setup() {
     status: "starting",
   });
   const hub = new NotificationHub();
-  return { db, environment, host, thread, hub };
+  const coldStorage = createColdStorageService({
+    dataDir: "/tmp",
+    databasePath: ":memory:",
+    db,
+    logger: { warn: () => {} },
+    notifyHistoryRewritten: () => {},
+  });
+  return { coldStorage, db, environment, host, thread, hub };
 }
 
 describe("thread provisioning state", () => {
   it("stores provisioning progress in the durable thread startup context", () => {
-    const { db, host, hub, thread } = setup();
+    const { coldStorage, db, host, hub, thread } = setup();
     const input = textInput("start this workspace");
 
     const { context } = requestThreadProvision(
-      { db, hub },
+      { coldStorage, db, hub },
       {
         originPluginId: null,
         author: { initiator: "user", senderThreadId: null },

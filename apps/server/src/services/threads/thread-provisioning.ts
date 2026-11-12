@@ -1,6 +1,11 @@
 import {
   getLatestThreadSequence,
   getNonDestroyedHostByLaunchKey,
+  getPreparingEnvironment,
+  getThread,
+  hasThreadStartTurnRequest,
+  type DbTransaction,
+  type EnvironmentRow,
 } from "@bb/db";
 import { sweepProviderMachine } from "../machines/provider-orchestration.js";
 import { cancelProviderEnvironmentCreation } from "../environments/environment-engine.js";
@@ -9,24 +14,17 @@ import {
   settlingPathClaim,
   watchPathClaimChanges,
 } from "../environments/path-admission.js";
-import { getPreparingEnvironment } from "@bb/db";
-import {
-  getThread,
-  hasThreadStartTurnRequest,
-  type DbTransaction,
-  type EnvironmentRow,
-} from "@bb/db";
 import {
   type EnvironmentProviderSelection,
   type PromptInput,
   type ResolvedThreadExecutionOptions,
+  type StartedOnBehalfOf,
   type SystemMessageKind,
   type SystemMessageSubject,
   type Thread,
   type ThreadTurnInitiator,
   type TurnRequestTarget,
 } from "@bb/domain";
-import type { StartedOnBehalfOf } from "@bb/domain";
 import type { AppDeps } from "../../types.js";
 import { requestQueuedMessageDispatch } from "./queued-message-dispatch.js";
 import {
@@ -41,7 +39,11 @@ import { requestThreadStart } from "./thread-lifecycle.js";
 import type { DispatchAuthor } from "./dispatch-author.js";
 import { resolvePermissionEscalation } from "./thread-runtime-config.js";
 import {
+  clearThreadProvisionSchedule,
   createThreadStartup,
+  getThreadProvisionContext,
+  readThreadProvisionContext,
+  saveThreadProvisionContext,
   type ThreadForkDescriptor,
   type ThreadProvisionEnvironmentIntent,
   type ThreadProvisionContext,
@@ -52,12 +54,6 @@ import {
   failThreadProvisioning,
   type ThreadProvisioningDeps,
 } from "./thread-provisioning-environment.js";
-import {
-  clearThreadProvisionSchedule,
-  getThreadProvisionContext,
-  saveThreadProvisionContext,
-  readThreadProvisionContext,
-} from "./thread-startup-store.js";
 import { runThreadLifecycleInTransaction } from "./lifecycle/run.js";
 import { finishThreadLifecycleInBackground } from "./lifecycle/finish.js";
 import { runtimeErrorLogFields } from "../lib/error-log-fields.js";
@@ -303,7 +299,7 @@ export interface RequestedThreadProvision {
 }
 
 export function requestThreadProvision(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "coldStorage" | "db" | "hub">,
   args: RequestThreadProvisionArgs,
 ): RequestedThreadProvision {
   return deps.db.transaction(() => {

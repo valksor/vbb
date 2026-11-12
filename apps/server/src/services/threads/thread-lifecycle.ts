@@ -43,6 +43,7 @@ import type {
   ThreadStatus,
 } from "@bb/domain";
 import type {
+  AppDeps,
   LoggedPendingInteractionWorkSessionDeps,
   LoggedWorkSessionDeps,
 } from "../../types.js";
@@ -515,6 +516,20 @@ export function settleThreadPlanCancelCommandResult(
   );
 }
 
+export async function cancelColdHistoryForDeletedThread(
+  deps: Pick<AppDeps, "coldStorage" | "logger">,
+  threadId: string,
+): Promise<void> {
+  try {
+    await deps.coldStorage.prepareThreadDeletion(threadId);
+  } catch (error) {
+    deps.logger.warn(
+      { err: error, threadId },
+      "Cold history work for a deleted thread could not be cancelled",
+    );
+  }
+}
+
 export function requestThreadStorageDeletion(
   deps: CommandResultSideEffectsDeps,
   thread: Pick<Thread, "environmentId" | "id">,
@@ -546,15 +561,19 @@ export function requestThreadStorageDeletion(
     return;
   }
   threadStorageDeletesInFlight.add(thread.id);
-  void withThreadStorageDeleteSlot(environment.hostId, () =>
-    deleteThreadStorageKeepingPlugins(deps, {
-      environment,
-      threadId: thread.id,
+  deps.lifecycleDedupers.threadStorageDeletions.enqueue(() =>
+    withThreadStorageDeleteSlot(environment.hostId, () =>
+      deleteThreadStorageKeepingPlugins(deps, {
+        environment,
+        threadId: thread.id,
+      }),
+    ).finally(() => {
+      threadStorageDeletesInFlight.delete(thread.id);
     }),
-  ).finally(() => {
-    threadStorageDeletesInFlight.delete(thread.id);
-  });
+  );
 }
+
+export { THREAD_STORAGE_DELETION_CONCURRENCY } from "../../lifecycle-dedupers.js";
 
 async function deleteThreadStorageKeepingPlugins(
   deps: CommandResultSideEffectsDeps,

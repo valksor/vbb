@@ -2,7 +2,7 @@ import { installDefaultEnvironmentProviders } from "./environment-provider.js";
 import { registerTestHarnessWarmup } from "./test-harness-warmup.js";
 import { setPluginEnvironmentProviderBridge } from "../../src/services/plugins/plugin-environment-provider-registry.js";
 import { clearAllThreadProvisionSchedules } from "../../src/services/threads/thread-startup-store.js";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -18,11 +18,13 @@ import {
   listRunningThreads,
   setAppSettings,
   startWalCheckpointer,
+  createConnection,
   type DbConnection,
 } from "@bb/db";
 import { defaultFeatureFlags } from "@bb/domain";
 import { createMigratedConnection } from "@bb/db/testing";
 import { createApp } from "../../src/server.js";
+import { createColdStorageService } from "../../src/services/threads/cold-storage.js";
 import { PendingInteractionLifecycle } from "../../src/services/interactions/pending-interactions.js";
 import { createMachineAuthService } from "../../src/services/machine-auth.js";
 import { createProviderRegistryService } from "../../src/services/providers/provider-registry.js";
@@ -106,6 +108,7 @@ export type TestAppHarnessConfigOverrides = Partial<ServerRuntimeConfig> & {
   nativeRootsClock?: () => number;
   liveCommandsClock?: () => number;
   seedFirstPartyProviders?: boolean;
+  fileBackedDb?: boolean;
   extraProviders?: readonly {
     declaration: PluginProviderDeclaration;
     pluginId: string;
@@ -175,7 +178,16 @@ export async function createTestAppHarness(
   } = overrides;
   const logger = createTestLogger();
   const dataDir = await mkdtemp(join(tmpdir(), "bb-server-test-"));
-  const db = createTestDb();
+  const setupDb = createTestDb();
+  let db: DbConnection;
+  if (overrides.fileBackedDb) {
+    const databasePath = join(dataDir, "bb.db");
+    await writeFile(databasePath, setupDb.$client.serialize());
+    setupDb.$client.close();
+    db = createConnection(databasePath);
+  } else {
+    db = setupDb;
+  }
   setAppSettings(db, {
     ...getAppSettings(db),
     machineGitCredentialsEnabled: false,
@@ -270,7 +282,15 @@ export async function createTestAppHarness(
   const telemetry = createNoopTelemetryService();
   const skillTreeRegistry = new SkillTreeRegistry();
   const aiServices = createAiServiceRegistry();
+  const coldStorage = createColdStorageService({
+    dataDir,
+    databasePath: join(dataDir, "bb.db"),
+    db,
+    logger,
+    notifyHistoryRewritten: () => {},
+  });
   const pendingInteractions = new PendingInteractionLifecycle({
+    coldStorage,
     config,
     db,
     hub,
@@ -314,6 +334,7 @@ export async function createTestAppHarness(
           getAppSettings(db).resumeThreadsAfterRestart,
         sendHold: createAppUpdateSendHold({
           aiServices,
+          coldStorage,
           config,
           db,
           hub,
@@ -357,6 +378,7 @@ export async function createTestAppHarness(
           write: () => Promise.reject(new Error("no Windows PATH in tests")),
         },
       }),
+    coldStorage,
     config,
     db,
     hub,
@@ -396,6 +418,8 @@ export async function createTestAppHarness(
       setPluginEnvironmentProviderBridge(undefined);
       await pluginService.stop();
       await walCheckpointer.stop();
+      await coldStorage.dispose();
+      db.$client.close();
       await rm(dataDir, {
         recursive: true,
         force: true,

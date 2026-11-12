@@ -5,6 +5,19 @@ import type { PeriodicSweepJob } from "./periodic-sweeps.js";
 
 export const FORK_PERIODIC_SWEEP_JOBS: PeriodicSweepJob[] = [
   {
+    cadenceMs: 60_000,
+    category: "orphan-cleanup",
+    name: "cold-archive-file-reclamation",
+    background: false,
+    sweep: (deps) =>
+      defineSingleItemSweep({
+        name: "cold-archive-file-reclamation",
+        process: () => {
+          deps.coldStorage.reclaimObsoleteFiles();
+        },
+      }),
+  },
+  {
     cadenceMs: 15_000,
     category: "durable-intent-retry",
     name: "branch-promotion-reconciliation",

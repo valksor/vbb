@@ -1023,6 +1023,67 @@ export const retainedEventOutputs = sqliteTable(
   ],
 );
 
+export const coldThreadArchives = sqliteTable(
+  "cold_thread_archives",
+  {
+    threadId: text("thread_id")
+      .primaryKey()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    formatVersion: integer("format_version").notNull(),
+    dataVersion: integer("data_version").notNull(),
+    digest: text("digest").notNull(),
+    relativePath: text("relative_path"),
+    state: text("state", {
+      enum: ["hot", "cold", "restoring", "failed"] as const,
+    })
+      .notNull()
+      .default("hot"),
+    rowCount: integer("row_count").notNull(),
+    firstSequence: integer("first_sequence").notNull(),
+    lastSequence: integer("last_sequence").notNull(),
+    uncompressedBytes: integer("uncompressed_bytes").notNull(),
+    maxLineBytes: integer("max_line_bytes"),
+    movedBytes: integer("moved_bytes").notNull().default(0),
+    restoredBytes: integer("restored_bytes").notNull().default(0),
+    lastHistoryAccessAt: integer("last_history_access_at"),
+    nextMoveAt: integer("next_move_at"),
+    nextRetryAt: integer("next_retry_at"),
+    lastFailure: text("last_failure"),
+    lastFailureKind: text("last_failure_kind", {
+      enum: ["retryable", "permanent"] as const,
+    }),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    index("cold_thread_archives_eligibility_idx").on(
+      table.state,
+      table.nextMoveAt,
+      table.nextRetryAt,
+      table.threadId,
+    ),
+    index("cold_thread_archives_state_idx").on(table.state, table.threadId),
+  ],
+);
+
+export const coldArchiveObsoleteFiles = sqliteTable(
+  "cold_archive_obsolete_files",
+  {
+    relativePath: text("relative_path").primaryKey(),
+    threadId: text("thread_id").notNull(),
+    obsoletedAt: integer("obsoleted_at").notNull(),
+    deleteAttempts: integer("delete_attempts").notNull().default(0),
+    nextAttemptAt: integer("next_attempt_at").notNull(),
+    lastError: text("last_error"),
+  },
+  (table) => [
+    index("cold_archive_obsolete_files_due_idx").on(
+      table.nextAttemptAt,
+      table.relativePath,
+    ),
+  ],
+);
+
 export const threadPruningCursors = sqliteTable(
   "thread_pruning_cursors",
   {

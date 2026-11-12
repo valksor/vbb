@@ -1,5 +1,6 @@
 import { environments, getThread } from "@bb/db";
 import type { ThreadStatus } from "@bb/domain";
+import type { AppDeps } from "../../src/types.js";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { requestThreadProvision } from "../../src/services/threads/thread-provisioning.js";
@@ -39,7 +40,7 @@ function seedThreadWithPrunedEnvironment(
 }
 
 function seedPointerlessThread(
-  deps: Parameters<typeof seedThread>[0],
+  deps: Pick<AppDeps, "coldStorage" | "db" | "hub">,
   status: ThreadStatus,
 ) {
   const { host } = seedHostSession(deps);

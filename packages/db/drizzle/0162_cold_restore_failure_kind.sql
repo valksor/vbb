@@ -1,0 +1,1 @@
+ALTER TABLE `cold_thread_archives` ADD `last_failure_kind` text;

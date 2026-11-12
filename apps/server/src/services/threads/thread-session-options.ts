@@ -93,7 +93,7 @@ function sameSelections(
 }
 
 export function seedThreadSessionOptionSelections(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "coldStorage" | "db" | "hub">,
   args: { thread: Thread; selections: SessionOptionSelections },
 ): void {
   if (Object.keys(args.selections).length === 0) {
@@ -108,7 +108,7 @@ export function seedThreadSessionOptionSelections(
 }
 
 function writeThreadSessionOptionSelections(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "coldStorage" | "db" | "hub">,
   args: {
     threadId: string;
     environmentId: string | null;
@@ -140,7 +140,7 @@ export function resolvePendingThreadSessionOptions(
 }
 
 export function applyThreadSessionOptionPatch(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "coldStorage" | "db" | "hub">,
   args: { thread: Thread; patch: SessionOptionSelectionPatch },
 ): void {
   const state = readThreadSessionOptionState(deps.db, args.thread.id);
@@ -167,7 +167,7 @@ export function applyThreadSessionOptionPatch(
 }
 
 export function dropSettledThreadSessionOptionSelections(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "coldStorage" | "db" | "hub">,
   args: { threadId: string; environmentId: string | null },
 ): void {
   const state = readThreadSessionOptionState(deps.db, args.threadId);

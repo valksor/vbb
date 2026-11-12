@@ -40,6 +40,7 @@ import {
   emitPluginThreadUnarchived,
 } from "../../services/plugins/plugin-thread-events.js";
 import { toThreadQueuedMessage } from "../../services/threads/thread-queued-messages.js";
+import { requireThreadHistoryReady } from "../../services/threads/cold-storage.js";
 import { retryFailedTurn } from "../../services/threads/turn-retry.js";
 import { regenerateThreadTitle } from "../../services/threads/title-generation.js";
 import {
@@ -617,9 +618,9 @@ export function registerThreadActionRoutes(
   });
 
   post(routes.regenerateTitle, async (context) => {
-    const thread = await regenerateThreadTitle(deps, {
-      thread: requirePublicThread(deps.db, context.req.param("id")),
-    });
+    const publicThread = requirePublicThread(deps.db, context.req.param("id"));
+    requireThreadHistoryReady(deps.coldStorage, publicThread.id);
+    const thread = await regenerateThreadTitle(deps, { thread: publicThread });
     return context.json(toThreadResponseFromThread(deps, { thread }));
   });
 
@@ -662,8 +663,12 @@ export function registerThreadActionRoutes(
   post(routes.unarchive, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     if (thread.archivedAt === null) return context.json(operationComplete());
+    deps.coldStorage.yieldMoveToAppend(thread.id);
+    requireThreadHistoryReady(deps.coldStorage, thread.id);
     const providerThreadId = getLastProviderThreadId(deps, thread.id);
-    if (!unarchiveThread(deps.db, deps.hub, thread.id)) {
+    const unarchived = unarchiveThread(deps.db, deps.hub, thread.id);
+    deps.coldStorage.yieldMoveToAppend(thread.id);
+    if (!unarchived) {
       if (getThread(deps.db, thread.id)?.archivedAt === null)
         return context.json(operationComplete());
       throw new ApiError(

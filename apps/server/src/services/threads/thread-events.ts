@@ -1,6 +1,7 @@
 import { BRAND_PRODUCT, brandCommand } from "@bb/config/brand";
 import {
   appendStoredThreadEventsInTransaction,
+  ThreadHistoryNotHotError,
   createEventId,
   getActiveStoredTurnId,
   isStoredTurnMainRunIdle,
@@ -14,6 +15,10 @@ import {
   noopNotifier,
   supersedeQueuedRetriesInTransaction,
   updateThread,
+  type AppendStoredThreadEventArgs as AppendThreadEventArgs,
+  type DbNotifier,
+  type DbQueryConnection,
+  type DbTransaction,
   type StoredTurnRequestEventRow,
 } from "@bb/db";
 import {
@@ -52,9 +57,11 @@ import type {
 } from "@bb/domain";
 import { ApiError, TurnStartGuardError } from "../../errors.js";
 import type { AppDeps } from "../../types.js";
+import {
+  threadHistoryNotHotApiError,
+  throwUnlessHistoryReady,
+} from "./cold-storage.js";
 import { parseStoredEventPayload } from "./thread-data.js";
-import type { DbNotifier, DbQueryConnection, DbTransaction } from "@bb/db";
-import type { AppendStoredThreadEventArgs as AppendThreadEventArgs } from "@bb/db";
 
 interface ThreadEventReadDeps {
   db: DbQueryConnection;
@@ -345,7 +352,15 @@ function appendThreadEventsInTransactionWithAttention(
   args: readonly AppendThreadEventArgs[],
 ): AppendThreadEventsTransactionResult {
   assertStoredTurnStartedForEvents(db, args);
-  const sequences = appendStoredThreadEventsInTransaction(db, args);
+  let sequences: number[];
+  try {
+    sequences = appendStoredThreadEventsInTransaction(db, args);
+  } catch (error) {
+    if (error instanceof ThreadHistoryNotHotError) {
+      throw threadHistoryNotHotApiError(db, error);
+    }
+    throw error;
+  }
   const readStateUpdates = args
     .map((eventArgs) => applyUserTurnReadForEvent(db, eventArgs))
     .filter(isThreadReadStateUpdate);
@@ -472,15 +487,16 @@ function assertStoredTurnStartedForEvents(
 }
 
 export function appendThreadEvent<TType extends ThreadEventType>(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "coldStorage">,
   args: AppendThreadEventArgs<TType>,
   beforeAppendInTransaction?: (args: { tx: DbTransaction }) => void,
 ): number;
 export function appendThreadEvent(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "coldStorage">,
   args: AppendThreadEventArgs,
   beforeAppendInTransaction?: (args: { tx: DbTransaction }) => void,
 ): number {
+  throwUnlessHistoryReady(deps.coldStorage.requestForAppend(args.threadId));
   const result = deps.db.transaction(
     (tx) => {
       beforeAppendInTransaction?.({ tx });
@@ -519,15 +535,15 @@ export function appendThreadEventsInTransaction(
 }
 
 export function appendClientTurnEvent(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "coldStorage">,
   args: ClientTurnRequestedEventArgs,
 ): AppendedClientTurnRequest;
 export function appendClientTurnEvent(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "coldStorage">,
   args: ClientTurnLifecycleEventArgs,
 ): number;
 export function appendClientTurnEvent(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "coldStorage">,
   args: ClientTurnEventArgs,
 ): number | AppendedClientTurnRequest {
   return appendBuiltClientTurnEvent(
@@ -645,7 +661,7 @@ function buildThreadProvisioningEventArgs(
 }
 
 export function appendThreadProvisioningEvent(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "coldStorage">,
   args: AppendThreadProvisioningEventArgs,
 ): number {
   return appendThreadEvent(deps, buildThreadProvisioningEventArgs(args));
@@ -707,7 +723,7 @@ function buildSystemErrorEventArgs(
 }
 
 export function appendSystemErrorEvent(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "coldStorage">,
   args: AppendSystemErrorEventArgs,
 ): number {
   return appendThreadEvent(deps, buildSystemErrorEventArgs(args));
@@ -838,7 +854,7 @@ function buildThreadOwnershipChangeEventArgs(
 }
 
 export function appendThreadOwnershipChangeEvent(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "coldStorage">,
   args: AppendThreadOwnershipChangeEventArgs,
 ): number | null {
   const eventArgs = buildThreadOwnershipChangeEventArgs(deps.db, args);

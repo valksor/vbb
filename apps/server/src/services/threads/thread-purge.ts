@@ -18,7 +18,7 @@ const PURGE_EVENT_BYTES = 512 * 1024;
 const PURGE_ROWS = 128;
 const STEP_COST_SMOOTHING = 0.2;
 
-type ThreadPurgeDeps = Pick<AppDeps, "db" | "hub" | "logger">;
+type ThreadPurgeDeps = Pick<AppDeps, "coldStorage" | "db" | "hub" | "logger">;
 
 function purgeThreadBatch(deps: ThreadPurgeDeps, threadId: string): boolean {
   const notifications = new NotificationBuffer();
@@ -60,6 +60,7 @@ export function threadPurgeSweep(deps: ThreadPurgeDeps): ItemSweep {
     },
     key: (threadId) => threadId,
     process: async (threadId) => {
+      await deps.coldStorage.prepareThreadDeletion(threadId);
       for (;;) {
         const restMs = resumeAt - performance.now();
         if (restMs > 0)

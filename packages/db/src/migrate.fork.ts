@@ -47,6 +47,21 @@ export const FORK_ONLY_PUBLIC_MIGRATIONS: readonly {
     hash: "f162a056f845a9e712b63f50351f0651858c5659c6c2fc05cd063f49c15ca87f",
     tag: "0158_sudden_goliath",
   },
+  {
+    createdAt: 1794417992757,
+    hash: "797f116a34caff71be36d0bbed3cd02885fce0ee124a95620da6106d2e2b7977",
+    tag: "0160_cold_thread_archives",
+  },
+  {
+    createdAt: 1794421094692,
+    hash: "a1b2c0394b6b6058b2b57b03a9e0d2e3b6d31130316c98df2a043344ccc61f18",
+    tag: "0161_cold_archive_file_lifecycle",
+  },
+  {
+    createdAt: 1794424882907,
+    hash: "e582c08b061be592236d012f94ee7c6b1788d2efd593badeaadcf1806466f2ac",
+    tag: "0162_cold_restore_failure_kind",
+  },
 ];
 const legacyWorkQuiesceMigrationHash =
   "f162a056f845a9e712b63f50351f0651858c5659c6c2fc05cd063f49c15ca87f";
