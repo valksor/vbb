@@ -1904,6 +1904,9 @@ describe("providers.register", () => {
       /icon looks like a path but does not start with "\.\/"/,
     );
     expect(() =>
+      register(agentDeclaration({ icon: "data:image/gif;base64,R0lGOD==" })),
+    ).toThrow(/icon data URI must be a base64 SVG, PNG, or WebP image/);
+    expect(() =>
       register(agentDeclaration({ composerActions: ["plan", "plan"] })),
     ).toThrow(/composerActions entry "plan" is duplicated/);
     expect(() =>

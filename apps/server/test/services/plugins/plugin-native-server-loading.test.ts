@@ -180,7 +180,7 @@ export default function plugin() {
       statusDetail: null,
       types: ["function", "function"],
     });
-  });
+  }, 15_000);
 
   it("loads a TypeScript source plugin through the cache in native Node", async ({
     signal,

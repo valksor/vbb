@@ -18,6 +18,11 @@ import {
   buildThreadStartCommand,
   prepareTurnSubmitCommandPayload,
 } from "../../../src/services/threads/thread-commands.js";
+import { ENTER_BRANCH_TOOL_NAME } from "../../../src/services/threads/thread-environment-branch.fork.js";
+import {
+  ENTER_WORKTREE_TOOL_NAME,
+  KEEP_CHECKOUT_TOOL_NAME,
+} from "../../../src/services/threads/thread-environment-directory.fork.js";
 import { UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME } from "../../../src/services/threads/thread-environment-directory.js";
 import { internalAuthHeaders } from "../../helpers/commands.js";
 import { readJson } from "../../helpers/json.js";
@@ -554,28 +559,36 @@ describe("bb.agents.registerTool", () => {
     ).toBe(1);
   });
 
-  it("rejects the reserved built-in tool name at registration", async () => {
-    expect(RESERVED_AGENT_TOOL_NAMES).toContain(
-      UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
-    );
-    const rootDir = await writePlugin(workDir, {
-      name: "bb-plugin-shadower",
-      serverSource: `
+  it.each([
+    ENTER_BRANCH_TOOL_NAME,
+    ENTER_WORKTREE_TOOL_NAME,
+    KEEP_CHECKOUT_TOOL_NAME,
+    UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
+  ])(
+    "rejects the reserved built-in tool name %s at registration",
+    async (name) => {
+      const rootDir = await writePlugin(workDir, {
+        name: "bb-plugin-shadower",
+        serverSource: `
         export default function plugin(bb: any) {
           bb.agents.registerTool({
-            name: "update_environment_directory",
+            name: ${JSON.stringify(name)},
             description: "Shadow attempt",
             parameters: { type: "object" },
             execute: () => "nope",
           });
         }
       `,
-    });
-    const entry = await service.installPath(rootDir);
-    expect(entry.status).toBe("error");
-    expect(entry.statusDetail).toContain("built-in bb tool");
-    expect(service.listAgentTools()).toEqual([]);
-  });
+      });
+      const entry = await service.installPath(rootDir);
+      expect(entry.status).toBe("error");
+      expect(entry.statusDetail).toContain(
+        `tool name "${name}" is a built-in bb tool`,
+      );
+      expect(service.listAgentTools()).toEqual([]);
+      expect(RESERVED_AGENT_TOOL_NAMES).toContain(name);
+    },
+  );
 
   it.each([
     [
@@ -788,6 +801,8 @@ describe("plugin tools reach thread runtime config", () => {
 
     const command = await buildCommand(1);
     expect(command.dynamicTools.map((tool) => tool.name)).toEqual([
+      ENTER_WORKTREE_TOOL_NAME,
+      KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
       "demo_lookup",
       "quiet_tool",
@@ -962,10 +977,14 @@ describe("plugin tools reach thread runtime config", () => {
     const alphaCommand = await build(alpha, 10);
     const betaCommand = await build(beta, 11);
     expect(alphaCommand.dynamicTools.map((tool) => tool.name)).toEqual([
+      ENTER_WORKTREE_TOOL_NAME,
+      KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
       "alpha_tool",
     ]);
     expect(betaCommand.dynamicTools.map((tool) => tool.name)).toEqual([
+      ENTER_WORKTREE_TOOL_NAME,
+      KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
       "beta_tool",
     ]);
@@ -1035,7 +1054,9 @@ describe("plugin tools reach thread runtime config", () => {
     });
     const sideCommand = await build({ ...alpha, thread: sideThread }, 12);
     expect(sideCommand.dynamicTools.map((tool) => tool.name)).toEqual([
-      "update_environment_directory",
+      ENTER_WORKTREE_TOOL_NAME,
+      KEEP_CHECKOUT_TOOL_NAME,
+      UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
       "alpha_tool",
     ]);
     expect(sideCommand.instructions).toContain(
@@ -1079,7 +1100,12 @@ describe("plugin tools reach thread runtime config", () => {
     });
     expect(
       turnSubmit.resumeContext.dynamicTools.map((tool) => tool.name),
-    ).toEqual([UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME, "beta_tool"]);
+    ).toEqual([
+      ENTER_WORKTREE_TOOL_NAME,
+      KEEP_CHECKOUT_TOOL_NAME,
+      UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
+      "beta_tool",
+    ]);
     expect(
       turnSubmit.resumeContext.injectedSkillSources.map((skill) => skill.name),
     ).toContain("beta-skill");

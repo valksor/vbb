@@ -475,6 +475,20 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
 };
 
 const SETTLED_RESPONSE_RESULT_FIXTURES: SettledResponseResultFixtures = {
+  "work.quiesce": {
+    operationId: "update-1",
+    gatePhase: "draining",
+    activity: { activeByKind: { thread: 1 } },
+  },
+  "work.seal": {
+    operationId: "update-1",
+    gatePhase: "sealed",
+    activity: { activeByKind: {} },
+  },
+  "work.unquiesce": {
+    operationId: "update-1",
+    released: true,
+  },
   "thread.rewind.discard": {},
   "thread.rewind.prepare": {
     providerThreadId: "provider-thread-rewind",
@@ -628,6 +642,8 @@ function terminalDataBase64(byteLength: number): string {
 }
 
 const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
+  "hostDaemonCommandSchema.resolution.message":
+    "a plan approval denial can carry agent-facing text; absence keeps the provider's default rejection message.",
   "hostDaemonCommandSchema.resolution.description":
     "the interaction.resolve command's resolution is the persisted union, so it also admits the plugin_submitted arm and the description a plugin's describeSubmission returned. It never reaches the wire: a plugin interaction is settled in the server against its waiting requestInput promise and never queues a daemon command, so an older daemon never sees the field.",
   "hostDaemonCommandSchema.resolution.description.detail":
@@ -636,6 +652,8 @@ const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
     "a described submission carries a payload only when the plugin has something for its own timeline renderer; absence means the row renders from title and detail alone.",
   "hostDaemonCommandSchema.resolution.description.title":
     "a described submission overrides the row title only when the plugin returned one; absence means the presentation's completed label stands.",
+  "hostDaemonCommandSchema.resolution.answeredVia":
+    "the interactive.resolve command's resolution is the persisted union, so it also admits the plugin_submitted arm and the origin of a plugin form's answer. It never reaches the wire: a plugin interaction is settled in the server and never queues a daemon command, and an older daemon drops the key because the nested resolution object is not strict. Absence means a legacy or late answer whose origin was not recorded.",
   "hostDaemonCommandSchema.dynamicTools.presentation":
     "a dynamic tool declares a row presentation only when its plugin wrote one; absence means bb renders the call with the standard tool name and the plugin's branding glyph.",
   "hostDaemonCommandSchema.dynamicTools.presentation.badge":
@@ -1108,6 +1126,7 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(259)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(260)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(261)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(261)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(262)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(263)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(264)).toBe(false);
@@ -1213,6 +1232,14 @@ describe("host-daemon command schemas", () => {
         ...base,
         intent: "pause",
         aimedAt: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      threadStopCommandSchema.safeParse({
+        ...base,
+        intent: "interrupt",
+        aimedAt: null,
+        interruptionReason: "question-unanswered",
       }).success,
     ).toBe(false);
   });

@@ -18,6 +18,7 @@ import type {
   WorkspaceProvisionType,
 } from "@bb/domain";
 import type { MachineBootstrapApi } from "./machine-bootstrap.js";
+import type { ForkPluginThreadEventPayloads } from "./backend-contract.fork.js";
 import type Database from "better-sqlite3";
 import type { Context } from "hono";
 import type * as z from "zod";
@@ -310,7 +311,7 @@ export interface PluginTurnFailedEvent {
  * `thread` is the same public DTO GET /threads/:id serves and `entry` is the
  * queued row GET /threads/:id/queued-messages serves.
  */
-export interface PluginThreadEventPayloads {
+export interface PluginThreadEventPayloads extends ForkPluginThreadEventPayloads {
   "experimental_environment.removed": { removal: EnvironmentRemoval };
 
   /** Debounced per thread (at most once per second), with the latest sequence and current thread DTO. Reading history does not emit this event. */
@@ -1572,8 +1573,11 @@ export interface PluginProviderDeclaration {
    * plugin's declared icons by its namespaced glyph (`"<pluginId>/<name>"`,
    * an entry of the manifest's `bb.branding.experimental_icons` map; the
    * plugin id must be this plugin's and the name must be declared, else the
-   * plugin fails to load). Paths follow the manifest entry-path escape rules
-   * — no leading "/", no ".." segments, no backslashes.
+   * plugin fails to load), or a base64 image data URI
+   * (`"data:image/svg+xml;base64,..."`, also `image/png` and `image/webp`, at
+   * most 32 KiB decoded) for artwork the plugin reads at runtime, such as a
+   * user-chosen icon. Paths follow the manifest entry-path escape rules — no
+   * leading "/", no ".." segments, no backslashes.
    */
   icon?: string;
   /**
@@ -1944,10 +1948,29 @@ export interface PluginUi {
    * reaches the agent as a message; see {@link PluginAgentToolContext.signal}.
    * The form leaves a timeline row described by `presentation` and
    * `describeSubmission`.
+   *
+   * `experimental_holdToolCall` reverses that default inside a native tool's
+   * `execute`: the tool call stays blocked until the form settles (the agent
+   * does not keep working), and the interaction is bound to the active turn so
+   * a direct start while it is open is rejected; queued sends can wait until
+   * it resolves.
+   *
+   * `experimental_requireAppAnswer` makes bb refuse an answer to this form
+   * unless it comes from the bb app (desktop, web or mobile), and record how
+   * each accepted answer arrived on the resolution as `answeredVia`. A refused
+   * answer (`bb thread interactions respond`, or any request without the
+   * app's `x-bb-app-surface` header) gets a 403 `app_answer_required`, and
+   * the form stays pending. This is a deterrent, not a security boundary: a
+   * request that sends the app header, or an agent driving the app, still
+   * passes.
    */
   requestInput(
     request: PluginInteractionRequest,
-    options?: { signal?: AbortSignal },
+    options?: {
+      signal?: AbortSignal;
+      experimental_holdToolCall?: boolean;
+      experimental_requireAppAnswer?: boolean;
+    },
   ): Promise<PluginInteractionResult>;
   /**
    * Register a mention provider for the shipped app's composer.
