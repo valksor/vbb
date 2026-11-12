@@ -1963,12 +1963,57 @@ export interface PluginUi {
    * the form stays pending. This is a deterrent, not a security boundary: a
    * request that sends the app header, or an agent driving the app, still
    * passes.
+   *
+   * `experimental_detachOnAbort` (valid only with `experimental_holdToolCall`;
+   * `requestInput` throws otherwise) keeps a held form open when its tool
+   * call is aborted while the form is pending: the provider cancelled the
+   * call, the turn ended or the transport dropped. Instead of cancelling the
+   * form, bb detaches it from the turn: the form becomes thread-scoped and no
+   * longer blocks sends, `signal` is not aborted, and `execute` keeps waiting.
+   * Whatever `execute` returns after the answer reaches the agent as a message
+   * that starts or steers a turn, the same path a form without the hold takes.
+   * Outside a tool call, or with no active turn, the option has no effect and
+   * an abort cancels the form as before.
+   *
+   * bb detaches the form the same way, and detaches its tool call, when a stop
+   * on the holding turn, the provider process exiting, a host daemon restart or
+   * a lost host connection is processed before the abort reaches the server, so
+   * the result does not depend on which event arrives first. A held form that
+   * did not opt in is never detached and is closed by all of these.
+   *
+   * A detached form survives the provider process exiting, a host daemon
+   * restart, a lost host connection, the idle provider session reaper and
+   * every stop of the thread except the machine's removal: manual stop, host
+   * daemon restart, lost host connection, provider turn idle and question
+   * unanswered all spare it. These close it: Cancel, thread delete, thread
+   * archive, plugin dispose or update, the form timeout, the machine's removal
+   * and a server restart.
+   *
+   * After a detach only a submitted answer is delivered. Every cancelled
+   * outcome, whatever the reason (Cancel, timeout, dispose, delete, archive,
+   * machine removal), drops the tool's whole return value, so no agent turn
+   * starts, whatever `execute` returns after the close. The drop holds for the
+   * rest of that tool call: if `execute` then opens another form and the user
+   * submits it, that answer is dropped too. Unarchiving a thread does not bring
+   * back a form its archive closed. If the same tool call
+   * calls `requestInput` with `experimental_holdToolCall` again after it was
+   * detached, the new form is not bound to whichever turn is active then: it
+   * opens thread-scoped with the same survive and close rules and no
+   * `heldTurnId`.
+   *
+   * Every answer to a held form records the turn that held it as `heldTurnId`
+   * on the `plugin_submitted` resolution. Only bb writes it. Combined with
+   * `experimental_requireAppAnswer` it rests on the self-declared
+   * `x-bb-app-surface` header, and a detached form stays answerable for the
+   * whole form lifetime rather than one turn, so it does not establish who
+   * answered.
    */
   requestInput(
     request: PluginInteractionRequest,
     options?: {
       signal?: AbortSignal;
       experimental_holdToolCall?: boolean;
+      experimental_detachOnAbort?: boolean;
       experimental_requireAppAnswer?: boolean;
     },
   ): Promise<PluginInteractionResult>;

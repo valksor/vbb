@@ -386,6 +386,10 @@ See [fork additions](./api_to_audit.fork.md#bbuirequestinput-experimental_holdto
 
 See [fork additions](./api_to_audit.fork.md).
 
+## `bb.ui.requestInput` `experimental_detachOnAbort`
+
+See [fork additions](./api_to_audit.fork.md#bbuirequestinput-experimental_detachonabort).
+
 ## `app.commands.register`
 
 Unprefixed by explicit request. Registers frontend commands

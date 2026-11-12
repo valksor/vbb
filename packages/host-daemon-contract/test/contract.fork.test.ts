@@ -89,6 +89,67 @@ describe("host-daemon command schemas", () => {
         resolution: { kind: "plugin_submitted", answeredVia: "desktop" },
       }).success,
     ).toBe(false);
+    expect(
+      hostDaemonCommandSchema.parse({
+        ...pluginSubmittedCommand,
+        resolution: {
+          kind: "plugin_submitted",
+          answeredVia: "app",
+          heldTurnId: "turn-held",
+        },
+      }),
+    ).toMatchObject({
+      resolution: {
+        kind: "plugin_submitted",
+        answeredVia: "app",
+        heldTurnId: "turn-held",
+      },
+    });
+    expect(
+      hostDaemonCommandSchema.safeParse({
+        ...pluginSubmittedCommand,
+        resolution: { kind: "plugin_submitted", heldTurnId: "" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps the pinned protocol267 plugin-resolution parser compatible with the held turn id", () => {
+    const legacyPluginSubmittedResolutionAtD0 = z.object({
+      kind: z.literal("plugin_submitted"),
+      description: pluginInteractionDescriptionSchema.optional(),
+    });
+    const legacyPluginResolveCommandAtD0 = z
+      .object({
+        environmentId: z.string().min(1),
+        threadId: z.string().min(1),
+        type: z.literal("interactive.resolve"),
+        interactionId: z.string().min(1),
+        providerId: z.string().min(1),
+        providerThreadId: z.string().min(1),
+        providerRequestId: z.string().min(1),
+        resolution: legacyPluginSubmittedResolutionAtD0,
+      })
+      .strict();
+    const parsed = legacyPluginResolveCommandAtD0.parse({
+      type: "interactive.resolve",
+      environmentId: "env_123",
+      threadId: "thr_123",
+      interactionId: "pint_125",
+      providerId: "codex",
+      providerThreadId: "provider-thread-123",
+      providerRequestId: "request-125",
+      resolution: {
+        kind: "plugin_submitted",
+        answeredVia: "app",
+        heldTurnId: "turn-held",
+        description: { title: "Submitted" },
+      },
+    });
+    expect(parsed.resolution).toEqual({
+      kind: "plugin_submitted",
+      description: { title: "Submitted" },
+    });
+    expect(parsed.resolution).not.toHaveProperty("heldTurnId");
   });
 
   it("keeps the pinned protocol267 plugin-resolution parser compatible with answer origin", () => {

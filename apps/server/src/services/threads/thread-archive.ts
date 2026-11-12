@@ -25,6 +25,7 @@ import {
 import { emitPluginThreadArchived } from "../plugins/plugin-thread-events.js";
 import { requestThreadStopForCurrentState } from "./thread-lifecycle.js";
 import { dispatchSettledArchivedThreadProviderArchiveCommand } from "./lifecycle/finish.js";
+import { abortDetachedPluginFormCallsForThreads } from "../plugins/plugin-tool-calls.js";
 import {
   archiveUndoGraceKeepsTerminals,
   archiveUndoGraceKeepsTurnRunning,
@@ -60,6 +61,15 @@ function archiveThreadWithLifecycleEffects(
   if (!archivedThread) {
     return null;
   }
+
+  deps.pendingInteractions.closeOptedInPluginForms({
+    reason: "Thread archived",
+    threadIds: [archivedThread.id],
+  });
+  abortDetachedPluginFormCallsForThreads(
+    [archivedThread.id],
+    "thread-archived",
+  );
 
   const now = Date.now();
   if (!archiveUndoGraceKeepsTerminals(archivedThread, now)) {

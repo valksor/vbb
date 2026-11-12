@@ -21,10 +21,45 @@ interface TrackedPluginToolCall {
   callId: string;
   toolName: string;
   controller: AbortController;
+  detachOnAbort: Array<() => boolean>;
+  detachedForm: boolean;
+  suppressedDelivery: DetachedDeliverySuppression | null;
+  detachFormCall(): boolean;
   detachWith(response: ToolCallResponse): void;
 }
 
+export interface DetachedDeliverySuppression {
+  interactionId: string;
+  reason: string;
+}
+
+export interface AbortPluginToolCallsOptions {
+  sparingDetachedForms?: boolean;
+}
+
+export interface ActivePluginToolCallHandle {
+  armDetachOnAbort(detach: () => boolean): void;
+  detachFormCall(): boolean;
+  isFormDetached(): boolean;
+  suppressDetachedDelivery(suppression: DetachedDeliverySuppression): void;
+}
+
 const activeCall = new AsyncLocalStorage<TrackedPluginToolCall>();
+
+export function captureActivePluginToolCall(): ActivePluginToolCallHandle | null {
+  const call = activeCall.getStore();
+  if (call === undefined) return null;
+  return {
+    armDetachOnAbort: (detach) => {
+      call.detachOnAbort.push(detach);
+    },
+    detachFormCall: () => call.detachFormCall(),
+    isFormDetached: () => call.detachedForm,
+    suppressDetachedDelivery: (suppression) => {
+      call.suppressedDelivery = suppression;
+    },
+  };
+}
 
 function stubResponse(text: string): ToolCallResponse {
   return { success: true, contentItems: [{ type: "inputText", text }] };
@@ -62,12 +97,17 @@ export class PluginToolCallRegistry {
   run(args: RunPluginToolCallArgs): Promise<ToolCallResponse> {
     const controller = new AbortController();
     let detachWith: (response: ToolCallResponse) => void = () => undefined;
+    let detachFormCall: () => boolean = () => false;
     const tracked: TrackedPluginToolCall = {
       pluginId: args.pluginId,
       threadId: args.threadId,
       callId: args.callId,
       toolName: args.toolName,
       controller,
+      detachOnAbort: [],
+      detachedForm: false,
+      suppressedDelivery: null,
+      detachFormCall: () => detachFormCall(),
       detachWith: (response) => detachWith(response),
     };
     this.calls.add(tracked);
@@ -75,7 +115,48 @@ export class PluginToolCallRegistry {
     return new Promise<ToolCallResponse>((resolve) => {
       let detached = false;
       let settled = false;
+      const detachInsteadOfAbort = (): boolean => {
+        if (
+          tracked.detachOnAbort.length === 0 ||
+          settled ||
+          detached ||
+          controller.signal.aborted
+        ) {
+          return false;
+        }
+        let armedFormDetached = false;
+        for (const detach of tracked.detachOnAbort) {
+          try {
+            if (detach()) armedFormDetached = true;
+          } catch (error) {
+            this.logger.warn(
+              {
+                err: error,
+                threadId: args.threadId,
+                callId: args.callId,
+                tool: args.toolName,
+              },
+              "Failed to detach a held plugin interaction from an aborted tool call",
+            );
+          }
+        }
+        if (!armedFormDetached) return false;
+        return detachFormCall();
+      };
+      detachFormCall = () => {
+        if (tracked.detachedForm) return true;
+        if (settled || detached || controller.signal.aborted) return false;
+        tracked.detachedForm = true;
+        detachWith(
+          failedToolCallResponse(
+            args.toolName,
+            "the tool call was cancelled; its result will arrive as a message",
+          ),
+        );
+        return true;
+      };
       const abort = () => {
+        if (detachInsteadOfAbort()) return;
         controller.abort(args.roundTrip.reason);
         settle(failedToolCallResponse(args.toolName, args.roundTrip.reason));
       };
@@ -104,6 +185,19 @@ export class PluginToolCallRegistry {
               reason: controller.signal.reason,
             },
             "Dropped a detached plugin tool result after its thread or plugin went away",
+          );
+          return;
+        }
+        if (tracked.suppressedDelivery !== null) {
+          this.logger.info(
+            {
+              threadId: args.threadId,
+              callId: args.callId,
+              tool: args.toolName,
+              interactionId: tracked.suppressedDelivery.interactionId,
+              reason: tracked.suppressedDelivery.reason,
+            },
+            "Dropped a detached plugin tool result because its form was cancelled or timed out",
           );
           return;
         }
@@ -140,10 +234,30 @@ export class PluginToolCallRegistry {
     });
   }
 
-  abortForThreads(threadIds: readonly string[], reason: string): void {
+  abortForThreads(
+    threadIds: readonly string[],
+    reason: string,
+    options?: AbortPluginToolCallsOptions,
+  ): void {
     const ids = new Set(threadIds);
     for (const call of this.calls) {
-      if (ids.has(call.threadId)) call.controller.abort(reason);
+      if (!ids.has(call.threadId)) continue;
+      if (options?.sparingDetachedForms === true && call.detachedForm) {
+        continue;
+      }
+      call.controller.abort(reason);
+    }
+  }
+
+  abortDetachedFormsForThreads(
+    threadIds: readonly string[],
+    reason: string,
+  ): void {
+    const ids = new Set(threadIds);
+    for (const call of this.calls) {
+      if (ids.has(call.threadId) && call.detachedForm) {
+        call.controller.abort(reason);
+      }
     }
   }
 
@@ -176,8 +290,16 @@ export function requirePluginToolCallRegistry(): PluginToolCallRegistry {
 export function abortPluginToolCallsForThreads(
   threadIds: readonly string[],
   reason: string,
+  options?: AbortPluginToolCallsOptions,
 ): void {
-  registry?.abortForThreads(threadIds, reason);
+  registry?.abortForThreads(threadIds, reason, options);
+}
+
+export function abortDetachedPluginFormCallsForThreads(
+  threadIds: readonly string[],
+  reason: string,
+): void {
+  registry?.abortDetachedFormsForThreads(threadIds, reason);
 }
 
 export function abortPluginToolCallsForPlugin(

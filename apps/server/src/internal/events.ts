@@ -475,6 +475,7 @@ async function applyEventEffects(
             threadIds: [entry.threadId],
             reason:
               "Provider process exited while awaiting user interaction; retry the thread to continue",
+            sparingDetachedForms: true,
           });
         }
         const outcome = runThreadLifecycleTransaction(deps, entry.threadId, {

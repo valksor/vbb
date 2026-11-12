@@ -156,10 +156,12 @@ export type ThreadLifecycleEffect =
   | {
       kind: "end-pending-interactions";
       reason: RuntimeInterruptionReason | "thread-deleted";
+      sparingDetachedForms?: boolean;
     }
   | {
       kind: "abort-plugin-tool-calls";
       reason: "thread-stopped" | "thread-deleted";
+      sparingDetachedForms?: boolean;
     }
   | { kind: "settle-background-tasks" }
   | { kind: "clear-provision-schedule" }
@@ -435,8 +437,8 @@ function settleStopped(
     draft.effect({ kind: "clear-provision-schedule" });
     return;
   }
-  draft.effect({ kind: "end-pending-interactions", reason: args.reason });
-  draft.effect({ kind: "abort-plugin-tool-calls", reason: "thread-stopped" });
+  draft.effect({ kind: "end-pending-interactions", reason: args.reason, sparingDetachedForms: args.reason !== "host-removed" });
+  draft.effect({ kind: "abort-plugin-tool-calls", reason: "thread-stopped", sparingDetachedForms: args.reason !== "host-removed" });
   if (!recorded) {
     draft.effect({
       kind: "append-interruption",
@@ -484,8 +486,8 @@ function interruptForLoss(
     draft.move("stop.requested");
   }
   draft.move(moveForInterruption(effective));
-  draft.effect({ kind: "end-pending-interactions", reason: effective });
-  draft.effect({ kind: "abort-plugin-tool-calls", reason: "thread-stopped" });
+  draft.effect({ kind: "end-pending-interactions", reason: effective, sparingDetachedForms: effective !== "host-removed" });
+  draft.effect({ kind: "abort-plugin-tool-calls", reason: "thread-stopped", sparingDetachedForms: effective !== "host-removed" });
   if (state.activeTurnId !== null && !args.resuming) {
     draft.effect({
       kind: "notify-parent",
@@ -1046,6 +1048,7 @@ export function transitionThreadLifecycle(
           draft.effect({
             kind: "end-pending-interactions",
             reason: "manual-stop",
+            sparingDetachedForms: true,
           });
         }
       }

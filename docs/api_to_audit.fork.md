@@ -73,6 +73,112 @@ re-expressed as "requires a human identity". Audit whether `answeredVia` should
 become a resolver identity on every resolution kind, and whether other
 interaction kinds need the same gate.
 
+## `bb.ui.requestInput` `experimental_detachOnAbort`
+
+**What it does.** `bb.ui.requestInput`'s options accept an optional
+`experimental_detachOnAbort` boolean. It is valid only together with
+`experimental_holdToolCall`; `requestInput` throws
+`ui.requestInput experimental_detachOnAbort requires experimental_holdToolCall`
+otherwise. Absent, nothing changes: a held form whose tool call is aborted is
+cancelled with `request-aborted`, as `ask-user-question` relies on.
+
+With the option, inside a native tool's `execute`, a round-trip abort while the
+form is pending (the provider cancelled the call, the turn ended, or the
+transport dropped) does not abort `ctx.signal`. The call takes the detach path
+that a form without the hold takes (`PluginToolCallRegistry` `detachWith`, then
+`deliverDetachedToolResult`), and core adds no second delivery path. In the same
+step the server clears the row's `turnId` with a conditional update (`status =
+'pending'` and `turnId IS NOT NULL`) and appends a thread-scoped `pending`
+lifecycle event. The form no longer binds a turn, so sends, queue dispatch and
+edits are not blocked. The detach writes the lifecycle event only and does not
+emit `interaction.pending` again, so a plugin that notifies on that event is
+called once per form. The plugin's `execute` keeps waiting. When it returns after
+an answer, its return value reaches the agent as a `tool-result-delivered` message
+that starts or steers a turn. With no active turn at request time (no `heldTurnId`),
+or outside a tool call, the option has no effect and an abort cancels the form.
+
+A detached form is marked by a flag on the in-memory interaction waiter. `turnId
+IS NULL` cannot mark it, because every non-held plugin form also has a null
+`turnId`. The shared interrupt helper takes an exclusion list of ids built from
+flagged waiters, so every interrupt call site applies the exemptions in one place.
+
+**`heldTurnId`.** Every `plugin_submitted` resolution of a form opened with
+`experimental_holdToolCall` inside a turn records `heldTurnId` (the turn that held
+it), whether the form was still held or detached when answered. Only core writes
+it, from the waiter, and the generic resolve route rejects plugin rows, so the
+agent cannot write the key. It is an optional key like `answeredVia`.
+`HOST_DAEMON_PROTOCOL_VERSION` is not bumped: `plugin_submitted` never crosses the
+`interactive.resolve` wire and the nested object is not strict, so an older daemon
+drops the key. Host-daemon-contract tests check the new parser and the pinned
+previous plugin-resolution parser, including removal of the key by the previous
+parser. No daemon code changes.
+
+**Order independence.** A form is spared only once it is detached, and a stop,
+a provider exit or a host-loss settle can arrive before the tool call's
+round-trip abort does. So every sparing interrupt first detaches each opted-in
+held form of the threads it covers that is not detached yet: it clears the row's
+`turnId`, appends the thread-scoped `pending` event, flags the waiter, and detaches
+the tracked tool call as the abort path does (the round-trip request is answered
+with the cancelled-call notice, `ctx.signal` is not aborted). A later round-trip
+abort, or `abortPluginToolCallsForThreads` with the sparing option, then leaves
+both alone. The detach callback is idempotent. A stop on the holding turn
+therefore detaches the form. A held form that did not opt in is not detached and
+is closed by every one of these events.
+
+**Which events spare and which close a detached form.**
+
+- Spare: the provider process exiting; a host daemon restart; a lost host
+  connection (including a lost-session settle after an imported snapshot); the
+  idle provider session reaper and the idle-thread release it leads to; and every
+  stop or finalize reason except machine removal: `manual-stop`,
+  `host-daemon-restarted`, `host-connection-lost`, `provider-turn-idle` and
+  `question-unanswered`. The answer starts a fresh turn and needs no provider
+  session.
+- Close: Cancel on the form, thread delete, thread archive (archiving closes
+  every opted-in form of the thread, detached or not, and aborts the detached
+  calls), plugin dispose or update, the form timeout (up to 60 minutes for
+  auto-review's plan form), machine removal (`host-removed`), and a server restart
+  (the waiter lives in memory, so the row closes as `server-restarted`).
+- A non-held form, and a held form without the option, are closed by all of these
+  as before.
+
+**After a detach only a submitted answer is delivered.** When a detached form
+ends in any cancelled outcome (Cancel, timeout, plugin dispose, thread delete,
+archive, machine removal or any other reason), core does not deliver the tool
+result: the interaction service marks the tool call that `requestInput` captured,
+and the registry checks the mark before `onDetachedResult`. No message is queued
+and no agent turn starts, whatever `execute` returns after the close; its whole
+return value is dropped, including the result of a later form in the same call.
+Each drop logs the thread id, interaction id and reason. An answer is delivered as
+decided. A Cancel on a form that never opted in still delivers its result.
+
+**A second form from a detached call.** If a detached tool call calls
+`requestInput` with `experimental_holdToolCall` again, the new form is not bound
+to the turn that happens to be active: it opens thread-scoped (`turnId` null, no
+hold, no `heldTurnId`), flagged as detached, so it follows the same spare, close
+and no-delivery rules.
+
+**Limits (deterrent only).** `answeredVia: "app"` rests on the self-declared
+`x-bb-app-surface` request header, and the local API authenticates nobody. A `curl`
+that sends the header, or an agent that drives the real app, passes
+`experimental_requireAppAnswer`. Detach widens the window: without it the form dies
+when the turn ends, so an agent has one turn to try. With it, the form stays
+pending for the whole form lifetime (up to 60 minutes) while the agent can start
+new turns. `heldTurnId` records that the form was held in a turn. It does not show
+who answered. This option does not close the gap.
+
+**Core callers.** None in this repository. The `auto-review` plugin's plan
+approval form is the intended consumer.
+
+**Stabilization criteria.** Bind answers to a real app-session identity instead of
+the `x-bb-app-surface` header before the option leaves `experimental_` or is
+treated as secure. Audit the races between detach, answer and stop: an abort that
+lands while an answer awaits `describeSubmission`, an abort that arrives after
+`turn/completed`, and a stop that arrives between the abort and the detach.
+Decide whether `ask-user-question` should adopt the option, and whether detach
+should become the default behavior of the hold. Then run the audit, rename
+project-wide, and remove this entry.
+
 ## `experimental_thread.turnWatchdog` (`PluginThreadEventPayloads`)
 
 **What it does.** Core produces this event in `runProviderTurnWatchdogSweep` when

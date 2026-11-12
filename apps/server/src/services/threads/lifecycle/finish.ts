@@ -114,7 +114,9 @@ async function runEffect(
   const { threadId } = outcome;
   switch (effect.kind) {
     case "abort-plugin-tool-calls":
-      abortPluginToolCallsForThreads([threadId], effect.reason);
+      abortPluginToolCallsForThreads([threadId], effect.reason, {
+        sparingDetachedForms: effect.sparingDetachedForms,
+      });
       return;
     case "archive-provider-session":
       dispatchSettledArchivedThreadProviderArchiveCommand(deps, { threadId });
@@ -129,6 +131,7 @@ async function runEffect(
       deps.pendingInteractions.interruptPendingInteractionsForThreadIds({
         threadIds: [threadId],
         reason: pendingInteractionStopReason(effect.reason),
+        sparingDetachedForms: effect.sparingDetachedForms,
       });
       return;
     case "notify-parent": {

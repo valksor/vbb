@@ -15,7 +15,11 @@ import {
 import { createMachineBootstrapApi } from "../machines/bootstrap.js";
 import type { MachineEnrollments } from "../machines/enrollments.js";
 import { listServerAccessProviders } from "./plugin-server-access-registry.js";
-import { detachActivePluginToolCallForUserInput } from "./plugin-tool-calls.js";
+import type { DetachableToolCall } from "../interactions/pending-interactions-detach.fork.js";
+import {
+  captureActivePluginToolCall,
+  detachActivePluginToolCallForUserInput,
+} from "./plugin-tool-calls.js";
 import { fillPluginPresentation } from "./plugin-presentation.js";
 import { pluginDirectory } from "./plugin-directory.js";
 import { mkdirSync } from "node:fs";
@@ -549,6 +553,8 @@ export function createPluginApi(options: {
       presentation: ThreadEventItemPresentation;
       signal?: AbortSignal;
       holdToolCall?: boolean;
+      detachableToolCall?: DetachableToolCall;
+      startDetached?: boolean;
       requireAppAnswer?: boolean;
     },
   ) => Promise<PluginInteractionResult>;
@@ -709,6 +715,16 @@ export function createPluginApi(options: {
       throw new Error(`ui.requestInput presentation.icon ${iconProblem}`);
     }
     const holdToolCall = requestOptions?.experimental_holdToolCall === true;
+    const detachOnAbort = requestOptions?.experimental_detachOnAbort === true;
+    if (detachOnAbort && !holdToolCall) {
+      throw new Error(
+        "ui.requestInput experimental_detachOnAbort requires experimental_holdToolCall",
+      );
+    }
+    const activeToolCall = holdToolCall ? captureActivePluginToolCall() : null;
+    const callAlreadyDetached = activeToolCall?.isFormDetached() === true;
+    const detachableToolCall =
+      detachOnAbort || callAlreadyDetached ? activeToolCall : null;
     const requireAppAnswer =
       requestOptions?.experimental_requireAppAnswer === true;
     const pending = requestInteraction({
@@ -722,7 +738,9 @@ export function createPluginApi(options: {
         },
       }),
       signal: requestOptions?.signal,
-      ...(holdToolCall ? { holdToolCall: true } : {}),
+      ...(holdToolCall && !callAlreadyDetached ? { holdToolCall: true } : {}),
+      ...(detachableToolCall === null ? {} : { detachableToolCall }),
+      ...(callAlreadyDetached ? { startDetached: true } : {}),
       ...(requireAppAnswer ? { requireAppAnswer: true } : {}),
     });
     if (!holdToolCall && !requestOptions?.signal?.aborted) {

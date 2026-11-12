@@ -64,6 +64,15 @@ import {
   assertPluginAnswerOriginAllowed,
   type PluginAnswerOrigin,
 } from "./pending-interactions-app-answer.fork.js";
+import {
+  detachedFormIdsForThreads,
+  detachInteractionFromTurn,
+  detachInteractionRowInTransaction,
+  optedInFormIdsForThreads,
+  optedInHeldFormIdsForThreads,
+  suppressDetachedCancelDelivery,
+  type DetachableToolCall,
+} from "./pending-interactions-detach.fork.js";
 import { heldToolCallTurnId } from "./pending-interactions-halt.fork.js";
 import {
   lateAnswerOrConflict,
@@ -171,6 +180,8 @@ interface RequestPluginInteractionArgs {
   timeoutMs: number;
   signal?: AbortSignal;
   holdToolCall?: boolean;
+  detachableToolCall?: DetachableToolCall;
+  startDetached?: boolean;
   requireAppAnswer?: boolean;
   owner: PluginInteractionOwner;
 }
@@ -180,6 +191,10 @@ export interface PluginInteractionOwner {
 }
 
 interface PluginInteractionWaiter {
+  detached: boolean;
+  heldTurnId: string | null;
+  threadId: string;
+  toolCall: DetachableToolCall | null;
   owner: PluginInteractionOwner;
   resolve: (result: PluginInteractionResult) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -289,6 +304,7 @@ interface InterruptWithdrawnProviderRequestArgs {
 
 interface InterruptPendingInteractionsForThreadIdsLifecycleArgs {
   reason: string;
+  sparingDetachedForms?: boolean;
   threadIds: readonly string[];
 }
 
@@ -631,6 +647,10 @@ export class PendingInteractionLifecycle {
       };
       const timer = setTimeout(expire, args.timeoutMs);
       this.pluginWaiters.set(interaction.id, {
+        detached: args.startDetached === true,
+        heldTurnId: interaction.turnId,
+        threadId: interaction.threadId,
+        toolCall: args.detachableToolCall ?? null,
         owner: args.owner,
         resolve,
         timer,
@@ -640,6 +660,17 @@ export class PendingInteractionLifecycle {
         requireAppAnswer: args.requireAppAnswer === true,
         submitting: false,
       });
+      if (args.signal?.aborted) {
+        abort();
+      }
+      if (
+        args.detachableToolCall !== undefined &&
+        interaction.turnId !== null
+      ) {
+        args.detachableToolCall.armDetachOnAbort(() =>
+          this.detachHeldPluginInteraction(interaction.id, null),
+        );
+      }
     });
   }
 
@@ -773,6 +804,9 @@ export class PendingInteractionLifecycle {
       resolution: JSON.stringify({
         kind: "plugin_submitted",
         answeredVia: args.answeredVia,
+        ...(waiter.heldTurnId === null
+          ? {}
+          : { heldTurnId: waiter.heldTurnId }),
         ...(description === undefined ? {} : { description }),
       }),
     });
@@ -1018,6 +1052,7 @@ export class PendingInteractionLifecycle {
   ): PendingInteraction[] {
     return this.settleInterruptedRows(
       interruptPendingInteractionsForThreadIds(this.deps.db, {
+        excludedIds: this.excludedDetachedFormIds(args, null),
         threadIds: args.threadIds,
         statusReason: args.reason,
       }),
@@ -1031,10 +1066,71 @@ export class PendingInteractionLifecycle {
     return this.settleInterruptedRowsInTransaction(
       deps,
       interruptPendingInteractionsForThreadIds(deps.db, {
+        excludedIds: this.excludedDetachedFormIds(args, deps),
         threadIds: args.threadIds,
         statusReason: args.reason,
       }),
     );
+  }
+
+  closeOptedInPluginForms(args: {
+    reason: string;
+    threadIds: readonly string[];
+  }): PendingInteraction[] {
+    const ids = optedInFormIdsForThreads(this.pluginWaiters, args.threadIds);
+    return this.settleInterruptedRows(
+      ids.flatMap((id) => {
+        const updated = setPendingInteractionInterrupted(this.deps.db, {
+          id,
+          statusReason: args.reason,
+        });
+        return updated ? [updated] : [];
+      }),
+    );
+  }
+
+  private detachHeldPluginInteraction(
+    interactionId: string,
+    tx: PendingInteractionTransactionDeps | null,
+  ): boolean {
+    const waiter = this.pluginWaiters.get(interactionId);
+    if (waiter === undefined) return false;
+    if (waiter.detached) return true;
+    const interaction =
+      tx === null
+        ? detachInteractionFromTurn(this.deps, interactionId)
+        : detachInteractionRowInTransaction(tx, interactionId);
+    if (interaction === null) return false;
+    waiter.detached = true;
+    notifyInteractionChanged({
+      deps: tx ?? this.deps,
+      threadId: interaction.threadId,
+    });
+    this.deps.logger.info(
+      {
+        threadId: interaction.threadId,
+        interactionId: interaction.id,
+        heldTurnId: waiter.heldTurnId,
+      },
+      "Detached a held plugin interaction from its turn",
+    );
+    return true;
+  }
+
+  private excludedDetachedFormIds(
+    args: InterruptPendingInteractionsForThreadIdsLifecycleArgs,
+    tx: PendingInteractionTransactionDeps | null,
+  ): string[] {
+    if (args.sparingDetachedForms !== true) return [];
+    for (const id of optedInHeldFormIdsForThreads(
+      this.pluginWaiters,
+      args.threadIds,
+    )) {
+      if (this.detachHeldPluginInteraction(id, tx)) {
+        this.pluginWaiters.get(id)?.toolCall?.detachFormCall();
+      }
+    }
+    return detachedFormIdsForThreads(this.pluginWaiters, args.threadIds);
   }
 
   private settleInterruptedRows(
@@ -1380,6 +1476,7 @@ export class PendingInteractionLifecycle {
   ): void {
     const waiter = this.pluginWaiters.get(interactionId);
     if (!waiter) return;
+    suppressDetachedCancelDelivery(waiter, { interactionId, result });
     this.pluginWaiters.delete(interactionId);
     clearTimeout(waiter.timer);
     waiter.removeAbortListener();

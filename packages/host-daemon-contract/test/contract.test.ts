@@ -654,6 +654,8 @@ const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
     "a described submission overrides the row title only when the plugin returned one; absence means the presentation's completed label stands.",
   "hostDaemonCommandSchema.resolution.answeredVia":
     "the interactive.resolve command's resolution is the persisted union, so it also admits the plugin_submitted arm and the origin of a plugin form's answer. It never reaches the wire: a plugin interaction is settled in the server and never queues a daemon command, and an older daemon drops the key because the nested resolution object is not strict. Absence means a legacy or late answer whose origin was not recorded.",
+  "hostDaemonCommandSchema.resolution.heldTurnId":
+    "the interactive.resolve command's resolution is the persisted union, so it also admits the plugin_submitted arm and the turn a held plugin form was bound to. It never reaches the wire: a plugin interaction is settled in the server and never queues a daemon command, and an older daemon drops the key because the nested resolution object is not strict. Absence means the form was not held inside a turn, or the answer was a late recovery.",
   "hostDaemonCommandSchema.dynamicTools.presentation":
     "a dynamic tool declares a row presentation only when its plugin wrote one; absence means bb renders the call with the standard tool name and the plugin's branding glyph.",
   "hostDaemonCommandSchema.dynamicTools.presentation.badge":

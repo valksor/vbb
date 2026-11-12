@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, notInArray, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PendingInteractionStatus } from "@bb/domain";
 import type { DbConnection, DbTransaction } from "../connection.js";
@@ -62,6 +62,7 @@ export interface InterruptPendingInteractionsForThreadsArgs {
 }
 
 export interface InterruptPendingInteractionsForThreadIdsArgs {
+  excludedIds?: readonly string[];
   statusReason: string;
   threadIds: readonly string[];
 }
@@ -358,6 +359,7 @@ export function listHostThreadIdsWithInterruptiblePendingInteractions(
 function interruptPendingInteractionsBatched(
   db: PendingInteractionWriteConnection,
   args: {
+    excludedIds?: readonly string[];
     extraConditions: SQL[];
     statusReason: string;
     threadIds: readonly string[];
@@ -366,6 +368,7 @@ function interruptPendingInteractionsBatched(
   if (args.threadIds.length === 0) {
     return [];
   }
+  const excludedIds = args.excludedIds ?? [];
 
   const now = Date.now();
   const interruptedRows: PendingInteractionRow[] = [];
@@ -383,6 +386,9 @@ function interruptPendingInteractionsBatched(
         .where(
           and(
             ...args.extraConditions,
+            ...(excludedIds.length === 0
+              ? []
+              : [notInArray(pendingInteractions.id, [...excludedIds])]),
             inArray(pendingInteractions.threadId, threadIdsBatch),
             interruptiblePendingInteraction,
           ),
@@ -438,8 +444,32 @@ export function interruptPendingInteractionsForThreadIds(
   args: InterruptPendingInteractionsForThreadIdsArgs,
 ): PendingInteractionRow[] {
   return interruptPendingInteractionsBatched(db, {
+    ...(args.excludedIds === undefined
+      ? {}
+      : { excludedIds: args.excludedIds }),
     extraConditions: [],
     statusReason: args.statusReason,
     threadIds: args.threadIds,
   });
+}
+
+export function detachPendingPluginInteractionFromTurn(
+  db: PendingInteractionWriteConnection,
+  args: { id: string },
+): PendingInteractionRow | null {
+  return (
+    db
+      .update(pendingInteractions)
+      .set({ turnId: null, updatedAt: Date.now() })
+      .where(
+        and(
+          eq(pendingInteractions.id, args.id),
+          eq(pendingInteractions.originKind, "plugin"),
+          eq(pendingInteractions.status, "pending"),
+          isNotNull(pendingInteractions.turnId),
+        ),
+      )
+      .returning()
+      .get() ?? null
+  );
 }

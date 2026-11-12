@@ -481,6 +481,7 @@ export type PluginInteractionDescription = z.infer<
 const pluginPendingInteractionResolutionSchema = z.object({
   kind: z.literal("plugin_submitted"),
   answeredVia: z.enum(["app", "api"]).optional(),
+  heldTurnId: z.string().min(1).optional(),
   description: pluginInteractionDescriptionSchema.optional(),
 });
 type PluginPendingInteractionResolution = z.infer<

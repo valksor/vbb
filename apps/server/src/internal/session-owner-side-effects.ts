@@ -127,6 +127,7 @@ export async function handleHostSessionOpened(
     interruptPendingInteractionsForHostThreads(deps, {
       hostId: args.hostId,
       reason: DAEMON_RESTARTED_PENDING_INTERACTION_REASON,
+      sparingDetachedForms: true,
     });
     const interrupted = interruptActiveThreadsForHost(deps, {
       includeStopping: false,
@@ -273,6 +274,7 @@ export function settleRemovedHostWork(
   interruptPendingInteractionsForHostThreads(deps, {
     hostId: args.hostId,
     reason: "The machine was removed",
+    sparingDetachedForms: false,
   });
   interruptEnvironmentProvisioningForHost(deps, {
     hostId: args.hostId,
@@ -324,6 +326,7 @@ function settleLostHostWork(
   interruptPendingInteractionsForHostThreads(deps, {
     hostId: args.hostId,
     reason: DAEMON_DISCONNECTED_PENDING_INTERACTION_REASON,
+    sparingDetachedForms: true,
   });
   settleDanglingBackgroundTasks(deps, {
     hostId: args.hostId,
@@ -358,12 +361,13 @@ function notifyHostThreadRuntimeStatusChanged(
 
 function interruptPendingInteractionsForHostThreads(
   deps: Pick<AppDeps, "db" | "pendingInteractions">,
-  args: { hostId: string; reason: string },
+  args: { hostId: string; reason: string; sparingDetachedForms: boolean },
 ): void {
   deps.pendingInteractions.interruptPendingInteractionsForThreadIds({
     threadIds: listHostThreadIdsWithInterruptiblePendingInteractions(deps.db, {
       hostId: args.hostId,
     }),
     reason: args.reason,
+    sparingDetachedForms: args.sparingDetachedForms,
   });
 }
