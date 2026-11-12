@@ -1491,6 +1491,15 @@ export function migrate(db: DbConnection, options: MigrateOptions = {}): void {
         restoreStagedThreadStorageDeletedAtColumn(db);
     }
     applyReorderedCleanupMigrations(db, migrationsFolder);
+    const pluginLabelsMigration = requireExpectedAppliedMigration(
+      readExpectedAppliedMigrations(migrationsFolder),
+      "0164_thankful_rattler",
+    );
+    if (
+      !readAppliedMigrationCreatedAts(db).has(pluginLabelsMigration.createdAt)
+    ) {
+      applyMigrationStatements(db, pluginLabelsMigration);
+    }
     seedKeepAwakePluginConfiguration(db);
   } finally {
     sqlite.pragma("foreign_keys = ON");

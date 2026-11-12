@@ -167,6 +167,7 @@ function analyzePendingMigrations(
   const pending = publicPending || hasPendingForkTrack(forkJournal, applied);
   const lastApplied = journal
     .filter((migration) => appliedCreatedAts.has(migration.createdAt))
+    .sort((left, right) => left.createdAt - right.createdAt)
     .at(-1);
   return {
     lastAppliedTag: lastApplied?.tag ?? "unknown",

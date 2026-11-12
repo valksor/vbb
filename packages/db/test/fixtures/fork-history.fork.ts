@@ -26,7 +26,10 @@ export const publicSuffixStartIndex = readPublicJournalTags().indexOf(
 );
 const fullPublicPrefixLength = publicSuffixStartIndex;
 
-export function publicSuffixIdentities(): { createdAt: number; hash: string }[] {
+export function publicSuffixIdentities(): {
+  createdAt: number;
+  hash: string;
+}[] {
   const tags = readPublicJournalTags();
   return publicSuffixTags.map((tag) => {
     const index = tags.indexOf(tag);
@@ -45,9 +48,11 @@ export function importedUpstreamIdentities(): {
   if (lastSuffixIndex < 0) {
     throw new Error(`Missing public migration ${lastSuffixTag}`);
   }
-  return tags.flatMap((_tag, index) =>
-    index > lastSuffixIndex ? [publicMigrationIdentity(index)] : [],
-  );
+  return tags
+    .flatMap((_tag, index) =>
+      index > lastSuffixIndex ? [publicMigrationIdentity(index)] : [],
+    )
+    .sort((left, right) => left.createdAt - right.createdAt);
 }
 
 export function publicMigrationIdentity(index: number): {

@@ -63,6 +63,7 @@ const context = {
 const LAST_UPSTREAM_IDX = 154;
 const UPSTREAM_TAGS_AFTER_FORK_ONLY = [
   "0159_declare_project_sources_default_index",
+  "0164_thankful_rattler",
 ];
 
 const tempDirs: string[] = [];
