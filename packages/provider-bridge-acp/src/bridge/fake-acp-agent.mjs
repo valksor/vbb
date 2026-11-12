@@ -137,6 +137,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
+import { forkAgentCapabilities, handleForkPrompt } from "./fake-acp-agent.fork.mjs";
 
 const failLoad = process.env.FAKE_ACP_FAIL_LOAD === "1";
 const loadSession = process.env.FAKE_ACP_LOAD_SESSION === "1" || failLoad;
@@ -732,6 +733,9 @@ async function handlePrompt(message) {
       outcome = "error";
     }
     notifyUpdate(messageChunk(`permission:${outcome}`));
+  } else if (
+    await handleForkPrompt({ text, notifyUpdate, sleep, activeSessionId })
+  ) {
   } else if (text.includes("request-permission")) {
     permissionRequestCount += 1;
     const toolCallId = `perm-tool-${permissionRequestCount}`;
@@ -1097,6 +1101,7 @@ async function handleMessage(message) {
                 ],
               }
             : {}),
+          ...forkAgentCapabilities(),
         },
       });
       return;

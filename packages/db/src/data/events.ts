@@ -176,6 +176,7 @@ export interface AppendDaemonEventInput {
 }
 
 export interface AcceptedDaemonEvent {
+  createdAt: number;
   sequence: number;
   threadId: string;
 }
@@ -929,6 +930,7 @@ export function appendDaemonEventsInTransaction(
     }
 
     const acceptedEvent: AcceptedDaemonEvent = {
+      createdAt: now,
       sequence,
       threadId: input.threadId,
     };
@@ -3304,8 +3306,7 @@ function storedConversationOutlineStructuralEventRowFields() {
         '$.item.workflow',
         '$.item.usage',
         '$.item.summary',
-        '$.item.error',
-        '$.item.outputFile'
+        '$.item.error'
       )
       ELSE ${events.data}
     END`,

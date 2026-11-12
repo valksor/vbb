@@ -564,6 +564,18 @@ function itemRecordMessages(
           taskType: item.taskType,
           workflowName: item.workflowName ?? null,
           description: item.description,
+          command:
+            item.command ??
+            (record.firstItem?.type === "backgroundTask"
+              ? record.firstItem.command
+              : null) ??
+            null,
+          outputFile:
+            item.outputFile ??
+            (record.firstItem?.type === "backgroundTask"
+              ? record.firstItem.outputFile
+              : null) ??
+            null,
           model: null,
           status: itemStatusToExecStatus(item.status),
           taskStatus: item.taskStatus,

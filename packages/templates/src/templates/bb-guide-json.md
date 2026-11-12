@@ -64,6 +64,9 @@ the most-parsed commands ends with the same shape.
   bb thread archive <id> --json
     {ok, threadId, alreadyArchived, archivedAt, archivedThreadIds}    (archivedThreadIds lists only threads this call archived)
 
+  bb thread background <id> --json
+    {threadId, tasks: [{itemId, kind, status, startedAt, elapsedMs, command, description, outputAvailable}]}    (kind is command or agent); with --task: {threadId, itemId, state, text, truncated, totalBytes}
+
   bb thread spawn ... --json
     the created thread: {id, status, title, projectId, environmentId, ...}
 

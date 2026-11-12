@@ -76,6 +76,9 @@ Inspecting:
   An archived thread's status line names the archive time, as in `Status: idle
   (archived 11/6/2026, 4:18:02 PM)`; status alone is the run state, so check
   `thread.archivedAt` in `--json`.
+  It also shows last requested, override, next-turn, and provider-reported execution values.
+  `--json` includes these values as `execution`. An older server that returns
+  404 omits the execution section.
   Read the thread's git status and diff with `bb git status|diff
   <environment-id>`; `--json` prints the environment ID as `environment.id`.
   The deprecated `--work-status`, `--git-diff`, `--diff-target`, `--diff-sha`
@@ -111,6 +114,17 @@ Inspecting:
   on stderr when more events exist beyond the printed page. Human-format --all
   walks a consistent history snapshot and joins paginated group contents.
   Appends stay outside that walk; rerun the command if a history edit invalidates it.
+
+  Native Claude Code streams a running foreground Bash task's output when its
+  task file becomes available. Open the command's timeline details to read it.
+  `bb thread log <id> --format verbose` reads command output from timeline rows.
+  `bb thread log <id> --json` reads output delta events.
+  SDK readers are `threads.timeline({threadId})`,
+  `threads.events.list({threadId})`, and `threads.events.wait`.
+  Existing timeline preview and output retention limits apply.
+  File following stops on the tool result, task settlement, backgrounding,
+  or session cleanup. ACP Claude-agent sessions also follow an unambiguous
+  foreground Bash task file; overlapping calls or multiple fresh files suppress matching.
 
   bb thread output [id]                    Get the final output of a thread
     --self                                 Target current thread

@@ -55,6 +55,8 @@ import {
   type ProjectThreadSubsetFilters,
 } from "../../hooks/queries/thread-queries";
 import { isTransientReadError } from "@/hooks/queries/query-helpers";
+import { ShellCommandRunnerSourceProvider } from "@/components/ui/markdown-shell-command-run.fork";
+import { useShellCommandRun } from "./shell-command-run.fork";
 import { PageShell } from "@/components/ui/page-shell.js";
 import { RouteLoadingSkeleton } from "@/components/ui/route-loading-skeleton";
 import { ThreadTimelineLoadingSkeleton } from "@/components/thread/timeline/ThreadTimelineLoadingSkeleton";
@@ -68,6 +70,7 @@ import { toThreadActionTarget } from "@/lib/thread-actions/thread-action-target"
 import { Button } from "@bb/shared-ui/button";
 import { COARSE_POINTER_ICON_SIZE_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { PluginComposerAside } from "@/components/plugin/PluginComposerAside";
 import { PluginThreadHeaderActions } from "@/components/plugin/PluginThreadHeaderActions";
 import { ThreadWorkspaceOpenButton } from "@/components/thread/ThreadWorkspaceOpenButton";
 import {
@@ -1060,12 +1063,19 @@ function ThreadDetailViewInternal(
       openPathInFileTarget,
       openPathInPreferredDirectoryTarget,
       preferredDirectoryTarget,
+      runCommandInPreferredTerminalTarget,
+      runCommandTarget,
     },
     threadStorageRootPath,
   } = useThreadFileLinkOpener({
     environment,
     openFilePreview: openLiveFilePreview,
     threadId,
+  });
+  const { drawer, shellCommandRunner } = useShellCommandRun({
+    runCommandInPreferredTerminalTarget,
+    runCommandTarget,
+    workspacePreviewRootPath,
   });
   const parentThreadId = thread?.parentThreadId;
   const parentThreadDisplayName =
@@ -1487,7 +1497,7 @@ function ThreadDetailViewInternal(
       />
     </>
   );
-  const threadScreen = (
+  const baseThreadScreen = (
     <ThreadScreen
       composer={{
         environmentCheckout: threadCheckoutDisplay,
@@ -1497,6 +1507,9 @@ function ThreadDetailViewInternal(
         onCreateNewThreadInEnvironment,
         onOpenThreadInfo: openThreadInfo,
         permissionPolicy: "editable",
+        aside: (
+          <PluginComposerAside threadId={thread.id} projectId={projectId} />
+        ),
       }}
       environment={environment ?? null}
       presentation={THREAD_DETAIL_SCREEN_PRESENTATION}
@@ -1515,6 +1528,11 @@ function ThreadDetailViewInternal(
         unreadDividerPlacement: unreadDividerState.placement,
       }}
     />
+  );
+  const threadScreen = (
+    <ShellCommandRunnerSourceProvider runner={shellCommandRunner}>
+      {baseThreadScreen}
+    </ShellCommandRunnerSourceProvider>
   );
   const renderSecondaryTabContent = (
     tab: SecondaryFileFixedPanelTab,
@@ -1759,6 +1777,7 @@ function ThreadDetailViewInternal(
                 onPanelFocus: touchFixedPanelTabsState,
               }}
             />
+            {drawer}
           </AppNavigationSurfaceProvider>
         </UrlOpenRoutingProvider>
       </ThreadTimelineNavigationProvider>
