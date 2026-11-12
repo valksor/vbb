@@ -118,6 +118,11 @@
       "types": "./src/db-backups.fork.ts",
       "default": "./src/db-backups.fork.ts"
     },
+    "./db-backup-bundle": {
+      "source": "./src/db-backup-bundle.fork.ts",
+      "types": "./src/db-backup-bundle.fork.ts",
+      "default": "./src/db-backup-bundle.fork.ts"
+    },
     "./brand": {
       "source": "./src/brand.fork.ts",
       "types": "./src/brand.fork.ts",

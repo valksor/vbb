@@ -58,7 +58,7 @@ describe("vbb maintenance db-backups", () => {
     expect(prune).toContain("--include-pinned");
   });
 
-  it("lists name, size, date, and kind without a running server", async () => {
+  it("lists name, size, date, kind, and format without a running server", async () => {
     const dataDir = await seedBackups();
 
     await runCommand(
@@ -69,9 +69,9 @@ describe("vbb maintenance db-backups", () => {
     const lines = collectLogLines(vi.mocked(console.log));
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(
-      /^bb-pre-vbb-\d{8}T\d{6}Z\.db {2}0\.00 GB {2}2026-01-01T00:00:00\.000Z {2}pinned$/u,
+      /^bb-pre-vbb-\d{8}T\d{6}Z\.db {2}0\.00 GB {2}2026-01-01T00:00:00\.000Z {2}pinned {2}legacy$/u,
     );
-    expect(lines[1]).toMatch(/0158_sudden_goliath\.db .* rolling$/u);
+    expect(lines[1]).toMatch(/0158_sudden_goliath\.db .* rolling {2}legacy$/u);
   });
 
   it("prints JSON", async () => {
@@ -84,13 +84,52 @@ describe("vbb maintenance db-backups", () => {
 
     const [payload] = collectLogPayloads(vi.mocked(console.log));
     const parsed = JSON.parse(String(payload)) as {
+      format: string;
       kind: string;
       sizeBytes: number;
     }[];
-    expect(parsed.map((entry) => [entry.kind, entry.sizeBytes])).toEqual([
-      ["pinned", 6],
-      ["rolling", 7],
+    expect(
+      parsed.map((entry) => [entry.kind, entry.format, entry.sizeBytes]),
+    ).toEqual([
+      ["pinned", "legacy", 6],
+      ["rolling", "legacy", 7],
     ]);
+  });
+
+  it("lists a bundle with its total size beside legacy files and prunes it as one unit", async () => {
+    const dataDir = await seedBackups();
+    const directory = formatDbBackupsDir(dataDir);
+    const bundle = join(
+      directory,
+      `bb-${formatUtcStamp(new Date("2026-03-01T00:00:00Z"))}-0163_cold.bundle`,
+    );
+    await mkdir(join(bundle, "cold-history", "thr_1"), { recursive: true });
+    await writeFile(join(bundle, "bb.db"), "12345");
+    await writeFile(join(bundle, "cold-history", "thr_1", "a.jsonl.gz"), "1234567");
+
+    await runCommand(
+      ["maintenance", "--data-dir", dataDir, "db-backups", "list", "--json"],
+      register,
+    );
+    const [payload] = collectLogPayloads(vi.mocked(console.log));
+    const parsed = JSON.parse(String(payload)) as {
+      format: string;
+      kind: string;
+      sizeBytes: number;
+    }[];
+    expect(
+      parsed.map((entry) => [entry.kind, entry.format, entry.sizeBytes]),
+    ).toEqual([
+      ["pinned", "legacy", 6],
+      ["rolling", "legacy", 7],
+      ["rolling", "bundle", 12],
+    ]);
+
+    await runCommand(
+      ["maintenance", "--data-dir", dataDir, "db-backups", "prune"],
+      register,
+    );
+    expect(await readdir(directory)).toHaveLength(1);
   });
 
   it("prunes rolling copies, and the pinned copy only with --include-pinned", async () => {

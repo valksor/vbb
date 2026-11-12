@@ -1,28 +1,49 @@
 import Database from "better-sqlite3";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   existsSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
+  readSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   statfsSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { BRAND_CLI } from "@bb/config/brand";
 import {
+  DB_BACKUP_BUNDLE_COLD_HISTORY_DIR,
+  DB_BACKUP_BUNDLE_DATABASE_PATH,
+  DB_BACKUP_BUNDLE_FORMAT,
+  DB_BACKUP_BUNDLE_MANIFEST_NAME,
+  DB_BACKUP_BUNDLE_VERSION,
+  isDbBackupBundleFilePath,
+  parseDbBackupBundleManifest,
+  type DbBackupBundleFile,
+} from "@bb/config/db-backup-bundle";
+import {
   BACKUP_SUFFIX,
+  BUNDLE_SUFFIX,
   PINNED_PREFIX,
   ROLLING_PREFIX,
+  clearDbBackupInProgress,
   formatDbBackupsDir,
   formatUtcStamp,
+  listDbBackupNamesInUse,
   listDbBackups,
+  measureDbBackupBytes,
+  readDbBackupInProgressName,
+  removeDbBackup,
+  writeDbBackupInProgress,
   type DbBackupEntry,
 } from "@bb/config/db-backups";
 import {
@@ -31,6 +52,11 @@ import {
   writeDbBackupProgress,
 } from "@bb/config/db-backup-progress";
 import { isProcessRunning } from "@bb/config/verified-process-stop";
+import {
+  readColdArchiveReferences,
+  type ColdArchiveReference,
+} from "./cold-archive-references.fork.js";
+import { verifyColdArchiveDigestSync } from "./cold-archive-verify.fork.js";
 import type { DbConnection } from "./connection.js";
 import { isMarkerOnlyPublicMigration } from "./migrate.fork.js";
 import {
@@ -42,8 +68,8 @@ import {
 const PARTIAL_SUFFIX = ".partial";
 const PARTIAL_FILE_PATTERN = /\.partial(?:-journal|-wal|-shm)?$/u;
 const PARTIAL_SIDECAR_SUFFIXES = ["-journal", "-wal", "-shm"] as const;
-const IN_PROGRESS_FILE_NAME = "in-progress.json";
 const BYTES_PER_GB = 1e9;
+const COPY_CHUNK_BYTES = 1024 * 1024;
 
 export interface MigrationBackupContext {
   forkMigrationsFolder: string;
@@ -65,34 +91,6 @@ export interface MigrationBackupHandle {
 
 const NOOP_HANDLE: MigrationBackupHandle = { complete: () => undefined };
 
-function readInProgressName(directory: string): string | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(
-      readFileSync(join(directory, IN_PROGRESS_FILE_NAME), "utf8"),
-    );
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== "object" || parsed === null) {
-    return null;
-  }
-  const rolling = (parsed as { rolling?: unknown }).rolling;
-  return typeof rolling === "string" && rolling.length > 0 ? rolling : null;
-}
-
-function writeInProgress(directory: string, rollingName: string): void {
-  writeFileSync(
-    join(directory, IN_PROGRESS_FILE_NAME),
-    `${JSON.stringify({ rolling: rollingName })}\n`,
-    { mode: 0o600 },
-  );
-}
-
-function clearInProgress(directory: string): void {
-  rmSync(join(directory, IN_PROGRESS_FILE_NAME), { force: true });
-}
-
 function removePartialFiles(dataDir: string, directory: string): void {
   const progress = readDbBackupProgress(dataDir);
   if (progress !== null && isProcessRunning(progress.pid)) {
@@ -100,7 +98,7 @@ function removePartialFiles(dataDir: string, directory: string): void {
   }
   for (const name of readdirSync(directory)) {
     if (PARTIAL_FILE_PATTERN.test(name)) {
-      rmSync(join(directory, name), { force: true });
+      rmSync(join(directory, name), { force: true, recursive: true });
     }
   }
 }
@@ -264,6 +262,242 @@ function writeBackup(args: {
   }
 }
 
+function fsyncDirectory(path: string): void {
+  let descriptor: number;
+  try {
+    descriptor = openSync(path, "r");
+  } catch (error) {
+    if (process.platform === "win32") {
+      return;
+    }
+    throw error;
+  }
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function writeFully(descriptor: number, buffer: Buffer, length: number): void {
+  let written = 0;
+  while (written < length) {
+    written += writeSync(descriptor, buffer, written, length - written);
+  }
+}
+
+function hashFile(path: string): { sha256: string; size: number } {
+  const hash = createHash("sha256");
+  const descriptor = openSync(path, "r");
+  const buffer = Buffer.allocUnsafe(COPY_CHUNK_BYTES);
+  let size = 0;
+  try {
+    for (;;) {
+      const read = readSync(descriptor, buffer, 0, buffer.length, null);
+      if (read === 0) {
+        break;
+      }
+      hash.update(buffer.subarray(0, read));
+      size += read;
+    }
+  } finally {
+    closeSync(descriptor);
+  }
+  return { sha256: hash.digest("hex"), size };
+}
+
+function coldFileFailure(
+  reference: ColdArchiveReference,
+  reason: string,
+): Error {
+  return new Error(
+    `Cold history file ${reference.relativePath} for thread ${reference.threadId} ${reason}`,
+  );
+}
+
+function resolveColdSource(
+  dataDir: string,
+  reference: ColdArchiveReference,
+): string {
+  const relativePath = reference.relativePath;
+  if (
+    relativePath === DB_BACKUP_BUNDLE_DATABASE_PATH ||
+    !isDbBackupBundleFilePath(relativePath)
+  ) {
+    throw coldFileFailure(reference, "is not a cold-history path");
+  }
+  const source = join(dataDir, ...relativePath.split("/"));
+  let stats;
+  try {
+    stats = lstatSync(source);
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      throw coldFileFailure(reference, "is missing");
+    }
+    throw error;
+  }
+  if (!stats.isFile()) {
+    throw coldFileFailure(reference, "is not a regular file");
+  }
+  const root = realpathSync(join(dataDir, DB_BACKUP_BUNDLE_COLD_HISTORY_DIR));
+  const parent = realpathSync(dirname(source));
+  if (parent !== root && !parent.startsWith(`${root}${sep}`)) {
+    throw coldFileFailure(reference, "is outside the cold-history directory");
+  }
+  return source;
+}
+
+function readColdReferencesFromFile(path: string): ColdArchiveReference[] {
+  const copy = new Database(path, { readonly: true });
+  try {
+    return readColdArchiveReferences(copy);
+  } finally {
+    copy.close();
+  }
+}
+
+function coldFilesBytes(
+  dataDir: string,
+  references: ColdArchiveReference[],
+): number {
+  let total = 0;
+  for (const reference of references) {
+    total += statSync(resolveColdSource(dataDir, reference)).size;
+  }
+  return total;
+}
+
+function copyColdFile(
+  dataDir: string,
+  bundleDirectory: string,
+  reference: ColdArchiveReference,
+  directories: Set<string>,
+): DbBackupBundleFile {
+  const source = resolveColdSource(dataDir, reference);
+  const destination = join(bundleDirectory, ...reference.relativePath.split("/"));
+  const sourceSize = statSync(source).size;
+  const root = join(bundleDirectory, DB_BACKUP_BUNDLE_COLD_HISTORY_DIR);
+  mkdirSync(dirname(destination), { mode: 0o700, recursive: true });
+  directories.add(root);
+  directories.add(dirname(destination));
+  const hash = createHash("sha256");
+  const input = openSync(source, "r");
+  const output = openSync(destination, "wx", 0o600);
+  const buffer = Buffer.allocUnsafe(COPY_CHUNK_BYTES);
+  let size = 0;
+  try {
+    for (;;) {
+      const read = readSync(input, buffer, 0, buffer.length, null);
+      if (read === 0) {
+        break;
+      }
+      hash.update(buffer.subarray(0, read));
+      writeFully(output, buffer, read);
+      size += read;
+    }
+    fsyncSync(output);
+  } finally {
+    closeSync(input);
+    closeSync(output);
+  }
+  if (size !== sourceSize || statSync(source).size !== sourceSize) {
+    throw coldFileFailure(reference, "changed while it was being copied");
+  }
+  return {
+    path: reference.relativePath,
+    sha256: hash.digest("hex"),
+    size,
+  };
+}
+
+function verifyCopiedColdFile(
+  bundleDirectory: string,
+  reference: ColdArchiveReference,
+): void {
+  try {
+    verifyColdArchiveDigestSync(
+      join(bundleDirectory, ...reference.relativePath.split("/")),
+      reference,
+    );
+  } catch (error) {
+    throw coldFileFailure(
+      reference,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+function writeBundle(args: {
+  dataDir: string;
+  db: DbConnection;
+  finalPath: string;
+  migrationTag: string;
+  now: () => Date;
+  sourceBytes: number;
+  vacuumInto: (db: DbConnection, targetPath: string) => void;
+  verifyBackup: (path: string) => void;
+}): void {
+  const partialPath = `${args.finalPath}${PARTIAL_SUFFIX}`;
+  const databasePath = join(partialPath, DB_BACKUP_BUNDLE_DATABASE_PATH);
+  const progress = {
+    partialPath,
+    pid: process.pid,
+    targetBytes: args.sourceBytes,
+  };
+  writeDbBackupProgress(args.dataDir, { ...progress, phase: "copying" });
+  try {
+    mkdirSync(partialPath, { mode: 0o700 });
+    closeSync(openSync(databasePath, "wx", 0o600));
+    args.vacuumInto(args.db, databasePath);
+    const references = readColdReferencesFromFile(databasePath);
+    const directories = new Set<string>();
+    const coldFiles = references.map((reference) =>
+      copyColdFile(args.dataDir, partialPath, reference, directories),
+    );
+    writeDbBackupProgress(args.dataDir, { ...progress, phase: "verifying" });
+    args.verifyBackup(databasePath);
+    for (const suffix of PARTIAL_SIDECAR_SUFFIXES) {
+      rmSync(`${databasePath}${suffix}`, { force: true });
+    }
+    fsyncFile(databasePath);
+    for (const reference of references) {
+      verifyCopiedColdFile(partialPath, reference);
+    }
+    const manifest = parseDbBackupBundleManifest({
+      createdAt: args.now().toISOString(),
+      files: [
+        { path: DB_BACKUP_BUNDLE_DATABASE_PATH, ...hashFile(databasePath) },
+        ...coldFiles,
+      ],
+      format: DB_BACKUP_BUNDLE_FORMAT,
+      migrationTag: args.migrationTag,
+      version: DB_BACKUP_BUNDLE_VERSION,
+    });
+    const manifestPath = join(partialPath, DB_BACKUP_BUNDLE_MANIFEST_NAME);
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, {
+      flag: "wx",
+      mode: 0o600,
+    });
+    fsyncFile(manifestPath);
+    for (const directory of directories) {
+      fsyncDirectory(directory);
+    }
+    fsyncDirectory(partialPath);
+    renameSync(partialPath, args.finalPath);
+    fsyncDirectory(dirname(args.finalPath));
+  } catch (error) {
+    rmSync(partialPath, { force: true, recursive: true });
+    throw error;
+  } finally {
+    clearDbBackupProgress(args.dataDir);
+  }
+}
+
 export function backupBeforeMigrate(
   db: DbConnection,
   context: MigrationBackupContext,
@@ -281,7 +515,7 @@ export function backupBeforeMigrate(
   const directory = formatDbBackupsDir(dataDir);
   const analysis = analyzePendingMigrations(db, context);
   if (!analysis.pending) {
-    clearInProgress(directory);
+    clearDbBackupInProgress(directory);
     return NOOP_HANDLE;
   }
   try {
@@ -295,46 +529,69 @@ export function backupBeforeMigrate(
     const verifyBackup = deps.verifyBackup ?? verifyBackupFile;
     const sourceBytesOf = deps.sourceBytes ?? databaseBytes;
     const availableBytesOf = deps.availableBytes ?? volumeAvailableBytes;
-    const inProgressName = readInProgressName(directory);
+    const inProgressName = readDbBackupInProgressName(directory);
     let kept: DbBackupEntry | null =
       existing.find((entry) => entry.name === inProgressName) ?? null;
     if (kept === null) {
       const takePinned = !hasPinned;
       const kind = takePinned ? "pinned" : "rolling";
+      const coldReferences = readColdArchiveReferences(db.$client);
+      const format = coldReferences.length > 0 ? "bundle" : "legacy";
+      const suffix = format === "bundle" ? BUNDLE_SUFFIX : BACKUP_SUFFIX;
       const name = takePinned
-        ? `${PINNED_PREFIX}${formatUtcStamp(now())}${BACKUP_SUFFIX}`
-        : `${ROLLING_PREFIX}${formatUtcStamp(now())}-${analysis.lastAppliedTag}${BACKUP_SUFFIX}`;
-      const sourceBytes = sourceBytesOf(databasePath);
+        ? `${PINNED_PREFIX}${formatUtcStamp(now())}${suffix}`
+        : `${ROLLING_PREFIX}${formatUtcStamp(now())}-${analysis.lastAppliedTag}${suffix}`;
+      const sourceBytes =
+        sourceBytesOf(databasePath) + coldFilesBytes(dataDir, coldReferences);
       assertFreeSpace(directory, sourceBytes, availableBytesOf);
       const finalPath = join(directory, name);
-      writeBackup({
-        dataDir,
-        db,
-        directory,
-        finalPath,
-        sourceBytes,
-        vacuumInto,
-        verifyBackup,
-      });
+      if (format === "bundle") {
+        writeBundle({
+          dataDir,
+          db,
+          finalPath,
+          migrationTag: analysis.lastAppliedTag,
+          now,
+          sourceBytes,
+          vacuumInto,
+          verifyBackup,
+        });
+      } else {
+        writeBackup({
+          dataDir,
+          db,
+          directory,
+          finalPath,
+          sourceBytes,
+          vacuumInto,
+          verifyBackup,
+        });
+      }
       kept = {
         createdAt: now(),
+        format,
         kind,
         name,
         path: finalPath,
-        sizeBytes: statSync(finalPath).size,
+        sizeBytes: measureDbBackupBytes(finalPath),
       };
     }
     const keptEntry: DbBackupEntry = kept;
-    writeInProgress(directory, keptEntry.name);
+    writeDbBackupInProgress(directory, keptEntry.name);
     const warn =
       deps.warn ?? ((message: string) => process.stderr.write(`${message}\n`));
     return {
       complete() {
         try {
-          clearInProgress(directory);
+          clearDbBackupInProgress(directory);
+          const inUse = listDbBackupNamesInUse(dataDir);
           for (const entry of listDbBackups(dataDir)) {
-            if (entry.kind === "rolling" && entry.path !== keptEntry.path) {
-              rmSync(entry.path, { force: true });
+            if (
+              entry.kind === "rolling" &&
+              entry.path !== keptEntry.path &&
+              !inUse.has(entry.name)
+            ) {
+              removeDbBackup(entry);
             }
           }
         } catch (error) {

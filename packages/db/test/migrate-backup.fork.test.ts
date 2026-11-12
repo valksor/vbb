@@ -10,6 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,8 +21,17 @@ import {
   readDbBackupProgress,
   writeDbBackupProgress,
 } from "@bb/config/db-backup-progress";
+import { parseDbBackupBundleManifest } from "@bb/config/db-backup-bundle";
 import { formatDbBackupsDir, listDbBackups } from "@bb/config/db-backups";
-import { createConnection, migrate, type DbConnection } from "../src/index.js";
+import { PERSONAL_PROJECT_ID } from "@bb/domain";
+import {
+  coldThreadArchives,
+  createConnection,
+  createThread,
+  migrate,
+  noopNotifier,
+  type DbConnection,
+} from "../src/index.js";
 import { backupBeforeMigrate } from "../src/migrate-backup.fork.js";
 import { FORK_ONLY_PUBLIC_MIGRATIONS } from "../src/migrate.fork.js";
 import { createForkHistory } from "./fixtures/fork-history.fork.js";
@@ -791,4 +801,367 @@ describe("partial backup files", () => {
     expect(listDbBackups(dataDir)).toHaveLength(1);
     expect(readDbBackupProgress(dataDir)).toBeNull();
   }, 120_000);
+});
+
+interface SeededColdThread {
+  absolutePath: string;
+  digest: string;
+  relativePath: string;
+  threadId: string;
+}
+
+function seedColdThread(
+  db: DbConnection,
+  dataDir: string,
+  tag: string,
+): SeededColdThread {
+  const threadId = createThread(db, noopNotifier, {
+    projectId: PERSONAL_PROJECT_ID,
+    providerId: "test-provider",
+    status: "idle",
+  }).id;
+  const plaintext = Buffer.from(`${tag} cold history\n`.repeat(50));
+  const digest = createHash("sha256").update(plaintext).digest("hex");
+  const relativePath = `cold-history/${threadId}/${digest}-${tag}.jsonl.gz`;
+  const absolutePath = join(dataDir, ...relativePath.split("/"));
+  mkdirSync(dirname(absolutePath), { mode: 0o700, recursive: true });
+  writeFileSync(absolutePath, gzipSync(plaintext), { mode: 0o600 });
+  db.insert(coldThreadArchives)
+    .values({
+      createdAt: 1,
+      dataVersion: 1,
+      digest,
+      firstSequence: 1,
+      formatVersion: 2,
+      lastSequence: 2,
+      relativePath,
+      rowCount: 2,
+      state: "cold",
+      threadId,
+      uncompressedBytes: plaintext.length,
+      updatedAt: 1,
+    })
+    .run();
+  return { absolutePath, digest, relativePath, threadId };
+}
+
+function dropLastForkMigration(db: DbConnection): void {
+  db.$client
+    .prepare("DELETE FROM __drizzle_migrations WHERE created_at = ?")
+    .run(FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.createdAt);
+}
+
+function restoreLastForkMigration(db: DbConnection): void {
+  const entry = FORK_ONLY_PUBLIC_MIGRATIONS.at(-1);
+  db.$client
+    .prepare("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)")
+    .run(entry?.hash, entry?.createdAt);
+}
+
+function createPendingDatabaseWithColdHistory(dataDir: string): {
+  cold: SeededColdThread[];
+  db: DbConnection;
+} {
+  const db = open(join(dataDir, "bb.db"));
+  migrate(db);
+  const cold = [seedColdThread(db, dataDir, "a"), seedColdThread(db, dataDir, "b")];
+  dropLastForkMigration(db);
+  return { cold, db };
+}
+
+function bundleFiles(directory: string): string[] {
+  const names: string[] = [];
+  const walk = (relative: string): void => {
+    for (const entry of readdirSync(join(directory, relative), {
+      withFileTypes: true,
+    })) {
+      const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
+      if (entry.isDirectory()) walk(child);
+      else names.push(child);
+    }
+  };
+  walk("");
+  return names.sort();
+}
+
+describe("backup bundles for databases with cold history", () => {
+  it("writes a verified bundle with the database, the cold files and a last-written manifest", () => {
+    const dataDir = makeDataDir();
+    const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
+
+    backupBeforeMigrate(db, context).complete();
+
+    const names = backupFiles(dataDir);
+    expect(names).toHaveLength(1);
+    expect(names[0]).toMatch(/^bb-pre-vbb-\d{8}T\d{6}Z\.bundle$/u);
+    const bundlePath = join(formatDbBackupsDir(dataDir), names[0]!);
+    expect(bundleFiles(bundlePath)).toEqual(
+      [
+        "bb.db",
+        "manifest.json",
+        ...cold.map((entry) => entry.relativePath),
+      ].sort(),
+    );
+    const manifest = parseDbBackupBundleManifest(
+      JSON.parse(readFileSync(join(bundlePath, "manifest.json"), "utf8")),
+    );
+    expect(manifest.migrationTag).not.toBe("");
+    expect(manifest.files.map((file) => file.path).sort()).toEqual(
+      ["bb.db", ...cold.map((entry) => entry.relativePath)].sort(),
+    );
+    for (const file of manifest.files) {
+      const bytes = readFileSync(join(bundlePath, ...file.path.split("/")));
+      expect(bytes.length, file.path).toBe(file.size);
+      expect(createHash("sha256").update(bytes).digest("hex"), file.path).toBe(
+        file.sha256,
+      );
+    }
+    for (const entry of cold) {
+      expect(
+        readFileSync(join(bundlePath, ...entry.relativePath.split("/"))),
+      ).toEqual(readFileSync(entry.absolutePath));
+    }
+    const copy = new Database(join(bundlePath, "bb.db"), { readonly: true });
+    try {
+      expect(copy.pragma("quick_check")).toEqual([{ quick_check: "ok" }]);
+      expect(
+        copy
+          .prepare("SELECT relative_path FROM cold_thread_archives ORDER BY thread_id")
+          .all()
+          .map((row) => (row as { relative_path: string }).relative_path)
+          .sort(),
+      ).toEqual(cold.map((entry) => entry.relativePath).sort());
+    } finally {
+      copy.close();
+    }
+    expect(statSync(bundlePath).mode & 0o777).toBe(0o700);
+    expect(statSync(join(bundlePath, "manifest.json")).mode & 0o777).toBe(0o600);
+    expect(
+      statSync(join(bundlePath, ...cold[0]!.relativePath.split("/"))).mode &
+        0o777,
+    ).toBe(0o600);
+    expect(listDbBackups(dataDir)).toMatchObject([
+      { format: "bundle", kind: "pinned", name: names[0] },
+    ]);
+    expect(listDbBackups(dataDir)[0]?.sizeBytes).toBeGreaterThan(
+      statSync(join(bundlePath, "bb.db")).size,
+    );
+    expect(readDbBackupProgress(dataDir)).toBeNull();
+  });
+
+  it("keeps writing the legacy single file when no thread references a cold file", () => {
+    const dataDir = makeDataDir();
+    const db = open(join(dataDir, "bb.db"));
+    migrate(db);
+    const hot = seedColdThread(db, dataDir, "restored");
+    db.update(coldThreadArchives)
+      .set({ relativePath: null, state: "hot" })
+      .run();
+    rmSync(hot.absolutePath);
+    dropLastForkMigration(db);
+
+    backupBeforeMigrate(db, context).complete();
+
+    const [name] = backupFiles(dataDir);
+    expect(name).toMatch(/^bb-pre-vbb-\d{8}T\d{6}Z\.db$/u);
+    expect(statSync(join(formatDbBackupsDir(dataDir), name!)).isFile()).toBe(
+      true,
+    );
+    expect(listDbBackups(dataDir)[0]?.format).toBe("legacy");
+  });
+
+  it.each([
+    [
+      "missing",
+      (entry: SeededColdThread) => rmSync(entry.absolutePath),
+      /is missing/u,
+    ],
+    [
+      "corrupted",
+      (entry: SeededColdThread) =>
+        writeFileSync(entry.absolutePath, gzipSync("something else entirely")),
+      /does not match its recorded digest|decompresses to/u,
+    ],
+    [
+      "truncated",
+      (entry: SeededColdThread) => {
+        const bytes = readFileSync(entry.absolutePath);
+        writeFileSync(
+          entry.absolutePath,
+          bytes.subarray(0, Math.floor(bytes.length / 2)),
+        );
+      },
+      /could not be decompressed/u,
+    ],
+  ])(
+    "fails the backup and leaves nothing behind when a referenced cold file is %s",
+    (_label, damage, message) => {
+      const dataDir = makeDataDir();
+      const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
+      damage(cold[1]!);
+      const before = appliedCount(db);
+
+      expect(() => backupBeforeMigrate(db, context)).toThrow(message);
+
+      expect(backupFiles(dataDir)).toEqual([]);
+      expect(appliedCount(db)).toBe(before);
+      expect(readDbBackupProgress(dataDir)).toBeNull();
+    },
+  );
+
+  it("counts the cold files in the free space check", () => {
+    const dataDir = makeDataDir();
+    const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
+    const coldBytes = cold.reduce(
+      (total, entry) => total + statSync(entry.absolutePath).size,
+      0,
+    );
+
+    expect(() =>
+      backupBeforeMigrate(db, context, {
+        availableBytes: () => coldBytes - 1,
+        sourceBytes: () => 0,
+      }),
+    ).toThrow(/Database backup needs/u);
+    expect(backupFiles(dataDir)).toEqual([]);
+
+    backupBeforeMigrate(db, context, {
+      availableBytes: () => coldBytes,
+      sourceBytes: () => 0,
+    }).complete();
+    expect(backupFiles(dataDir)).toHaveLength(1);
+  });
+
+  it("reports progress on the partial directory, which grows as files are copied", () => {
+    const dataDir = makeDataDir();
+    const { db } = createPendingDatabaseWithColdHistory(dataDir);
+    const seen: { partial: boolean; phase: string | undefined }[] = [];
+
+    backupBeforeMigrate(db, context, {
+      verifyBackup: () => {
+        const progress = readDbBackupProgress(dataDir);
+        seen.push({
+          partial:
+            progress !== null &&
+            progress.partialPath.endsWith(".bundle.partial") &&
+            statSync(progress.partialPath).isDirectory(),
+          phase: progress?.phase,
+        });
+      },
+    }).complete();
+
+    expect(seen).toEqual([{ partial: true, phase: "verifying" }]);
+  });
+
+  it("removes an interrupted bundle directory on the next run, and a failed write leaves none", () => {
+    const dataDir = makeDataDir();
+    const { db } = createPendingDatabaseWithColdHistory(dataDir);
+    const directory = formatDbBackupsDir(dataDir);
+    mkdirSync(join(directory, "bb-pre-vbb-20200101T000000Z.bundle.partial", "cold-history"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(directory, "bb-pre-vbb-20200101T000000Z.bundle.partial", "bb.db"),
+      "half",
+    );
+
+    expect(() =>
+      backupBeforeMigrate(db, context, {
+        vacuumInto: () => {
+          throw new Error("disk went away");
+        },
+      }),
+    ).toThrow(/disk went away/u);
+    expect(backupFiles(dataDir)).toEqual([]);
+
+    mkdirSync(join(directory, "bb-pre-vbb-20200101T000000Z.bundle.partial"), {
+      recursive: true,
+    });
+    backupBeforeMigrate(db, context).complete();
+    expect(backupFiles(dataDir)).toHaveLength(1);
+    expect(backupFiles(dataDir)[0]).toMatch(/\.bundle$/u);
+  });
+
+  it("keeps a live backup's partial bundle directory while its progress file names a running process", () => {
+    const dataDir = makeDataDir();
+    const { db } = createPendingDatabaseWithColdHistory(dataDir);
+    const directory = formatDbBackupsDir(dataDir);
+    const foreign = join(directory, "bb-pre-vbb-other.bundle.partial");
+    mkdirSync(foreign, { recursive: true });
+    writeDbBackupProgress(dataDir, {
+      partialPath: foreign,
+      phase: "copying",
+      pid: process.pid,
+      targetBytes: 10,
+    });
+
+    backupBeforeMigrate(db, context).complete();
+
+    expect(existsSync(foreign)).toBe(true);
+  });
+
+  it("reuses the rolling bundle after a failed migration and later prunes older rolling bundles but keeps the pinned one", () => {
+    const dataDir = makeDataDir();
+    const { db } = createPendingDatabaseWithColdHistory(dataDir);
+    let copies = 0;
+    const countingVacuum = (target: DbConnection, path: string): void => {
+      copies += 1;
+      target.$client.prepare("VACUUM INTO ?").run(path);
+    };
+    let tick = 0;
+    const now = (): Date => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
+    const options = { now, vacuumInto: countingVacuum };
+    backupBeforeMigrate(db, context, options).complete();
+    const [pinnedName] = backupFiles(dataDir);
+    expect(pinnedName).toMatch(/^bb-pre-vbb-.*\.bundle$/u);
+    restoreLastForkMigration(db);
+    dropLastForkMigration(db);
+
+    backupBeforeMigrate(db, context, options);
+    const afterFailure = backupFiles(dataDir);
+    const rollingName = afterFailure.find((name) => name.startsWith("bb-2026"));
+    expect(rollingName).toMatch(/\.bundle$/u);
+    expect(afterFailure).toContain("in-progress.json");
+    backupBeforeMigrate(db, context, options);
+    expect(copies).toBe(2);
+    expect(backupFiles(dataDir)).toEqual(afterFailure);
+
+    const directory = formatDbBackupsDir(dataDir);
+    mkdirSync(join(directory, "bb-20200101T000000Z-0001_old.bundle"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(directory, "bb-20200101T000000Z-0001_old.bundle", "bb.db"),
+      "old",
+    );
+    backupBeforeMigrate(db, context, options).complete();
+
+    expect(copies).toBe(2);
+    expect(backupFiles(dataDir)).toEqual([pinnedName, rollingName].sort());
+    expect(
+      listDbBackups(dataDir).map((entry) => [entry.kind, entry.format]),
+    ).toEqual([
+      ["pinned", "bundle"],
+      ["rolling", "bundle"],
+    ]);
+  });
+
+  it("does not prune a rolling bundle that a live restore holds", () => {
+    const dataDir = makeDataDir();
+    const { db } = createPendingDatabaseWithColdHistory(dataDir);
+    const directory = formatDbBackupsDir(dataDir);
+    mkdirSync(join(directory, "bb-20200101T000000Z-0001_old.bundle"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(directory, "restoring.json"),
+      `${JSON.stringify({ name: "bb-20200101T000000Z-0001_old.bundle", pid: process.pid })}\n`,
+    );
+
+    backupBeforeMigrate(db, context).complete();
+
+    expect(backupFiles(dataDir)).toContain(
+      "bb-20200101T000000Z-0001_old.bundle",
+    );
+  });
 });

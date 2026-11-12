@@ -31,13 +31,16 @@ export function registerDbBackupCommands(
 
   dbBackups
     .command("list")
-    .description("List database backups with name, size, date, and kind")
+    .description(
+      "List database backups with name, size, date, kind, and format",
+    )
     .option("--json", "Output JSON")
     .action(
       action(async (options: DbBackupsOptions, command: Command) => {
         const dataDir = resolveDataDir(command);
         const entries = listDbBackups(dataDir).map((entry) => ({
           createdAt: entry.createdAt.toISOString(),
+          format: entry.format,
           kind: entry.kind,
           name: entry.name,
           path: entry.path,
@@ -50,7 +53,7 @@ export function registerDbBackupCommands(
         }
         for (const entry of entries) {
           console.log(
-            `${entry.name}  ${formatBackupSize(entry.sizeBytes)}  ${entry.createdAt}  ${entry.kind}`,
+            `${entry.name}  ${formatBackupSize(entry.sizeBytes)}  ${entry.createdAt}  ${entry.kind}  ${entry.format}`,
           );
         }
       }),

@@ -1,16 +1,11 @@
-import {
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import {
   BRAND_DB_BACKUP_PROGRESS_FILE_NAME,
   formatBrandStateDir,
 } from "./brand.fork.js";
+import { measureDbBackupBytes } from "./db-backups.fork.js";
 import { isProcessRunning } from "./verified-process-stop.js";
 
 export const DB_BACKUP_CHECK_INTERVAL_MS = 10_000;
@@ -57,7 +52,7 @@ export function readDbBackupProgress(dataDir: string): DbBackupProgress | null {
 
 function readPartialBytes(path: string): number {
   try {
-    return statSync(path).size;
+    return measureDbBackupBytes(path);
   } catch {
     return 0;
   }
