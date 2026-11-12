@@ -21,6 +21,38 @@ export type ServerArchiveManifestEntry = z.infer<
   typeof serverArchiveManifestEntrySchema
 >;
 
+export const SERVER_ARCHIVE_COLD_FILE_GAP_REASONS = [
+  "missing",
+  "not_regular_file",
+  "digest_mismatch",
+] as const;
+
+export const serverArchiveMissingColdFileSchema = z
+  .object({
+    path: safeRelativePathSchema,
+    reason: z.enum(SERVER_ARCHIVE_COLD_FILE_GAP_REASONS),
+    threadId: z.string().min(1),
+  })
+  .strict();
+export type ServerArchiveMissingColdFile = z.infer<
+  typeof serverArchiveMissingColdFileSchema
+>;
+
+const COLD_FILE_GAP_REASON_TEXT: Record<
+  ServerArchiveMissingColdFile["reason"],
+  string
+> = {
+  digest_mismatch: "does not match its recorded digest",
+  missing: "is missing",
+  not_regular_file: "is not a regular file",
+};
+
+export function describeMissingColdFile(
+  gap: ServerArchiveMissingColdFile,
+): string {
+  return `Cold history for thread ${gap.threadId} (${gap.path}) ${COLD_FILE_GAP_REASON_TEXT[gap.reason]}, so it is not in this export and cannot be restored on the new computer. Delete the thread, or keep it as it is; its cold history is lost either way.`;
+}
+
 export const serverArchiveManifestSchema = z
   .object({
     format: z.literal(SERVER_ARCHIVE_FORMAT),
@@ -33,6 +65,7 @@ export const serverArchiveManifestSchema = z
     sourceServerHostId: z.string().min(1).nullable(),
     serverMoveExperiment: z.boolean(),
     entries: z.array(serverArchiveManifestEntrySchema),
+    missingColdFiles: z.array(serverArchiveMissingColdFileSchema).optional(),
   })
   .strict()
   .superRefine((manifest, context) => {

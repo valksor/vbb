@@ -1,4 +1,5 @@
 import { findServerUsingDataDir } from "@bb/config/admin-socket-fork";
+import { describeDbRestoreBlockingStart } from "@bb/config/db-backups";
 import {
   createDbBackupWatcher,
   type DbBackupWatcherOptions,
@@ -67,6 +68,13 @@ export async function refuseWhenAnotherServerUsesDataDir(
 ): Promise<PortConflictMessage | null> {
   if (dataDir === null) {
     return null;
+  }
+  const restoring = describeDbRestoreBlockingStart(dataDir);
+  if (restoring !== null) {
+    return {
+      details: restoring,
+      title: "A database backup restore is using this data directory",
+    };
   }
   const details = await findServerUsingDataDir(dataDir);
   return details === null

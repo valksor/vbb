@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   HOST_DAEMON_PROTOCOL_VERSION,
@@ -13,11 +13,12 @@ import {
   writeLastServerMoveFile,
 } from "@bb/server-archive";
 import {
+  decodeServerExportMissingColdFiles,
   oldServerCopyDeleteJobResponseSchema,
   serverMoveStatusResponseSchema,
   serverMoveStatusSchema,
 } from "@bb/server-contract";
-import { setExperiments } from "@bb/db";
+import { createProject, noopNotifier, setExperiments } from "@bb/db";
 import { defaultExperiments } from "@bb/domain";
 import { createDeferredPromise, makeTempDir } from "@bb/test-helpers";
 import { describe, expect, it, vi } from "vitest";
@@ -28,6 +29,7 @@ import {
   type FakeDaemonReply,
 } from "../helpers/server-move.js";
 import { seedHost, seedPrimaryHost } from "../helpers/seed.js";
+import { coldPath, moveThread, seedThread } from "../helpers/cold-data-dir.js";
 import {
   createTestDaemonHostKey,
   withTestHarness,
@@ -394,10 +396,10 @@ describe("server move routes", () => {
           method: "DELETE",
           headers: machine,
         }),
-        harness.app.request(
-          `${API}/hosts/${OLD}/old-server-copy/delete-jobs`,
-          { method: "POST", headers: machine },
-        ),
+        harness.app.request(`${API}/hosts/${OLD}/old-server-copy/delete-jobs`, {
+          method: "POST",
+          headers: machine,
+        }),
       ]);
       for (const response of responses) {
         expect(response.status).toBe(403);
@@ -518,5 +520,52 @@ describe("server move routes", () => {
             ).length,
         )
         .toBe(0);
+    }));
+
+  it("sends the cold history files an export had to leave out in its response headers", () =>
+    withTestHarness(async (harness) => {
+      seedTopology(harness);
+      const { project } = createProject(harness.db, noopNotifier, {
+        name: "export gaps",
+        source: { hostId: OLD, path: "/tmp/export-gaps", type: "local_path" },
+      });
+      const fixture = {
+        dataDir: harness.config.dataDir,
+        db: harness.db,
+        projectId: project.id,
+        service: harness.deps.coldStorage,
+      };
+      const lostId = seedThread(fixture, "lost");
+      await moveThread(fixture.service, lostId);
+      const lostPath = coldPath(harness.db, lostId);
+      await rm(join(harness.config.dataDir, ...lostPath.split("/")));
+
+      const response = await postExport(harness);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-bb-archive-missing-cold-file-count")).toBe(
+        "1",
+      );
+      expect(
+        decodeServerExportMissingColdFiles(
+          response.headers.get("x-bb-archive-missing-cold-files"),
+        ),
+      ).toEqual([{ path: lostPath, reason: "missing", threadId: lostId }]);
+      await response.arrayBuffer();
+    }));
+
+  it("sends no missing cold file headers when nothing is missing", () =>
+    withTestHarness(async (harness) => {
+      seedTopology(harness);
+
+      const response = await postExport(harness);
+
+      expect(
+        response.headers.get("x-bb-archive-missing-cold-files"),
+      ).toBeNull();
+      expect(
+        response.headers.get("x-bb-archive-missing-cold-file-count"),
+      ).toBeNull();
+      await response.arrayBuffer();
     }));
 });

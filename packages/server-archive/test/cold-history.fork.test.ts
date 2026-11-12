@@ -90,6 +90,67 @@ describe("cold history in server archives", () => {
     }
   });
 
+  it("refuses a target whose cold-history directory holds files, and accepts an empty one", async () => {
+    const sourceDataDir = await makeTempDir();
+    await writeDataFile(sourceDataDir, "bb.db", "database");
+    await writeDataFile(sourceDataDir, COLD_PATH, "cold bytes");
+    const workDir = await makeTempDir();
+    const archivePath = path.join(workDir, "server.tar.gz");
+    await writeServerArchive({
+      outPath: archivePath,
+      files: [
+        { archivePath: "bb.db", sourcePath: path.join(sourceDataDir, "bb.db") },
+        {
+          archivePath: COLD_PATH,
+          sourcePath: path.join(sourceDataDir, ...COLD_PATH.split("/")),
+        },
+      ],
+      manifest: MANIFEST,
+    });
+    const stagingDir = path.join(workDir, "staging");
+    const manifest = await extractServerArchive({
+      archivePath,
+      destinationDir: stagingDir,
+    });
+    const reusedDir = await makeTempDir();
+    await writeDataFile(reusedDir, "cold-history/thr_old/old.jsonl.gz", "old");
+
+    const error = await installImportedServerFiles({
+      stagingDir,
+      dataDir: reusedDir,
+      manifest,
+      localServerUrl: null,
+    }).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(ServerArchiveError);
+    expect(error instanceof ServerArchiveError ? error.code : null).toBe(
+      "server_data_exists",
+    );
+    expect(String((error as Error).message)).toContain("cold-history");
+    expect(
+      await readFile(
+        path.join(reusedDir, "cold-history", "thr_old", "old.jsonl.gz"),
+        "utf8",
+      ),
+    ).toBe("old");
+    await expect(stat(path.join(reusedDir, "bb.db"))).rejects.toThrow();
+
+    const emptyColdDir = await makeTempDir();
+    await mkdir(path.join(emptyColdDir, "cold-history"));
+    await installImportedServerFiles({
+      stagingDir,
+      dataDir: emptyColdDir,
+      manifest,
+      localServerUrl: null,
+    });
+    expect(
+      await readFile(path.join(emptyColdDir, ...COLD_PATH.split("/")), "utf8"),
+    ).toBe("cold bytes");
+  });
+
   it.each([
     "cold-history/../auth-secret",
     "cold-historyx/thr/file.jsonl.gz",

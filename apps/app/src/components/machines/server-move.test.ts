@@ -32,6 +32,7 @@ function move(overrides: Partial<ServerMoveStatus> = {}): ServerMoveStatus {
       message: null,
     })),
     cancellable: true,
+    missingColdFiles: [],
     ...overrides,
   };
 }

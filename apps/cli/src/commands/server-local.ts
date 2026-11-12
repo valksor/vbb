@@ -11,16 +11,16 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { readBbAppRuntimeFile } from "@bb/config/app-runtime-file";
 import {
   type BbAppManagedConfig,
   formatBbAppConfigPath,
   parseBbAppManagedConfig,
 } from "@bb/config/bb-app-managed-config";
 import { parseDataDirEnvValue, resolveProdDataDir } from "@bb/config/runtime";
-import { isProcessRunning } from "@bb/config/verified-process-stop";
+import { assertNoRunningBb } from "@bb/config/running-bb-guard";
 import { fetchServerHealth, serverHealthUrl } from "@bb/host-daemon-contract";
 import {
+  type ServerArchiveMissingColdFile,
   assertServerArchiveFormat,
   extractServerArchive,
   installImportedServerFiles,
@@ -173,6 +173,7 @@ export interface ServerImportResult {
   sourceDataDir: string;
   sourceServerHostId: string | null;
   importedEntries: string[];
+  missingColdFiles: ServerArchiveMissingColdFile[];
   rolledBackInterruptedImport: boolean;
 }
 
@@ -216,15 +217,6 @@ async function assertNoServerDatabase(dataDir: string): Promise<void> {
   if (await pathExists(join(dataDir, SERVER_DATABASE_FILE_NAME))) {
     throw new Error(
       `${dataDir} already has a bb server database (${SERVER_DATABASE_FILE_NAME}). Import into a data directory without a server, such as --data-dir ~/.bb-imported.`,
-    );
-  }
-}
-
-async function assertNoRunningBb(dataDir: string): Promise<void> {
-  const runtime = await readBbAppRuntimeFile(dataDir);
-  if (runtime !== null && isProcessRunning(runtime.pid)) {
-    throw new Error(
-      `bb is running from ${dataDir} (pid ${String(runtime.pid)}). Stop it with ${BRAND_CLI} stop or quit the desktop app, then try again.`,
     );
   }
 }
@@ -348,6 +340,7 @@ export async function importServerArchive(
       sourceDataDir: manifest.sourceDataDir,
       sourceServerHostId: manifest.sourceServerHostId,
       importedEntries: installed.importedEntries,
+      missingColdFiles: manifest.missingColdFiles ?? [],
       rolledBackInterruptedImport: interruptedImport,
     };
   } finally {

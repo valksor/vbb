@@ -13,6 +13,18 @@ type VerifyOutcome =
   | { bytes: number; digest: string; ok: true }
   | { message: string; ok: false };
 
+export class ColdArchiveVerifierError extends Error {}
+
+const DEFAULT_STALL_MS = 30_000;
+const DEFAULT_HEARTBEAT_MS = 1_000;
+const POLL_MS = 100;
+
+export interface ColdArchiveVerifyOptions {
+  heartbeatMs?: number;
+  stallMs?: number;
+  workerSource?: string;
+}
+
 const VERIFY_WORKER_SOURCE = `
 const { workerData } = require("node:worker_threads");
 const { createReadStream } = require("node:fs");
@@ -32,12 +44,18 @@ async function digestOf(path) {
   return { bytes, digest: hash.digest("hex"), ok: true };
 }
 
+const heartbeat = setInterval(() => {
+  Atomics.add(workerData.heartbeat, 0, 1);
+  Atomics.notify(workerData.heartbeat, 0);
+}, workerData.heartbeatMs);
+
 digestOf(workerData.path)
   .catch((error) => ({
     message: error instanceof Error ? error.message : String(error),
     ok: false,
   }))
   .then((outcome) => {
+    clearInterval(heartbeat);
     workerData.port.postMessage(outcome);
     Atomics.store(workerData.signal, 0, 1);
     Atomics.notify(workerData.signal, 0);
@@ -56,22 +74,48 @@ function isVerifyOutcome(value: unknown): value is VerifyOutcome {
     : "message" in value && typeof value.message === "string";
 }
 
-function decompressedDigestSync(path: string): VerifyOutcome {
+function decompressedDigestSync(
+  path: string,
+  options: ColdArchiveVerifyOptions,
+): VerifyOutcome {
+  const stallMs = options.stallMs ?? DEFAULT_STALL_MS;
   const signal = new Int32Array(new SharedArrayBuffer(4));
+  const heartbeat = new Int32Array(new SharedArrayBuffer(4));
   const { port1, port2 } = new MessageChannel();
-  const worker = new Worker(VERIFY_WORKER_SOURCE, {
+  const worker = new Worker(options.workerSource ?? VERIFY_WORKER_SOURCE, {
     eval: true,
     transferList: [port2],
-    workerData: { path, port: port2, signal },
+    workerData: {
+      heartbeat,
+      heartbeatMs: options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS,
+      path,
+      port: port2,
+      signal,
+    },
   });
+  worker.on("error", () => undefined);
   try {
-    Atomics.wait(signal, 0, 0);
+    let lastBeat = 0;
+    let lastBeatAt = performance.now();
+    while (Atomics.wait(signal, 0, 0, POLL_MS) === "timed-out") {
+      const current = Atomics.load(heartbeat, 0);
+      if (current !== lastBeat) {
+        lastBeat = current;
+        lastBeatAt = performance.now();
+      } else if (performance.now() - lastBeatAt >= stallMs) {
+        throw new ColdArchiveVerifierError(
+          `the verifier worker sent no heartbeat for ${String(Math.round(stallMs / 1000))} seconds; it may have crashed, run out of memory, or stopped responding`,
+        );
+      }
+    }
     const received = receiveMessageOnPort(port1);
     if (received === undefined) {
-      return { message: "the verifier returned no result", ok: false };
+      throw new ColdArchiveVerifierError("the verifier returned no result");
     }
     if (!isVerifyOutcome(received.message)) {
-      return { message: "the verifier returned an invalid result", ok: false };
+      throw new ColdArchiveVerifierError(
+        "the verifier returned an invalid result",
+      );
     }
     return received.message;
   } finally {
@@ -83,8 +127,9 @@ function decompressedDigestSync(path: string): VerifyOutcome {
 export function verifyColdArchiveDigestSync(
   path: string,
   expected: ColdArchiveDigestExpectation,
+  options: ColdArchiveVerifyOptions = {},
 ): void {
-  const outcome = decompressedDigestSync(path);
+  const outcome = decompressedDigestSync(path, options);
   if (!outcome.ok) {
     throw new Error(`could not be decompressed: ${outcome.message}`);
   }

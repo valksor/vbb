@@ -13,6 +13,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  rmdirSync,
   statSync,
   statfsSync,
   writeFileSync,
@@ -29,6 +30,8 @@ import {
   isDbBackupBundleFilePath,
   parseDbBackupBundleManifest,
   type DbBackupBundleFile,
+  type DbBackupColdFileGapReason,
+  type DbBackupMissingColdFile,
 } from "@bb/config/db-backup-bundle";
 import {
   BACKUP_SUFFIX,
@@ -36,6 +39,7 @@ import {
   PINNED_PREFIX,
   ROLLING_PREFIX,
   clearDbBackupInProgress,
+  describeDbRestoreBlockingStart,
   formatDbBackupsDir,
   formatUtcStamp,
   listDbBackupNamesInUse,
@@ -56,7 +60,11 @@ import {
   readColdArchiveReferences,
   type ColdArchiveReference,
 } from "./cold-archive-references.fork.js";
-import { verifyColdArchiveDigestSync } from "./cold-archive-verify.fork.js";
+import {
+  ColdArchiveVerifierError,
+  verifyColdArchiveDigestSync,
+  type ColdArchiveVerifyOptions,
+} from "./cold-archive-verify.fork.js";
 import type { DbConnection } from "./connection.js";
 import { isMarkerOnlyPublicMigration } from "./migrate.fork.js";
 import {
@@ -77,6 +85,8 @@ export interface MigrationBackupContext {
 }
 
 export interface MigrationBackupDeps {
+  afterColdFileRead?: (relativePath: string) => void;
+  coldArchiveVerify?: ColdArchiveVerifyOptions;
   availableBytes?: (directory: string) => number;
   now?: () => Date;
   sourceBytes?: (databasePath: string) => number;
@@ -315,10 +325,14 @@ function coldFileFailure(
   );
 }
 
+type ColdSource =
+  | { kind: "file"; source: string }
+  | { kind: "gap"; reason: DbBackupColdFileGapReason };
+
 function resolveColdSource(
   dataDir: string,
   reference: ColdArchiveReference,
-): string {
+): ColdSource {
   const relativePath = reference.relativePath;
   if (
     relativePath === DB_BACKUP_BUNDLE_DATABASE_PATH ||
@@ -337,19 +351,19 @@ function resolveColdSource(
       "code" in error &&
       error.code === "ENOENT"
     ) {
-      throw coldFileFailure(reference, "is missing");
+      return { kind: "gap", reason: "missing" };
     }
     throw error;
   }
   if (!stats.isFile()) {
-    throw coldFileFailure(reference, "is not a regular file");
+    return { kind: "gap", reason: "not_regular_file" };
   }
   const root = realpathSync(join(dataDir, DB_BACKUP_BUNDLE_COLD_HISTORY_DIR));
   const parent = realpathSync(dirname(source));
   if (parent !== root && !parent.startsWith(`${root}${sep}`)) {
     throw coldFileFailure(reference, "is outside the cold-history directory");
   }
-  return source;
+  return { kind: "file", source };
 }
 
 function readColdReferencesFromFile(path: string): ColdArchiveReference[] {
@@ -367,30 +381,64 @@ function coldFilesBytes(
 ): number {
   let total = 0;
   for (const reference of references) {
-    total += statSync(resolveColdSource(dataDir, reference)).size;
+    const source = resolveColdSource(dataDir, reference);
+    if (source.kind === "file") {
+      total += statSync(source.source).size;
+    }
   }
   return total;
 }
+
+function closeDescriptors(...descriptors: (number | undefined)[]): void {
+  const failures: unknown[] = [];
+  for (const descriptor of descriptors) {
+    if (descriptor === undefined) {
+      continue;
+    }
+    try {
+      closeSync(descriptor);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) {
+    throw failures[0];
+  }
+}
+
+type ColdCopyOutcome =
+  | { file: DbBackupBundleFile; kind: "copied" }
+  | { kind: "gap"; reason: DbBackupColdFileGapReason };
 
 function copyColdFile(
   dataDir: string,
   bundleDirectory: string,
   reference: ColdArchiveReference,
   directories: Set<string>,
-): DbBackupBundleFile {
-  const source = resolveColdSource(dataDir, reference);
-  const destination = join(bundleDirectory, ...reference.relativePath.split("/"));
+  afterColdFileRead: ((relativePath: string) => void) | undefined,
+): ColdCopyOutcome {
+  const resolved = resolveColdSource(dataDir, reference);
+  if (resolved.kind === "gap") {
+    return resolved;
+  }
+  const source = resolved.source;
+  const destination = join(
+    bundleDirectory,
+    ...reference.relativePath.split("/"),
+  );
   const sourceSize = statSync(source).size;
   const root = join(bundleDirectory, DB_BACKUP_BUNDLE_COLD_HISTORY_DIR);
   mkdirSync(dirname(destination), { mode: 0o700, recursive: true });
   directories.add(root);
   directories.add(dirname(destination));
   const hash = createHash("sha256");
-  const input = openSync(source, "r");
-  const output = openSync(destination, "wx", 0o600);
   const buffer = Buffer.allocUnsafe(COPY_CHUNK_BYTES);
   let size = 0;
+  let input: number | undefined;
+  let output: number | undefined;
   try {
+    input = openSync(source, "r");
+    output = openSync(destination, "wx", 0o600);
     for (;;) {
       const read = readSync(input, buffer, 0, buffer.length, null);
       if (read === 0) {
@@ -402,37 +450,77 @@ function copyColdFile(
     }
     fsyncSync(output);
   } finally {
-    closeSync(input);
-    closeSync(output);
+    closeDescriptors(input, output);
   }
+  afterColdFileRead?.(reference.relativePath);
   if (size !== sourceSize || statSync(source).size !== sourceSize) {
     throw coldFileFailure(reference, "changed while it was being copied");
   }
   return {
-    path: reference.relativePath,
-    sha256: hash.digest("hex"),
-    size,
+    file: {
+      path: reference.relativePath,
+      sha256: hash.digest("hex"),
+      size,
+    },
+    kind: "copied",
   };
 }
 
-function verifyCopiedColdFile(
-  bundleDirectory: string,
+function verifyColdFileAt(
+  path: string,
   reference: ColdArchiveReference,
-): void {
+  options: ColdArchiveVerifyOptions | undefined,
+): boolean {
   try {
-    verifyColdArchiveDigestSync(
-      join(bundleDirectory, ...reference.relativePath.split("/")),
-      reference,
-    );
+    verifyColdArchiveDigestSync(path, reference, options);
+    return true;
   } catch (error) {
-    throw coldFileFailure(
-      reference,
-      error instanceof Error ? error.message : String(error),
-    );
+    if (error instanceof ColdArchiveVerifierError) {
+      throw coldFileFailure(reference, error.message);
+    }
+    return false;
   }
 }
 
+function isColdSourceIntact(
+  dataDir: string,
+  reference: ColdArchiveReference,
+  options: ColdArchiveVerifyOptions | undefined,
+): boolean {
+  const source = resolveColdSource(dataDir, reference);
+  return (
+    source.kind === "file" &&
+    verifyColdFileAt(source.source, reference, options)
+  );
+}
+
+function discardCopiedColdFile(
+  bundleDirectory: string,
+  reference: ColdArchiveReference,
+  directories: Set<string>,
+): void {
+  const path = join(bundleDirectory, ...reference.relativePath.split("/"));
+  rmSync(path, { force: true });
+  const parent = dirname(path);
+  if (readdirSync(parent).length === 0) {
+    rmdirSync(parent);
+    directories.delete(parent);
+  }
+}
+
+const GAP_REASON_TEXT: Record<DbBackupColdFileGapReason, string> = {
+  digest_mismatch: "does not match its recorded digest",
+  missing: "is missing",
+  not_regular_file: "is not a regular file",
+};
+
+function describeColdFileGap(gap: DbBackupMissingColdFile): string {
+  return `Cold history for thread ${gap.threadId} (${gap.path}) ${GAP_REASON_TEXT[gap.reason]}. This backup does not contain it, so that thread's history cannot be restored from this backup.`;
+}
+
 function writeBundle(args: {
+  afterColdFileRead: ((relativePath: string) => void) | undefined;
+  coldArchiveVerify: ColdArchiveVerifyOptions | undefined;
   dataDir: string;
   db: DbConnection;
   finalPath: string;
@@ -441,6 +529,7 @@ function writeBundle(args: {
   sourceBytes: number;
   vacuumInto: (db: DbConnection, targetPath: string) => void;
   verifyBackup: (path: string) => void;
+  warn: (message: string) => void;
 }): void {
   const partialPath = `${args.finalPath}${PARTIAL_SUFFIX}`;
   const databasePath = join(partialPath, DB_BACKUP_BUNDLE_DATABASE_PATH);
@@ -456,17 +545,61 @@ function writeBundle(args: {
     args.vacuumInto(args.db, databasePath);
     const references = readColdReferencesFromFile(databasePath);
     const directories = new Set<string>();
-    const coldFiles = references.map((reference) =>
-      copyColdFile(args.dataDir, partialPath, reference, directories),
-    );
+    const coldFiles: DbBackupBundleFile[] = [];
+    const missingColdFiles: DbBackupMissingColdFile[] = [];
+    const gapOf = (
+      reference: ColdArchiveReference,
+      reason: DbBackupColdFileGapReason,
+    ): DbBackupMissingColdFile => ({
+      path: reference.relativePath,
+      reason,
+      threadId: reference.threadId,
+    });
+    const copiedReferences: ColdArchiveReference[] = [];
+    for (const reference of references) {
+      const outcome = copyColdFile(
+        args.dataDir,
+        partialPath,
+        reference,
+        directories,
+        args.afterColdFileRead,
+      );
+      if (outcome.kind === "gap") {
+        missingColdFiles.push(gapOf(reference, outcome.reason));
+        continue;
+      }
+      coldFiles.push(outcome.file);
+      copiedReferences.push(reference);
+    }
     writeDbBackupProgress(args.dataDir, { ...progress, phase: "verifying" });
     args.verifyBackup(databasePath);
     for (const suffix of PARTIAL_SIDECAR_SUFFIXES) {
       rmSync(`${databasePath}${suffix}`, { force: true });
     }
     fsyncFile(databasePath);
-    for (const reference of references) {
-      verifyCopiedColdFile(partialPath, reference);
+    for (const reference of copiedReferences) {
+      if (
+        !verifyColdFileAt(
+          join(partialPath, ...reference.relativePath.split("/")),
+          reference,
+          args.coldArchiveVerify,
+        )
+      ) {
+        if (
+          isColdSourceIntact(args.dataDir, reference, args.coldArchiveVerify)
+        ) {
+          throw coldFileFailure(
+            reference,
+            "was damaged while it was copied into the backup, but the file in the data directory is intact. Run the backup again",
+          );
+        }
+        discardCopiedColdFile(partialPath, reference, directories);
+        coldFiles.splice(
+          coldFiles.findIndex((file) => file.path === reference.relativePath),
+          1,
+        );
+        missingColdFiles.push(gapOf(reference, "digest_mismatch"));
+      }
     }
     const manifest = parseDbBackupBundleManifest({
       createdAt: args.now().toISOString(),
@@ -476,6 +609,7 @@ function writeBundle(args: {
       ],
       format: DB_BACKUP_BUNDLE_FORMAT,
       migrationTag: args.migrationTag,
+      missingColdFiles,
       version: DB_BACKUP_BUNDLE_VERSION,
     });
     const manifestPath = join(partialPath, DB_BACKUP_BUNDLE_MANIFEST_NAME);
@@ -490,6 +624,9 @@ function writeBundle(args: {
     fsyncDirectory(partialPath);
     renameSync(partialPath, args.finalPath);
     fsyncDirectory(dirname(args.finalPath));
+    for (const gap of manifest.missingColdFiles) {
+      args.warn(describeColdFileGap(gap));
+    }
   } catch (error) {
     rmSync(partialPath, { force: true, recursive: true });
     throw error;
@@ -512,6 +649,10 @@ export function backupBeforeMigrate(
     return NOOP_HANDLE;
   }
   const dataDir = dirname(databasePath);
+  const liveRestore = describeDbRestoreBlockingStart(dataDir);
+  if (liveRestore !== null) {
+    throw new Error(liveRestore);
+  }
   const directory = formatDbBackupsDir(dataDir);
   const analysis = analyzePendingMigrations(db, context);
   if (!analysis.pending) {
@@ -524,6 +665,8 @@ export function backupBeforeMigrate(
     removePartialFiles(dataDir, directory);
     const existing = listDbBackups(dataDir);
     const hasPinned = existing.some((entry) => entry.kind === "pinned");
+    const warn =
+      deps.warn ?? ((message: string) => process.stderr.write(`${message}\n`));
     const now = deps.now ?? (() => new Date());
     const vacuumInto = deps.vacuumInto ?? defaultVacuumInto;
     const verifyBackup = deps.verifyBackup ?? verifyBackupFile;
@@ -547,6 +690,8 @@ export function backupBeforeMigrate(
       const finalPath = join(directory, name);
       if (format === "bundle") {
         writeBundle({
+          afterColdFileRead: deps.afterColdFileRead,
+          coldArchiveVerify: deps.coldArchiveVerify,
           dataDir,
           db,
           finalPath,
@@ -555,6 +700,7 @@ export function backupBeforeMigrate(
           sourceBytes,
           vacuumInto,
           verifyBackup,
+          warn,
         });
       } else {
         writeBackup({
@@ -578,8 +724,6 @@ export function backupBeforeMigrate(
     }
     const keptEntry: DbBackupEntry = kept;
     writeDbBackupInProgress(directory, keptEntry.name);
-    const warn =
-      deps.warn ?? ((message: string) => process.stderr.write(`${message}\n`));
     return {
       complete() {
         try {

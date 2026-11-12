@@ -67,6 +67,7 @@ function startedMove(): ServerMoveStatus {
       message: null,
     })),
     cancellable: true,
+    missingColdFiles: [],
   };
 }
 

@@ -4,6 +4,7 @@ import {
   type ClientConfig,
 } from "@bb/config/client-config";
 import { findServerUsingDataDir } from "@bb/config/admin-socket-fork";
+import { describeDbRestoreBlockingStart } from "@bb/config/db-backups";
 import { BRAND_CLI, isVbbCliPath } from "@bb/config/brand";
 import {
   createDbBackupWatcher,
@@ -118,6 +119,12 @@ export async function refuseWhenPortsHeldByOthers(args: {
   }
   if (probe === "vbb") {
     return false;
+  }
+  const restoring = describeDbRestoreBlockingStart(args.context.dataDir);
+  if (restoring !== null) {
+    process.stderr.write(`${restoring}\n`);
+    process.exitCode = 1;
+    return true;
   }
   const dataDirInUse = await findServerUsingDataDir(args.context.dataDir);
   if (dataDirInUse !== null) {

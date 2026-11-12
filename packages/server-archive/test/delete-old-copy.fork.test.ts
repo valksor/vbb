@@ -47,6 +47,28 @@ describe("deleting the old server copy", () => {
     expect(await readdir(stateDir)).toEqual(["host-daemon.json"]);
   });
 
+  it("also deletes the restore rollback and staging copies, and leaves other directories alone", async () => {
+    const dataDir = await makeTempDir("vbb-old-copy-");
+    await writeFile(path.join(dataDir, "bb.db"), "database");
+    for (const name of [
+      "db-restore-rollback-20260101T000000Z-abc123",
+      "db-restore-staging-20260101T000000Z-abc123",
+    ]) {
+      await mkdir(path.join(dataDir, name, "cold-history"), {
+        recursive: true,
+      });
+      await writeFile(path.join(dataDir, name, "bb.db"), "previous database");
+    }
+    await mkdir(path.join(dataDir, "attachments"), { recursive: true });
+
+    await deleteOldServerCopy(dataDir, movedFile(["bb.db"]));
+
+    expect(await readdir(dataDir)).toEqual([
+      "attachments",
+      "server-moved.json",
+    ]);
+  });
+
   it("succeeds when there are no database backups", async () => {
     const dataDir = await makeTempDir("vbb-old-copy-");
     await writeFile(path.join(dataDir, "bb.db"), "database");

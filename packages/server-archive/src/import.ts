@@ -158,6 +158,17 @@ async function assertNoServerData(dataDir: string): Promise<void> {
       );
     }
   }
+  const coldHistoryPath = join(dataDir, COLD_HISTORY_DIR_NAME);
+  const coldHistory = await lstatOrNull(coldHistoryPath);
+  if (
+    coldHistory !== null &&
+    (!coldHistory.isDirectory() || (await readdir(coldHistoryPath)).length > 0)
+  ) {
+    throw new ServerArchiveError(
+      "server_data_exists",
+      `${coldHistoryPath} already exists and is not empty`,
+    );
+  }
 }
 
 async function assertStagedFiles(

@@ -15,6 +15,7 @@ import {
 } from "../helpers/command-output-harness.js";
 import type { CommandRegistrar } from "../helpers/command-output-harness.js";
 import { registerServerCommands } from "../../commands/server.js";
+import { followServerMove } from "../../commands/server-move.js";
 
 const sleepMock = vi.hoisted(() => vi.fn(async () => undefined));
 
@@ -101,6 +102,7 @@ function moveStatus(
       (id) => steps[id] ?? { id, status: "pending", message: null },
     ),
     cancellable: state === "preparing",
+    missingColdFiles: [],
     ...overrides,
   };
 }
@@ -770,6 +772,58 @@ describe("vbb server move status and cancel", () => {
     expect(payloads.at(-1)).toBe("Cancel it with vbb server move cancel.");
   });
 
+  it("status lists each thread whose cold history is not in the move, with the path, the reason and the next step", async () => {
+    stubServerApi({
+      "v1.server.move.$get": vi.fn(async () =>
+        statusResponse(
+          moveStatus(
+            "preparing",
+            { export: step("export", "done", "Exported 12 MB") },
+            {
+              missingColdFiles: [
+                {
+                  path: "cold-history/thr_a/a.jsonl.gz",
+                  reason: "not_regular_file",
+                  threadId: "thr_a",
+                },
+              ],
+            },
+          ),
+        ),
+      ),
+    });
+
+    await runCommand(["server", "move", "status"], register);
+
+    const payloads = collectLogPayloads(vi.mocked(console.log));
+    const header = payloads.indexOf(
+      "1 thread has cold history that is lost and not in this archive:",
+    );
+    expect(header).toBeGreaterThan(0);
+    expect(payloads[header + 1]).toContain("thr_a");
+    expect(payloads[header + 1]).toContain("cold-history/thr_a/a.jsonl.gz");
+    expect(payloads[header + 1]).toContain("is not a regular file");
+    expect(payloads[header + 1]).toContain(
+      "Delete the thread, or keep it as it is",
+    );
+  });
+
+  it("status prints no cold history lines when nothing is missing", async () => {
+    stubServerApi({
+      "v1.server.move.$get": vi.fn(async () =>
+        statusResponse(moveStatus("preparing")),
+      ),
+    });
+
+    await runCommand(["server", "move", "status"], register);
+
+    expect(
+      collectLogPayloads(vi.mocked(console.log)).filter((line) =>
+        line.includes("cold history"),
+      ),
+    ).toEqual([]);
+  });
+
   it("status --json passes the subcommand's own flag through to JSON output", async () => {
     const response = statusResponse(null);
     stubServerApi({ "v1.server.move.$get": vi.fn(async () => response) });
@@ -931,5 +985,56 @@ describe("vbb server move status and cancel", () => {
     expect(collectLogPayloads(vi.mocked(console.error))).toEqual([
       "Error: HTTP 409: The move can't be cancelled after the switch starts",
     ]);
+  });
+});
+
+describe("following a server move whose export left cold history out", () => {
+  const gap = {
+    path: "cold-history/thr_a/a.jsonl.gz",
+    reason: "missing" as const,
+    threadId: "thr_a",
+  };
+
+  it("reports each lost thread once, with the next step", async () => {
+    const report = vi.fn();
+
+    const outcome = await followServerMove({
+      initial: moveStatus(
+        "completed",
+        { export: step("export", "done") },
+        { missingColdFiles: [gap] },
+      ),
+      report,
+      sdk: {} as Parameters<typeof followServerMove>[0]["sdk"],
+      signal: new AbortController().signal,
+    });
+
+    expect(outcome.kind).toBe("moved");
+    const lines = report.mock.calls.map((call) => String(call[0]));
+    expect(lines).toContain(
+      "1 thread has cold history that is lost and not in this archive:",
+    );
+    expect(
+      lines.filter(
+        (line) =>
+          line.includes("thr_a") &&
+          line.includes("Delete the thread, or keep it as it is"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("reports nothing about cold history when the export had no gaps", async () => {
+    const report = vi.fn();
+
+    await followServerMove({
+      initial: moveStatus("completed", { export: step("export", "done") }),
+      report,
+      sdk: {} as Parameters<typeof followServerMove>[0]["sdk"],
+      signal: new AbortController().signal,
+    });
+
+    expect(
+      report.mock.calls.filter((call) => String(call[0]).includes("cold")),
+    ).toEqual([]);
   });
 });

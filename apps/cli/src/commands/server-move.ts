@@ -4,12 +4,14 @@ import {
   type ServerMoveMode,
   type ServerMoveStepId,
 } from "@bb/domain";
+import { describeMissingColdFile } from "@bb/server-archive";
 import { BbHttpError, type BbSdk } from "@bb/sdk";
 import {
   serverMoveCheckItemSchema,
   type ServerMoveCheckItem,
   type ServerMoveCheckResponse,
   type ServerMoveCheckSeverity,
+  type ServerMoveMissingColdFile,
   type ServerMoveState,
   type ServerMoveStatus,
   type ServerMoveStatusResponse,
@@ -71,6 +73,23 @@ export interface FollowServerMoveArgs {
   initial: ServerMoveStatus;
   signal: AbortSignal;
   report: (line: string) => void;
+}
+
+export function formatMissingColdFileLines(
+  gaps: readonly ServerMoveMissingColdFile[],
+  total: number = gaps.length,
+): string[] {
+  if (gaps.length === 0) return [];
+  const lines = [
+    `${String(total)} ${total === 1 ? "thread has" : "threads have"} cold history that is lost and not in this archive:`,
+    ...gaps.map((gap) => `  - ${describeMissingColdFile(gap)}`),
+  ];
+  if (total > gaps.length) {
+    lines.push(
+      `  ... and ${String(total - gaps.length)} more. The archive manifest lists all of them, and ${BRAND_CLI} server import prints them.`,
+    );
+  }
+  return lines;
 }
 
 export function serverMoveStepLabel(
@@ -237,8 +256,15 @@ export async function followServerMove(
   const reported = new Map<ServerMoveStepId, string>();
   let status = args.initial;
   let consecutiveFailures = 0;
+  let reportedGaps = false;
   for (;;) {
     reportStepChanges(status, reported, args.report);
+    if (!reportedGaps && status.missingColdFiles.length > 0) {
+      reportedGaps = true;
+      for (const line of formatMissingColdFileLines(status.missingColdFiles)) {
+        args.report(line);
+      }
+    }
     if (status.state === "completed") return { kind: "moved", status };
     if (status.state === "recovery_required") {
       return { kind: "recovery", status };
@@ -305,6 +331,9 @@ export function printServerMoveStatus(status: ServerMoveStatus): void {
     console.log(
       `  ${STEP_STATUS_LABELS[step.status].padEnd(8)} ${serverMoveStepLabel(step.id, status.targetHostName)}${formatStepMessage(step)}`,
     );
+  }
+  for (const line of formatMissingColdFileLines(status.missingColdFiles)) {
+    console.log(line);
   }
   if (status.state === "recovery_required") {
     console.log("");

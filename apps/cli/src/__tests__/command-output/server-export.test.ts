@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  encodeServerExportMissingColdFiles,
+  type ServerMoveMissingColdFile,
+} from "@bb/server-contract";
 import { makeTempDir } from "@bb/test-helpers";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -123,9 +127,60 @@ describe("bb server export", () => {
       path: outPath,
       sizeBytes: 2 + 1024 * 1024,
       sha256,
+      missingColdFileCount: 0,
+      missingColdFiles: [],
       warning: UNENCRYPTED_EXPORT_WARNING,
     });
     expect(collectLogPayloads(vi.mocked(console.error))).toEqual([]);
+  });
+
+  it("prints each thread whose cold history is not in the export, with the path, the reason and the next step", async () => {
+    const dir = await makeTempDir();
+    const outPath = join(dir, "backup.tar.gz");
+    const chunks = [Buffer.from([0x1f, 0x8b]), Buffer.from("tail")];
+    const gaps: ServerMoveMissingColdFile[] = [
+      {
+        path: "cold-history/thr_a/a.jsonl.gz",
+        reason: "missing",
+        threadId: "thr_a",
+      },
+      {
+        path: "cold-history/thr_b/b.jsonl.gz",
+        reason: "digest_mismatch",
+        threadId: "thr_b",
+      },
+    ];
+    stubServerApi({
+      "v1.server.export.$post": vi.fn(
+        async () =>
+          new Response(streamOf(chunks), {
+            status: 200,
+            headers: {
+              "content-disposition":
+                'attachment; filename="bb-server-2026-09-15.tar.gz"',
+              "x-bb-archive-missing-cold-file-count": "3",
+              "x-bb-archive-missing-cold-files":
+                encodeServerExportMissingColdFiles(gaps),
+              "x-bb-archive-sha256": sha256Of(chunks),
+            },
+          }),
+      ),
+    });
+
+    await runCommand(["server", "export", "--out", outPath], register);
+
+    const errors = collectLogPayloads(vi.mocked(console.error));
+    expect(errors[0]).toBe(
+      "3 threads have cold history that is lost and not in this archive:",
+    );
+    expect(errors[1]).toContain("thr_a");
+    expect(errors[1]).toContain("cold-history/thr_a/a.jsonl.gz");
+    expect(errors[1]).toContain("is missing");
+    expect(errors[1]).toContain("Delete the thread, or keep it as it is");
+    expect(errors[2]).toContain("thr_b");
+    expect(errors[2]).toContain("does not match its recorded digest");
+    expect(errors[3]).toContain("and 1 more");
+    expect(errors[4]).toBe(UNENCRYPTED_EXPORT_WARNING);
   });
 
   it("refuses to keep an export whose bytes do not match the server's digest", async () => {

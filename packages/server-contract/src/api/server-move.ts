@@ -33,6 +33,44 @@ export const serverMoveStateSchema = z.enum([
 ]);
 export type ServerMoveState = z.infer<typeof serverMoveStateSchema>;
 
+export const serverMoveMissingColdFileSchema = z
+  .object({
+    path: z.string().min(1),
+    reason: z.enum(["digest_mismatch", "missing", "not_regular_file"]),
+    threadId: z.string().min(1),
+  })
+  .strict();
+export type ServerMoveMissingColdFile = z.infer<
+  typeof serverMoveMissingColdFileSchema
+>;
+
+export const SERVER_EXPORT_MISSING_COLD_FILES_HEADER =
+  "x-bb-archive-missing-cold-files";
+export const SERVER_EXPORT_MISSING_COLD_FILE_COUNT_HEADER =
+  "x-bb-archive-missing-cold-file-count";
+export const SERVER_EXPORT_MISSING_COLD_FILES_HEADER_LIMIT = 20;
+
+export function encodeServerExportMissingColdFiles(
+  gaps: readonly ServerMoveMissingColdFile[],
+): string {
+  return encodeURIComponent(
+    JSON.stringify(
+      gaps.slice(0, SERVER_EXPORT_MISSING_COLD_FILES_HEADER_LIMIT),
+    ),
+  );
+}
+
+export function decodeServerExportMissingColdFiles(
+  value: string | null,
+): ServerMoveMissingColdFile[] {
+  if (value === null) {
+    return [];
+  }
+  return z
+    .array(serverMoveMissingColdFileSchema)
+    .parse(JSON.parse(decodeURIComponent(value)));
+}
+
 export const serverMoveStatusSchema = z
   .object({
     moveId: z.string().min(1),
@@ -53,6 +91,7 @@ export const serverMoveStatusSchema = z
       .nullable(),
     steps: z.array(serverMoveStepSchema),
     cancellable: z.boolean(),
+    missingColdFiles: z.array(serverMoveMissingColdFileSchema).default([]),
   })
   .strict();
 export type ServerMoveStatus = z.infer<typeof serverMoveStatusSchema>;

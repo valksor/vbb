@@ -42,6 +42,7 @@ import {
   printServerMoveCheck,
   printServerMoveCheckItems,
   printServerMoveRecovery,
+  formatMissingColdFileLines,
   printServerMoveStatus,
   printServerMoveStatusResponse,
   SERVER_MOVE_RECOVERY_EXIT_CODE,
@@ -398,18 +399,31 @@ export function registerServerCommands(
             outPath,
             expectedSha256: response.sha256,
           });
-          return { sizeBytes, sha256: response.sha256 };
+          return {
+            missingColdFileCount: response.missingColdFileCount,
+            missingColdFiles: response.missingColdFiles,
+            sizeBytes,
+            sha256: response.sha256,
+          };
         }, "Stopped the export.");
         const result = {
           path: outPath,
           sizeBytes: exported.sizeBytes,
           sha256: exported.sha256,
+          missingColdFileCount: exported.missingColdFileCount,
+          missingColdFiles: exported.missingColdFiles,
           warning: SERVER_EXPORT_UNENCRYPTED_WARNING,
         };
         if (outputJson(opts, result)) return;
         console.log(
           `Exported the bb server to ${outPath} (${formatServerDataSize(exported.sizeBytes)})`,
         );
+        for (const line of formatMissingColdFileLines(
+          exported.missingColdFiles,
+          exported.missingColdFileCount,
+        )) {
+          console.error(line);
+        }
         console.error(SERVER_EXPORT_UNENCRYPTED_WARNING);
       }),
     );
@@ -446,6 +460,11 @@ export function registerServerCommands(
         console.log(
           `Imported the bb server into ${dataDir} (${String(result.importedEntries.length)} files from ${result.sourceDataDir}, exported by bb ${result.bbVersion}).`,
         );
+        for (const line of formatMissingColdFileLines(
+          result.missingColdFiles,
+        )) {
+          console.error(line);
+        }
         console.log("");
         console.log(
           "Stop the original bb server before you start this one. Two servers holding the same bb connect credential take each other's tunnel.",

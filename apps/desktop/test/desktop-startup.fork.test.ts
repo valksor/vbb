@@ -4,6 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  clearDbBackupRestoring,
+  readOwnDbBackupRestoreOwner,
+  writeDbBackupRestoring,
+} from "@bb/config/db-backups";
+import {
   createDesktopDbBackupWatcher,
   formatDesktopPortConflict,
   refuseWhenAnotherServerUsesDataDir,
@@ -335,5 +340,28 @@ describe("refuseWhenAnotherServerUsesDataDir", () => {
     await writeFile(join(dataDir, "admin", "maintenance.sock"), "");
     expect(await refuseWhenAnotherServerUsesDataDir(dataDir)).toBeNull();
     expect(await refuseWhenAnotherServerUsesDataDir(null)).toBeNull();
+  });
+
+  it("refuses while a database backup restore is running, and starts once it has ended", async () => {
+    const dataDir = await makeDataDir();
+    writeDbBackupRestoring(dataDir, {
+      ...readOwnDbBackupRestoreOwner(),
+      installs: [],
+      moved: [],
+      name: "bb-pre-vbb-20260101T000000Z.bundle",
+      phase: "staging",
+      rollbackPath: join(dataDir, "db-restore-rollback-x"),
+      stagingPath: join(dataDir, "db-restore-staging-x"),
+    });
+
+    const refused = await refuseWhenAnotherServerUsesDataDir(dataDir);
+
+    expect(refused?.title).toBe(
+      "A database backup restore is using this data directory",
+    );
+    expect(refused?.details).toContain("bb-pre-vbb-20260101T000000Z.bundle");
+    expect(refused?.details).toContain("Wait for it to finish");
+    clearDbBackupRestoring(dataDir);
+    expect(await refuseWhenAnotherServerUsesDataDir(dataDir)).toBeNull();
   });
 });

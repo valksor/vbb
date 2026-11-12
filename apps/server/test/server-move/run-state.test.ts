@@ -120,6 +120,7 @@ function runFile(
         message: null,
       })),
       cancellable: state === "preparing",
+      missingColdFiles: [],
     },
     activationToken: "activation-token-0123456789",
     archiveExistingTargetServerData: false,

@@ -11,6 +11,7 @@ import {
   listDbBackupNamesInUse,
   listDbBackups,
   pruneDbBackups,
+  readOwnDbBackupRestoreOwner,
   writeDbBackupInProgress,
   writeDbBackupRestoring,
 } from "../src/db-backups.fork.js";
@@ -112,7 +113,15 @@ describe("listing and pruning with bundles", () => {
     const directory = await seedMixed(dataDir);
     await writeBundle(directory, NEWER_BUNDLE, 5);
     writeDbBackupInProgress(directory, ROLLING_BUNDLE);
-    writeDbBackupRestoring(dataDir, NEWER_BUNDLE);
+    writeDbBackupRestoring(dataDir, {
+      ...readOwnDbBackupRestoreOwner(),
+      installs: [],
+      moved: [],
+      name: NEWER_BUNDLE,
+      phase: "staging",
+      rollbackPath: join(dataDir, "db-restore-rollback-x"),
+      stagingPath: join(dataDir, "db-restore-staging-x"),
+    });
 
     expect([...listDbBackupNamesInUse(dataDir)].sort()).toEqual(
       [ROLLING_BUNDLE, NEWER_BUNDLE].sort(),
@@ -139,7 +148,15 @@ describe("listing and pruning with bundles", () => {
     const finished = spawnSync(process.execPath, ["-e", ""]);
     await writeFile(
       join(directory, "restoring.json"),
-      `${JSON.stringify({ name: ROLLING_BUNDLE, pid: finished.pid })}\n`,
+      `${JSON.stringify({
+        installs: [],
+        moved: [],
+        name: ROLLING_BUNDLE,
+        phase: "staging",
+        pid: finished.pid,
+        rollbackPath: join(dataDir, "db-restore-rollback-x"),
+        stagingPath: join(dataDir, "db-restore-staging-x"),
+      })}\n`,
     );
 
     expect([...listDbBackupNamesInUse(dataDir)]).toEqual([]);
@@ -161,11 +178,45 @@ describe("bundle manifest", () => {
     ],
     format: "bb-db-backup-bundle",
     migrationTag: "0163_cold",
+    missingColdFiles: [],
     version: 1,
   };
 
   it("accepts a bundle with the database and cold files", () => {
     expect(parseDbBackupBundleManifest(valid).files).toHaveLength(2);
+  });
+
+  it("reads a manifest written before gaps were recorded as having none", () => {
+    const { missingColdFiles: _gaps, ...older } = valid;
+
+    expect(parseDbBackupBundleManifest(older).missingColdFiles).toEqual([]);
+  });
+
+  it("accepts recorded gaps and rejects a gap for a file the bundle also lists", () => {
+    const gap = {
+      path: "cold-history/thr_2/b.jsonl.gz",
+      reason: "missing",
+      threadId: "thr_2",
+    };
+    expect(
+      parseDbBackupBundleManifest({ ...valid, missingColdFiles: [gap] })
+        .missingColdFiles,
+    ).toEqual([gap]);
+    expect(() =>
+      parseDbBackupBundleManifest({
+        ...valid,
+        missingColdFiles: [{ ...gap, path: valid.files[1]?.path }],
+      }),
+    ).toThrow(/both present and missing/u);
+    expect(() =>
+      parseDbBackupBundleManifest({
+        ...valid,
+        missingColdFiles: [{ ...gap, reason: "vanished" }],
+      }),
+    ).toThrow(/manifest is invalid/u);
+    expect(() =>
+      parseDbBackupBundleManifest({ ...valid, missingColdFiles: "none" }),
+    ).toThrow(/manifest is invalid/u);
   });
 
   it.each([

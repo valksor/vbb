@@ -297,3 +297,26 @@ waits up to 5 minutes. A history read answers HTTP 503 with
 `history_not_loaded` or `restore_in_progress` while it loads, `restore_failed`
 (retryable) or `history_unavailable` (permanent) when it cannot load. The
 existing delete-after policy of the Storage & retention plugin is separate.
+
+Backups include the cold files. With cold storage on, the database copy that
+vbb takes before a migrating start is a bundle directory
+(`<data dir>/vbb/db-backups/bb-pre-vbb-<time>.bundle` or
+`bb-<time>-<last migration>.bundle`) that holds `bb.db`, the cold files the
+copied database references, and a `manifest.json` with each file's size and
+sha256. A single `.db` file is not a complete backup of such a database, so a
+data directory with no cold files still gets the single file. `vbb maintenance
+db-backups list` shows both formats, and `vbb maintenance db-backups restore
+<name>` restores a bundle's database and cold files together into a stopped data
+directory. Server export includes the cold files too, and server import installs
+them with the database.
+
+Each pinned and each rolling bundle holds its own copy of the cold history, so
+while a rolling bundle exists cold history can use up to three times its size on
+disk. `vbb maintenance db-backups prune` removes the rolling bundle, and `prune
+--include-pinned` removes the pinned one; `prune --include-rollbacks` removes the
+`db-restore-rollback-*` copies that restores keep.
+
+Once cold storage has moved any history, do not open this data directory with an
+older vbb build or with bb Local. They do not know migrations 0160-0163, so they
+show cold threads as having no history, without an error. Restore a
+pre-activation `.db` backup only with this version or newer.

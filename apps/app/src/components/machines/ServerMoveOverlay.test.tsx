@@ -95,6 +95,7 @@ function move(overrides: Partial<ServerMoveStatus> = {}): ServerMoveStatus {
     error: null,
     steps: steps(),
     cancellable: true,
+    missingColdFiles: [],
     ...overrides,
   };
 }

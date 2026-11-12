@@ -140,6 +140,11 @@ function tarEntry(path: string, body: Buffer): Buffer {
 
 async function writeCraftedArchive(
   files: ReadonlyArray<{ path: string; body: string }>,
+  missingColdFiles?: ReadonlyArray<{
+    path: string;
+    reason: "digest_mismatch" | "missing" | "not_regular_file";
+    threadId: string;
+  }>,
 ): Promise<string> {
   const manifest = Buffer.from(
     JSON.stringify({
@@ -152,6 +157,7 @@ async function writeCraftedArchive(
       sourceDataDir: "/home/old/.bb",
       sourceServerHostId: "host-old-server",
       serverMoveExperiment: true,
+      ...(missingColdFiles === undefined ? {} : { missingColdFiles }),
       entries: files.map((file) => ({
         path: file.path,
         size: Buffer.byteLength(file.body),
@@ -290,6 +296,45 @@ describe("vbb server import", () => {
       `bb connect stays off in this copy until you run vbb server allow-connect --data-dir ${dataDir}.`,
       `Then start it with npx @valksor/vbb --data-dir ${dataDir}.`,
     ]);
+  });
+
+  it("prints each thread whose cold history the export did not contain, with the reason and the next step", async () => {
+    const dataDir = join(await makeDataDirParent(), "bb-data");
+    const archive = await writeCraftedArchive(
+      [{ path: "bb.db", body: "sqlite database" }],
+      [
+        {
+          path: "cold-history/thr_lost/lost.jsonl.gz",
+          reason: "missing",
+          threadId: "thr_lost",
+        },
+      ],
+    );
+
+    await runCommand(
+      ["server", "import", archive, "--data-dir", dataDir, "--yes"],
+      register,
+    );
+
+    const errors = collectLogPayloads(vi.mocked(console.error));
+    expect(errors[0]).toBe(
+      "1 thread has cold history that is lost and not in this archive:",
+    );
+    expect(errors[1]).toContain("thr_lost");
+    expect(errors[1]).toContain("cold-history/thr_lost/lost.jsonl.gz");
+    expect(errors[1]).toContain("is missing");
+    expect(errors[1]).toContain("Delete the thread, or keep it as it is");
+  });
+
+  it("prints no cold history warning for an export without gaps", async () => {
+    const dataDir = join(await makeDataDirParent(), "bb-data");
+
+    await runCommand(
+      ["server", "import", plainArchive, "--data-dir", dataDir, "--yes"],
+      register,
+    );
+
+    expect(collectLogPayloads(vi.mocked(console.error))).toEqual([]);
   });
 
   it("prints the import result as JSON", async () => {

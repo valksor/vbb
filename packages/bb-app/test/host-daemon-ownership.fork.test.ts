@@ -10,6 +10,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeBbAppRuntimeFile } from "@bb/config/app-runtime-file";
 import {
+  clearDbBackupRestoring,
+  readOwnDbBackupRestoreOwner,
+  writeDbBackupRestoring,
+} from "@bb/config/db-backups";
+import {
   isProcessRunning,
   stopVerifiedProcess,
   type VerifiedProcessOps,
@@ -336,6 +341,38 @@ describe("start guard", () => {
     expect(formatServerRefusal(38986, "win32")).toBe(
       "Another process on port 38986 is not a vbb server (find it with `Get-NetTCPConnection -LocalPort 38986`). Stop it first.",
     );
+  });
+
+  it("refuses while a database backup restore is running, and starts once it has ended", async () => {
+    const dataDir = await tempDir();
+    const closed = await listen({});
+    const port = closed.port;
+    servers.at(-1)?.close();
+    const errors: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      errors.push(String(chunk));
+      return true;
+    });
+    writeDbBackupRestoring(dataDir, {
+      ...readOwnDbBackupRestoreOwner(),
+      installs: [],
+      moved: [],
+      name: "bb-pre-vbb-20260101T000000Z.bundle",
+      phase: "staging",
+      rollbackPath: join(dataDir, "db-restore-rollback-x"),
+      stagingPath: join(dataDir, "db-restore-staging-x"),
+    });
+    const args = {
+      context: { daemonPort: port, dataDir, serverPort: port },
+      serverListenerUrl: `http://127.0.0.1:${port}`,
+    };
+
+    expect(await refuseWhenPortsHeldByOthers(args)).toBe(true);
+    expect(process.exitCode).toBe(1);
+    expect(errors.join("")).toContain("Wait for it to finish");
+    process.exitCode = undefined;
+    clearDbBackupRestoring(dataDir);
+    expect(await refuseWhenPortsHeldByOthers(args)).toBe(false);
   });
 
   it("lets a running vbb server through to the existing already-running flow", async () => {

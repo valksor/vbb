@@ -118,6 +118,16 @@
       "types": "./src/db-backups.fork.ts",
       "default": "./src/db-backups.fork.ts"
     },
+    "./db-backup-restore": {
+      "source": "./src/db-backup-restore.fork.ts",
+      "types": "./src/db-backup-restore.fork.ts",
+      "default": "./src/db-backup-restore.fork.ts"
+    },
+    "./running-bb-guard": {
+      "source": "./src/running-bb-guard.fork.ts",
+      "types": "./src/running-bb-guard.fork.ts",
+      "default": "./src/running-bb-guard.fork.ts"
+    },
     "./db-backup-bundle": {
       "source": "./src/db-backup-bundle.fork.ts",
       "types": "./src/db-backup-bundle.fork.ts",

@@ -355,7 +355,10 @@ skips the question), and `bb server unlock` recovers an old copy that stopped.
 
 `bb server export` writes a gzip archive to a 0600 file. The archive is not
 encrypted and holds the server's credentials and plugin secrets, so keep it
-private. `bb server import` works offline: it refuses a data directory that has
+private. When a thread's cold history file is missing or damaged, the export
+leaves it out and prints each such thread with its path, the reason, and the next
+step (`bb server move` and `bb server move status` print them too, and
+`bb server import` prints the ones in the archive). `bb server import` works offline: it refuses a data directory that has
 `bb.db` or a running bb and an export made by a newer bb or with the
 `serverMove` experiment off. Rerunning an interrupted import rolls it back
 first (`--json` reports `rolledBackInterruptedImport: true`). An imported

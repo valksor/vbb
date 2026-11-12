@@ -177,3 +177,22 @@ minutes). `bb thread unarchive THREAD_ID` on a cold thread restores the history
 first, waits up to 5 minutes, and then unarchives. Explicit retries of one
 thread are spaced at least 10 seconds apart, and a retry does nothing while the
 disk still lacks the space the restore needs.
+
+With cold storage on, the database copy that vbb takes before a migrating start
+is a bundle directory (`bb-pre-vbb-<time>.bundle` or
+`bb-<time>-<last migration>.bundle` in `<data dir>/vbb/db-backups/`) that holds
+the database, the cold files it references, and a manifest, not a single `.db`
+file. A `.db` file alone cannot restore such a database. `bb maintenance
+db-backups list` shows each copy's size and format (`bundle` or `legacy`), and
+`bb maintenance db-backups restore NAME` restores a bundle's database and cold
+files together into a stopped data directory, keeping the previous data in a
+`db-restore-rollback-*` directory (`bb maintenance db-backups list` shows it as
+kind `rollback`, and `prune --include-rollbacks` removes it). Server export and
+import carry the cold files too. Each pinned and rolling bundle holds its own copy
+of the cold history, so while a rolling bundle exists cold history can use up to
+three times its size on disk; `prune` and `prune --include-pinned` reclaim it.
+
+Once cold storage has moved any history, do not open the data directory with an
+older vbb build or with bb Local. They do not know migrations 0160-0163 and show
+cold threads as having no history, without an error. Restore a pre-activation
+`.db` backup only with this version or newer.

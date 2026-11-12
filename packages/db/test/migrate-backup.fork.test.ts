@@ -1,6 +1,8 @@
 import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,6 +16,7 @@ import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -22,7 +25,14 @@ import {
   writeDbBackupProgress,
 } from "@bb/config/db-backup-progress";
 import { parseDbBackupBundleManifest } from "@bb/config/db-backup-bundle";
-import { formatDbBackupsDir, listDbBackups } from "@bb/config/db-backups";
+import { restoreDbBackup } from "@bb/config/db-backup-restore";
+import {
+  clearDbBackupRestoring,
+  formatDbBackupsDir,
+  listDbBackups,
+  readOwnDbBackupRestoreOwner,
+  writeDbBackupRestoring,
+} from "@bb/config/db-backups";
 import { PERSONAL_PROJECT_ID } from "@bb/domain";
 import {
   coldThreadArchives,
@@ -558,16 +568,19 @@ describe("backup before migrating", () => {
     const dataDir = makeDataDir();
     const db = createUpstreamOnlyDatabase(dataDir);
     const directory = formatDbBackupsDir(dataDir);
-    mkdirSync(join(directory, "bb-20200101T000000Z-0001_old.db"), {
-      recursive: true,
-    });
+    mkdirSync(directory, { mode: 0o700, recursive: true });
+    writeFileSync(join(directory, "bb-20200101T000000Z-0001_old.db"), "old");
     const warnings: string[] = [];
 
     const handle = backupBeforeMigrate(db, context, {
       warn: (message) => warnings.push(message),
     });
-
-    expect(() => handle.complete()).not.toThrow();
+    chmodSync(directory, 0o500);
+    try {
+      expect(() => handle.complete()).not.toThrow();
+    } finally {
+      chmodSync(directory, 0o700);
+    }
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(
       `Could not clean up database backups in ${directory}`,
@@ -854,7 +867,9 @@ function dropLastForkMigration(db: DbConnection): void {
 function restoreLastForkMigration(db: DbConnection): void {
   const entry = FORK_ONLY_PUBLIC_MIGRATIONS.at(-1);
   db.$client
-    .prepare("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)")
+    .prepare(
+      "INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)",
+    )
     .run(entry?.hash, entry?.createdAt);
 }
 
@@ -864,7 +879,10 @@ function createPendingDatabaseWithColdHistory(dataDir: string): {
 } {
   const db = open(join(dataDir, "bb.db"));
   migrate(db);
-  const cold = [seedColdThread(db, dataDir, "a"), seedColdThread(db, dataDir, "b")];
+  const cold = [
+    seedColdThread(db, dataDir, "a"),
+    seedColdThread(db, dataDir, "b"),
+  ];
   dropLastForkMigration(db);
   return { cold, db };
 }
@@ -926,7 +944,9 @@ describe("backup bundles for databases with cold history", () => {
       expect(copy.pragma("quick_check")).toEqual([{ quick_check: "ok" }]);
       expect(
         copy
-          .prepare("SELECT relative_path FROM cold_thread_archives ORDER BY thread_id")
+          .prepare(
+            "SELECT relative_path FROM cold_thread_archives ORDER BY thread_id",
+          )
           .all()
           .map((row) => (row as { relative_path: string }).relative_path)
           .sort(),
@@ -935,7 +955,9 @@ describe("backup bundles for databases with cold history", () => {
       copy.close();
     }
     expect(statSync(bundlePath).mode & 0o777).toBe(0o700);
-    expect(statSync(join(bundlePath, "manifest.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(bundlePath, "manifest.json")).mode & 0o777).toBe(
+      0o600,
+    );
     expect(
       statSync(join(bundlePath, ...cold[0]!.relativePath.split("/"))).mode &
         0o777,
@@ -970,20 +992,53 @@ describe("backup bundles for databases with cold history", () => {
     expect(listDbBackups(dataDir)[0]?.format).toBe("legacy");
   });
 
+  function readBundleManifest(dataDir: string) {
+    const [name] = backupFiles(dataDir);
+    const bundlePath = join(formatDbBackupsDir(dataDir), name!);
+    return {
+      bundlePath,
+      manifest: parseDbBackupBundleManifest(
+        JSON.parse(readFileSync(join(bundlePath, "manifest.json"), "utf8")),
+      ),
+    };
+  }
+
+  it("records no gap for a fully intact dataset", () => {
+    const dataDir = makeDataDir();
+    const { db } = createPendingDatabaseWithColdHistory(dataDir);
+    const warnings: string[] = [];
+
+    backupBeforeMigrate(db, context, {
+      warn: (message) => warnings.push(message),
+    });
+
+    expect(readBundleManifest(dataDir).manifest.missingColdFiles).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
   it.each([
     [
       "missing",
+      "missing",
       (entry: SeededColdThread) => rmSync(entry.absolutePath),
-      /is missing/u,
+    ],
+    [
+      "replaced by a directory",
+      "not_regular_file",
+      (entry: SeededColdThread) => {
+        rmSync(entry.absolutePath);
+        mkdirSync(entry.absolutePath);
+      },
     ],
     [
       "corrupted",
+      "digest_mismatch",
       (entry: SeededColdThread) =>
         writeFileSync(entry.absolutePath, gzipSync("something else entirely")),
-      /does not match its recorded digest|decompresses to/u,
     ],
     [
       "truncated",
+      "digest_mismatch",
       (entry: SeededColdThread) => {
         const bytes = readFileSync(entry.absolutePath);
         writeFileSync(
@@ -991,23 +1046,201 @@ describe("backup bundles for databases with cold history", () => {
           bytes.subarray(0, Math.floor(bytes.length / 2)),
         );
       },
-      /could not be decompressed/u,
     ],
   ])(
-    "fails the backup and leaves nothing behind when a referenced cold file is %s",
-    (_label, damage, message) => {
+    "records a cold file that is already %s as a gap, warns, and backs up everything else",
+    (_label, reason, damage) => {
       const dataDir = makeDataDir();
       const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
       damage(cold[1]!);
-      const before = appliedCount(db);
+      const warnings: string[] = [];
 
-      expect(() => backupBeforeMigrate(db, context)).toThrow(message);
+      backupBeforeMigrate(db, context, {
+        warn: (message) => warnings.push(message),
+      }).complete();
 
-      expect(backupFiles(dataDir)).toEqual([]);
-      expect(appliedCount(db)).toBe(before);
+      const { bundlePath, manifest } = readBundleManifest(dataDir);
+      expect(manifest.missingColdFiles).toEqual([
+        {
+          path: cold[1]!.relativePath,
+          reason,
+          threadId: cold[1]!.threadId,
+        },
+      ]);
+      expect(bundleFiles(bundlePath)).toEqual(
+        ["bb.db", "manifest.json", cold[0]!.relativePath].sort(),
+      );
+      expect(manifest.files.map((file) => file.path).sort()).toEqual(
+        ["bb.db", cold[0]!.relativePath].sort(),
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(cold[1]!.threadId);
+      expect(warnings[0]).toContain("cannot be restored from this backup");
       expect(readDbBackupProgress(dataDir)).toBeNull();
     },
   );
+
+  it("records a failed cold row whose file is lost, and a cold row whose file is lost, in one bundle", () => {
+    const dataDir = makeDataDir();
+    const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
+    db.update(coldThreadArchives)
+      .set({ state: "failed" })
+      .where(eq(coldThreadArchives.threadId, cold[0]!.threadId))
+      .run();
+    rmSync(cold[0]!.absolutePath);
+    rmSync(cold[1]!.absolutePath);
+
+    backupBeforeMigrate(db, context, { warn: () => undefined }).complete();
+
+    const { manifest } = readBundleManifest(dataDir);
+    expect(manifest.files.map((file) => file.path)).toEqual(["bb.db"]);
+    expect(manifest.missingColdFiles.map((gap) => gap.threadId).sort()).toEqual(
+      cold.map((entry) => entry.threadId).sort(),
+    );
+  });
+
+  it("still fails the backup when a cold file changes while it is being copied", () => {
+    const dataDir = makeDataDir();
+    const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
+    const before = appliedCount(db);
+
+    expect(() =>
+      backupBeforeMigrate(db, context, {
+        afterColdFileRead: (relativePath) => {
+          if (relativePath === cold[1]!.relativePath) {
+            appendFileSync(cold[1]!.absolutePath, "late append");
+          }
+        },
+      }),
+    ).toThrow(/changed while it was being copied/u);
+
+    expect(backupFiles(dataDir)).toEqual([]);
+    expect(appliedCount(db)).toBe(before);
+    expect(readDbBackupProgress(dataDir)).toBeNull();
+  });
+
+  it("fails the backup with a retryable error, and records no gap, when only the copy was damaged and the cold file is intact", () => {
+    const dataDir = makeDataDir();
+    const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
+    const before = appliedCount(db);
+
+    expect(() =>
+      backupBeforeMigrate(db, context, {
+        afterColdFileRead: (relativePath) => {
+          if (relativePath !== cold[1]!.relativePath) {
+            return;
+          }
+          const directory = formatDbBackupsDir(dataDir);
+          const partial = readdirSync(directory).find((name) =>
+            name.endsWith(".bundle.partial"),
+          );
+          writeFileSync(
+            join(directory, partial!, ...relativePath.split("/")),
+            gzipSync("damaged while copying"),
+          );
+        },
+      }),
+    ).toThrow(
+      /damaged while it was copied into the backup.*Run the backup again/u,
+    );
+
+    expect(backupFiles(dataDir)).toEqual([]);
+    expect(appliedCount(db)).toBe(before);
+    expect(readFileSync(cold[1]!.absolutePath).length).toBeGreaterThan(0);
+  });
+
+  it("fails the backup, and records no gap, when the verifier worker itself stops answering", () => {
+    const dataDir = makeDataDir();
+    const { db } = createPendingDatabaseWithColdHistory(dataDir);
+
+    expect(() =>
+      backupBeforeMigrate(db, context, {
+        coldArchiveVerify: { stallMs: 300, workerSource: "process.exit(0)" },
+      }),
+    ).toThrow(/sent no heartbeat/u);
+
+    expect(backupFiles(dataDir)).toEqual([]);
+    expect(readDbBackupProgress(dataDir)).toBeNull();
+  });
+
+  it("closes every descriptor when a cold file copy fails", () => {
+    const openDescriptors = (): number => readdirSync("/dev/fd").length;
+    const dataDir = makeDataDir();
+    const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
+    db.$client
+      .prepare(
+        "UPDATE cold_thread_archives SET relative_path = ? WHERE thread_id = ?",
+      )
+      .run(cold[0]!.relativePath, cold[1]!.threadId);
+    const before = openDescriptors();
+
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      expect(() => backupBeforeMigrate(db, context)).toThrow(
+        /EEXIST|file already exists/u,
+      );
+    }
+
+    expect(openDescriptors()).toBeLessThanOrEqual(before);
+    expect(backupFiles(dataDir)).toEqual([]);
+  });
+
+  it("restores the rolling bundle of a failed migration, then takes a fresh rolling backup and prunes the restored one on success", async () => {
+    const dataDir = makeDataDir();
+    const { cold, db } = createPendingDatabaseWithColdHistory(dataDir);
+    let clock = Date.parse("2026-03-01T00:00:00Z");
+    const now = (): Date => new Date((clock += 60_000));
+
+    backupBeforeMigrate(db, context, { now }).complete();
+    backupBeforeMigrate(db, context, { now });
+    const failedMigrationBackups = listDbBackups(dataDir);
+    const rolling = failedMigrationBackups.find(
+      (entry) => entry.kind === "rolling",
+    );
+    expect(failedMigrationBackups.map((entry) => entry.kind)).toEqual([
+      "pinned",
+      "rolling",
+    ]);
+    db.$client.close();
+    for (const entry of cold) {
+      rmSync(entry.absolutePath);
+    }
+
+    const result = await restoreDbBackup(dataDir, rolling?.name ?? "");
+
+    expect(result.coldFileCount).toBe(2);
+    for (const entry of cold) {
+      expect(readFileSync(entry.absolutePath).length).toBeGreaterThan(0);
+    }
+    const restored = open(join(dataDir, "bb.db"));
+    const handle = backupBeforeMigrate(restored, context, { now });
+    const fresh = listDbBackups(dataDir).filter(
+      (entry) => entry.kind === "rolling",
+    );
+    expect(fresh.map((entry) => entry.name)).toContain(rolling?.name);
+    expect(fresh).toHaveLength(2);
+    handle.complete();
+
+    const finalBackups = listDbBackups(dataDir);
+    expect(finalBackups.map((entry) => entry.kind)).toEqual([
+      "pinned",
+      "rolling",
+    ]);
+    expect(finalBackups.map((entry) => entry.name)).not.toContain(
+      rolling?.name,
+    );
+    const [freshBundle] = finalBackups.filter(
+      (entry) => entry.kind === "rolling",
+    );
+    const manifest = parseDbBackupBundleManifest(
+      JSON.parse(
+        readFileSync(join(freshBundle!.path, "manifest.json"), "utf8"),
+      ),
+    );
+    expect(manifest.files.map((file) => file.path).sort()).toEqual(
+      ["bb.db", ...cold.map((entry) => entry.relativePath)].sort(),
+    );
+    expect(manifest.missingColdFiles).toEqual([]);
+  });
 
   it("counts the cold files in the free space check", () => {
     const dataDir = makeDataDir();
@@ -1057,9 +1290,16 @@ describe("backup bundles for databases with cold history", () => {
     const dataDir = makeDataDir();
     const { db } = createPendingDatabaseWithColdHistory(dataDir);
     const directory = formatDbBackupsDir(dataDir);
-    mkdirSync(join(directory, "bb-pre-vbb-20200101T000000Z.bundle.partial", "cold-history"), {
-      recursive: true,
-    });
+    mkdirSync(
+      join(
+        directory,
+        "bb-pre-vbb-20200101T000000Z.bundle.partial",
+        "cold-history",
+      ),
+      {
+        recursive: true,
+      },
+    );
     writeFileSync(
       join(directory, "bb-pre-vbb-20200101T000000Z.bundle.partial", "bb.db"),
       "half",
@@ -1146,22 +1386,31 @@ describe("backup bundles for databases with cold history", () => {
     ]);
   });
 
-  it("does not prune a rolling bundle that a live restore holds", () => {
+  it("refuses to take a backup or migrate while a database backup restore is running, and proceeds once it has ended", () => {
     const dataDir = makeDataDir();
     const { db } = createPendingDatabaseWithColdHistory(dataDir);
-    const directory = formatDbBackupsDir(dataDir);
-    mkdirSync(join(directory, "bb-20200101T000000Z-0001_old.bundle"), {
-      recursive: true,
+    writeDbBackupRestoring(dataDir, {
+      ...readOwnDbBackupRestoreOwner(),
+      installs: [],
+      moved: [],
+      name: "bb-pre-vbb-20260101T000000Z.bundle",
+      phase: "staging",
+      rollbackPath: join(dataDir, "db-restore-rollback-x"),
+      stagingPath: join(dataDir, "db-restore-staging-x"),
     });
-    writeFileSync(
-      join(directory, "restoring.json"),
-      `${JSON.stringify({ name: "bb-20200101T000000Z-0001_old.bundle", pid: process.pid })}\n`,
+    const before = appliedCount(db);
+
+    expect(() => migrate(db)).toThrow(
+      /restore of bb-pre-vbb-20260101T000000Z\.bundle is running/u,
+    );
+    expect(() => backupBeforeMigrate(db, context)).toThrow(
+      /Wait for it to finish/u,
     );
 
+    expect(appliedCount(db)).toBe(before);
+    expect(backupFiles(dataDir)).toEqual(["restoring.json"]);
+    clearDbBackupRestoring(dataDir);
     backupBeforeMigrate(db, context).complete();
-
-    expect(backupFiles(dataDir)).toContain(
-      "bb-20200101T000000Z-0001_old.bundle",
-    );
+    expect(backupFiles(dataDir)).toHaveLength(1);
   });
 });

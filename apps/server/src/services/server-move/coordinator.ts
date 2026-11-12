@@ -643,12 +643,16 @@ export function createServerMoveCoordinator(
       workDir: move.workDir,
     });
     move.archive = archive;
+    move.status.missingColdFiles = archive.missingColdFiles;
     assertNotCancelled(move);
+    const gapCount = archive.missingColdFiles.length;
     setStep(
       move,
       "export",
       "done",
-      `Exported ${formatServerDataSize(archive.sizeBytes)}`,
+      gapCount === 0
+        ? `Exported ${formatServerDataSize(archive.sizeBytes)}`
+        : `Exported ${formatServerDataSize(archive.sizeBytes)}; the cold history of ${String(gapCount)} ${gapCount === 1 ? "thread is" : "threads are"} lost and not in this move`,
     );
   }
 
@@ -1517,6 +1521,7 @@ export function createServerMoveCoordinator(
               error: null,
               steps: createSteps(),
               cancellable: true,
+              missingColdFiles: [],
             },
             workDir: join(
               deps.config.dataDir,

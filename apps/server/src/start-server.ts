@@ -29,8 +29,10 @@ import {
   setAppSettings,
 } from "@bb/db";
 import { findServerUsingDataDir } from "@bb/config/admin-socket-fork";
+import { recoverInterruptedDbRestore } from "@bb/config/db-backup-restore";
 import { initDb } from "./db.js";
 import { createApp } from "./server.js";
+import { removeLeftoverServerExportWorkDirs } from "./services/server-move/export.js";
 import { createColdStorageService } from "./services/threads/cold-storage.js";
 import { PendingInteractionLifecycle } from "./services/interactions/pending-interactions.js";
 import { createMachineAuthService } from "./services/machine-auth.js";
@@ -141,6 +143,13 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     dataDir: serverConfig.BB_DATA_DIR,
   });
   await refuseInterruptedServerImport({
+    dataDir: serverConfig.BB_DATA_DIR,
+    logger,
+  });
+  await recoverInterruptedDbRestore(serverConfig.BB_DATA_DIR, (message) =>
+    logger.warn(message),
+  );
+  await removeLeftoverServerExportWorkDirs({
     dataDir: serverConfig.BB_DATA_DIR,
     logger,
   });

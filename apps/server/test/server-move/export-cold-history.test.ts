@@ -1,170 +1,82 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { gzipSync } from "node:zlib";
 import {
-  coldThreadArchives,
-  createConnection,
-  createProject,
-  events,
-  noopNotifier,
-  readColdArchiveReferences,
-  upsertHost,
-  type DbConnection,
-} from "@bb/db";
-import { createMigratedConnection } from "@bb/db/testing";
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { gzipSync } from "node:zlib";
+import { readColdArchiveReferences } from "@bb/db";
 import {
   extractServerArchive,
   installImportedServerFiles,
   serverMovedFileSchema,
   ServerArchiveError,
+  type ServerArchiveMissingColdFile,
 } from "@bb/server-archive";
-import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { exportServerArchive } from "../../src/services/server-move/export.js";
-import { createColdStorageService } from "../../src/services/threads/cold-storage.js";
-import { createArchivedThread } from "../helpers/archived-thread.js";
+import {
+  exportServerArchive,
+  removeLeftoverServerExportWorkDirs,
+} from "../../src/services/server-move/export.js";
+import {
+  coldPath,
+  createSourceFixture,
+  moveThread,
+  openDataDir,
+  readEvents,
+  registerColdDataDirCleanup,
+  restoreHistory,
+  runColdDataDirCleanups,
+  seedThread,
+  type DataDirFixture,
+  type TestService,
+} from "../helpers/cold-data-dir.js";
 
-type TestService = ReturnType<typeof createColdStorageService>;
+const copyReadFailure = vi.hoisted(() => ({ armed: false }));
 
-interface DataDirFixture {
-  dataDir: string;
-  db: DbConnection;
-  service: TestService;
-}
+vi.mock(
+  "../../src/services/threads/cold-storage-format.js",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../src/services/threads/cold-storage-format.js")
+      >();
+    return {
+      ...actual,
+      readColdArchive: (args: Parameters<typeof actual.readColdArchive>[0]) => {
+        if (
+          copyReadFailure.armed &&
+          args.path.includes(`${sep}server-export${sep}`)
+        ) {
+          return Promise.reject(new Error("the copy was damaged"));
+        }
+        return actual.readColdArchive(args);
+      },
+    };
+  },
+);
 
 const logger = { warn: () => undefined };
-const cleanups: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
+  copyReadFailure.armed = false;
   vi.restoreAllMocks();
-  for (const cleanup of cleanups.splice(0)) {
-    await cleanup();
-  }
+  await runColdDataDirCleanups();
 });
-
-async function openDataDir(dataDir: string): Promise<DataDirFixture> {
-  const databasePath = join(dataDir, "bb.db");
-  const db = createConnection(databasePath);
-  const service = createColdStorageService({
-    dataDir,
-    databasePath,
-    db,
-    logger,
-    notifyHistoryRewritten: () => {},
-  });
-  cleanups.push(async () => {
-    await service.dispose();
-    db.$client.close();
-    await rm(dataDir, { force: true, recursive: true });
-  });
-  return { dataDir, db, service };
-}
-
-async function createSourceFixture(): Promise<
-  DataDirFixture & { projectId: string }
-> {
-  const dataDir = await mkdtemp(join(tmpdir(), "bb-export-cold-"));
-  const template = createMigratedConnection();
-  try {
-    await writeFile(join(dataDir, "bb.db"), template.$client.serialize());
-  } finally {
-    template.$client.close();
-  }
-  const fixture = await openDataDir(dataDir);
-  const host = upsertHost(fixture.db, noopNotifier, { name: "export host" });
-  const { project } = createProject(fixture.db, noopNotifier, {
-    name: "export cold",
-    source: { hostId: host.id, path: "/tmp/export-cold", type: "local_path" },
-  });
-  return { ...fixture, projectId: project.id };
-}
-
-function seedThread(
-  fixture: DataDirFixture & { projectId: string },
-  tag: string,
-): string {
-  const thread = createArchivedThread(fixture.db, noopNotifier, {
-    projectId: fixture.projectId,
-    providerId: "provider",
-  });
-  fixture.db
-    .insert(events)
-    .values([
-      {
-        createdAt: 1,
-        data: JSON.stringify({ providerThreadId: `${tag}-provider` }),
-        environmentId: null,
-        id: `${tag}-identity`,
-        itemId: null,
-        itemKind: null,
-        parentToolCallId: null,
-        providerThreadId: `${tag}-provider`,
-        scopeKind: "thread" as const,
-        sequence: 1,
-        threadId: thread.id,
-        turnId: null,
-        type: "thread/identity" as const,
-      },
-      ...[2, 3, 4].map((sequence) => ({
-        createdAt: sequence,
-        data: JSON.stringify({ message: `${tag} history ${sequence}` }),
-        environmentId: null,
-        id: `${tag}-history-${sequence}`,
-        itemId: null,
-        itemKind: null,
-        parentToolCallId: null,
-        providerThreadId: null,
-        scopeKind: "thread" as const,
-        sequence,
-        threadId: thread.id,
-        turnId: null,
-        type: "system/error" as const,
-      })),
-    ])
-    .run();
-  return thread.id;
-}
-
-function readEvents(db: DbConnection, threadId: string) {
-  return db
-    .select()
-    .from(events)
-    .where(eq(events.threadId, threadId))
-    .orderBy(events.sequence)
-    .all();
-}
-
-async function moveThread(service: TestService, threadId: string) {
-  const outcome = await service.archiveThread(threadId);
-  if (outcome.status !== "moved") {
-    throw new Error(`Expected a completed cold move, got ${outcome.status}.`);
-  }
-}
-
-function coldPath(db: DbConnection, threadId: string): string {
-  const row = db
-    .select({ relativePath: coldThreadArchives.relativePath })
-    .from(coldThreadArchives)
-    .where(eq(coldThreadArchives.threadId, threadId))
-    .get();
-  if (row?.relativePath === undefined || row.relativePath === null) {
-    throw new Error("Expected the thread to reference a cold file.");
-  }
-  return row.relativePath;
-}
-
-async function restoreHistory(service: TestService, threadId: string) {
-  const state = service.request(threadId);
-  return state.state === "restoring"
-    ? service.waitForHistory(threadId)
-    : state;
-}
 
 let exportCounter = 0;
 
-function exportArchive(fixture: DataDirFixture) {
+function exportArchive(
+  fixture: DataDirFixture,
+  exportLogger: { warn: (...args: unknown[]) => void } = logger,
+) {
   exportCounter += 1;
   return exportServerArchive({
     appVersion: "1.0.0",
@@ -172,7 +84,7 @@ function exportArchive(fixture: DataDirFixture) {
     dataDir: fixture.dataDir,
     db: fixture.db,
     fileName: "server.tar.gz",
-    logger,
+    logger: exportLogger,
     now: 1_700_000_000_000,
     sourceServerHostId: null,
     workDir: join(fixture.dataDir, "server-export", `export-${exportCounter}`),
@@ -192,11 +104,16 @@ function afterDatabaseCapture(
   });
 }
 
-async function importArchive(
-  archivePath: string,
-): Promise<DataDirFixture & { manifestPaths: string[] }> {
+async function importArchive(archivePath: string): Promise<
+  DataDirFixture & {
+    manifestPaths: string[];
+    missingColdFiles: ServerArchiveMissingColdFile[] | undefined;
+  }
+> {
   const stagingDir = await mkdtemp(join(tmpdir(), "bb-import-stage-"));
-  cleanups.push(() => rm(stagingDir, { force: true, recursive: true }));
+  registerColdDataDirCleanup(() =>
+    rm(stagingDir, { force: true, recursive: true }),
+  );
   const manifest = await extractServerArchive({
     archivePath,
     destinationDir: stagingDir,
@@ -212,6 +129,7 @@ async function importArchive(
   return {
     ...fixture,
     manifestPaths: manifest.entries.map((entry) => entry.path),
+    missingColdFiles: manifest.missingColdFiles,
   };
 }
 
@@ -290,35 +208,54 @@ describe("server export with cold history", () => {
     expect(readEvents(imported.db, threadId)).toEqual(baseline);
   });
 
-  it.each([
-    [
-      "missing",
-      async (path: string) => {
-        await rm(path);
-      },
-    ],
-    [
-      "corrupted",
-      async (path: string) => {
-        await writeFile(path, gzipSync("not the recorded history"));
-      },
-    ],
-    [
-      "truncated",
-      async (path: string) => {
-        const bytes = await readFile(path);
-        await writeFile(path, bytes.subarray(0, Math.floor(bytes.length / 2)));
-      },
-    ],
-  ])(
-    "fails and publishes nothing when a referenced file is %s",
-    async (_label, damage) => {
-      const source = await createSourceFixture();
-      const threadId = seedThread(source, "damaged");
-      await moveThread(source.service, threadId);
-      await damage(join(source.dataDir, coldPath(source.db, threadId)));
-      const workDir = join(source.dataDir, "server-export", "damaged");
+  it("fails with the thread and a retry step, and publishes nothing, when a cold file's directory points outside cold-history", async () => {
+    const source = await createSourceFixture();
+    const threadId = seedThread(source, "escaped");
+    await moveThread(source.service, threadId);
+    const threadDir = join(source.dataDir, "cold-history", threadId);
+    const outside = join(source.dataDir, "outside-cold");
+    await rename(threadDir, outside);
+    await symlink(outside, threadDir);
+    const workDir = join(source.dataDir, "server-export", "escaped");
 
+    const error = await exportServerArchive({
+      appVersion: "1.0.0",
+      coldStorage: source.service,
+      dataDir: source.dataDir,
+      db: source.db,
+      fileName: "server.tar.gz",
+      logger,
+      now: 1,
+      sourceServerHostId: null,
+      workDir,
+    }).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(ServerArchiveError);
+    expect(String((error as Error).message)).toContain(threadId);
+    expect(String((error as Error).message)).toContain(
+      "Free disk space or fix the file permissions, then run the export again",
+    );
+    expect(String((error as Error).message)).not.toContain("Delete the thread");
+    expect(existsSync(join(workDir, "server.tar.gz"))).toBe(false);
+    expect(await readdir(workDir)).toEqual([]);
+    expect(source.service.reclaimObsoleteFiles().skippedForLease).toBe(false);
+  });
+
+  it("fails with the thread and a retry step, and leaves nothing in the work directory, when a cold file cannot be read", async () => {
+    const source = await createSourceFixture();
+    const threadId = seedThread(source, "unreadable");
+    await moveThread(source.service, threadId);
+    const filePath = join(
+      source.dataDir,
+      ...coldPath(source.db, threadId).split("/"),
+    );
+    await chmod(filePath, 0o000);
+    const workDir = join(source.dataDir, "server-export", "unreadable");
+
+    try {
       const error = await exportServerArchive({
         appVersion: "1.0.0",
         coldStorage: source.service,
@@ -335,16 +272,27 @@ describe("server export with cold history", () => {
       );
 
       expect(error).toBeInstanceOf(ServerArchiveError);
-      expect(existsSync(join(workDir, "server.tar.gz"))).toBe(false);
+      expect(String((error as Error).message)).toContain(threadId);
+      expect(String((error as Error).message)).toContain(
+        "Free disk space or fix the file permissions, then run the export again",
+      );
+      expect(String((error as Error).message)).not.toContain(
+        "Delete the thread",
+      );
       expect(await readdir(workDir)).toEqual([]);
       expect(source.service.reclaimObsoleteFiles().skippedForLease).toBe(false);
-    },
-  );
+    } finally {
+      await chmod(filePath, 0o600);
+    }
+  });
 
   it("round-trips hot and cold threads through export, import and restore", async () => {
     const source = await createSourceFixture();
     const hotId = seedThread(source, "hot");
-    const coldIds = [seedThread(source, "cold-a"), seedThread(source, "cold-b")];
+    const coldIds = [
+      seedThread(source, "cold-a"),
+      seedThread(source, "cold-b"),
+    ];
     const baselines = new Map(
       [hotId, ...coldIds].map((id) => [id, readEvents(source.db, id)]),
     );
@@ -362,9 +310,11 @@ describe("server export with cold history", () => {
       serverMovedFileSchema.shape.oldCopyEntries.parse(archive.oldCopyEntries),
     ).toEqual(archive.oldCopyEntries);
     const imported = await importArchive(archive.path);
-    expect(imported.manifestPaths.filter((path) => path.startsWith("cold-history/")).sort()).toEqual(
-      coldIds.map((id) => coldPath(source.db, id)).sort(),
-    );
+    expect(
+      imported.manifestPaths
+        .filter((path) => path.startsWith("cold-history/"))
+        .sort(),
+    ).toEqual(coldIds.map((id) => coldPath(source.db, id)).sort());
     expect(readEvents(imported.db, hotId)).toEqual(baselines.get(hotId));
     for (const id of coldIds) {
       await expect(restoreHistory(imported.service, id)).resolves.toEqual({
@@ -372,5 +322,154 @@ describe("server export with cold history", () => {
       });
       expect(readEvents(imported.db, id)).toEqual(baselines.get(id));
     }
+  });
+
+  it("records no gap and no warning when every referenced cold file is intact", async () => {
+    const source = await createSourceFixture();
+    const coldId = seedThread(source, "cold-intact");
+    await moveThread(source.service, coldId);
+    const warn = vi.fn();
+
+    const archive = await exportArchive(source, { warn });
+
+    expect(archive.missingColdFiles).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+    const imported = await importArchive(archive.path);
+    expect(imported.missingColdFiles).toBeUndefined();
+  });
+
+  it.each([
+    ["missing", "missing", (path: string) => rm(path)],
+    [
+      "corrupted",
+      "digest_mismatch",
+      (path: string) => writeFile(path, gzipSync("something else entirely")),
+    ],
+    [
+      "replaced by a directory",
+      "not_regular_file",
+      async (path: string) => {
+        await rm(path);
+        await mkdir(path);
+      },
+    ],
+  ])(
+    "exports around a cold file that is already %s, records the gap and keeps the other thread",
+    async (_label, reason, damage) => {
+      const source = await createSourceFixture();
+      const lostId = seedThread(source, "cold-lost");
+      const keptId = seedThread(source, "cold-kept");
+      const keptEvents = readEvents(source.db, keptId);
+      await moveThread(source.service, lostId);
+      await moveThread(source.service, keptId);
+      const lostPath = coldPath(source.db, lostId);
+      await damage(join(source.dataDir, ...lostPath.split("/")));
+      source.db.$client
+        .prepare(
+          "UPDATE cold_thread_archives SET state = 'failed' WHERE thread_id = ?",
+        )
+        .run(lostId);
+      const warn = vi.fn();
+
+      const archive = await exportArchive(source, { warn });
+
+      const expectedGap = { path: lostPath, reason, threadId: lostId };
+      expect(archive.missingColdFiles).toEqual([expectedGap]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = String(warn.mock.calls[0]?.[1]);
+      expect(message).toContain(lostId);
+      expect(message).toContain("Delete the thread, or keep it as it is");
+      const imported = await importArchive(archive.path);
+      expect(imported.missingColdFiles).toEqual([expectedGap]);
+      expect(
+        imported.manifestPaths.filter((path) =>
+          path.startsWith("cold-history/"),
+        ),
+      ).toEqual([coldPath(source.db, keptId)]);
+      await expect(restoreHistory(imported.service, keptId)).resolves.toEqual({
+        state: "ready",
+      });
+      expect(readEvents(imported.db, keptId)).toEqual(keptEvents);
+    },
+  );
+});
+
+describe("server export when the copy of a cold file fails verification", () => {
+  it("fails with a retryable error and records no gap when the file in the data directory is intact", async () => {
+    const source = await createSourceFixture();
+    const threadId = seedThread(source, "copy-damaged");
+    await moveThread(source.service, threadId);
+    copyReadFailure.armed = true;
+
+    const error = await exportArchive(source).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(ServerArchiveError);
+    const message = String((error as Error).message);
+    expect(message).toContain(threadId);
+    expect(message).toContain("damaged while it was copied into the export");
+    expect(message).toContain(
+      "Free disk space or fix the file permissions, then run the export again",
+    );
+    expect(message).not.toContain("Delete the thread");
+    expect(source.service.reclaimObsoleteFiles().skippedForLease).toBe(false);
+  });
+
+  it("records a gap when the file in the data directory also fails verification", async () => {
+    const source = await createSourceFixture();
+    const threadId = seedThread(source, "both-damaged");
+    await moveThread(source.service, threadId);
+    const lostPath = coldPath(source.db, threadId);
+    await writeFile(
+      join(source.dataDir, ...lostPath.split("/")),
+      gzipSync("something else entirely"),
+    );
+    copyReadFailure.armed = true;
+
+    const archive = await exportArchive(source);
+
+    expect(archive.missingColdFiles).toEqual([
+      { path: lostPath, reason: "digest_mismatch", threadId },
+    ]);
+  });
+});
+
+describe("leftover server export work directories", () => {
+  it("removes every work directory an earlier export left behind and says so", async () => {
+    const source = await createSourceFixture();
+    const root = join(source.dataDir, "server-export");
+    await mkdir(join(root, "killed", "snapshot", "cold-history"), {
+      recursive: true,
+    });
+    await writeFile(
+      join(root, "killed", "snapshot", "cold-history", "a.jsonl.gz"),
+      "cold bytes",
+    );
+    await mkdir(join(root, "other"), { recursive: true });
+    const warn = vi.fn();
+
+    const removed = await removeLeftoverServerExportWorkDirs({
+      dataDir: source.dataDir,
+      logger: { warn },
+    });
+
+    expect(removed.sort()).toEqual(["killed", "other"]);
+    expect(existsSync(root)).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing and stays silent when there is no work directory", async () => {
+    const source = await createSourceFixture();
+    const warn = vi.fn();
+
+    await expect(
+      removeLeftoverServerExportWorkDirs({
+        dataDir: source.dataDir,
+        logger: { warn },
+      }),
+    ).resolves.toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

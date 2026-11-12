@@ -11,7 +11,10 @@ import {
   writeLastServerMoveFile,
 } from "@bb/server-archive";
 import {
+  encodeServerExportMissingColdFiles,
   publicApiRoutes,
+  SERVER_EXPORT_MISSING_COLD_FILE_COUNT_HEADER,
+  SERVER_EXPORT_MISSING_COLD_FILES_HEADER,
   typedRoutes,
   type OldServerCopyDeleteJob,
   type PublicApiSchema,
@@ -32,10 +35,12 @@ import {
   isServerMoveInFlight,
   type ServerMoveCoordinator,
 } from "../services/server-move/coordinator.js";
-import { exportServerArchive } from "../services/server-move/export.js";
+import {
+  exportServerArchive,
+  SERVER_EXPORT_WORK_DIR_NAME,
+} from "../services/server-move/export.js";
 import type { AppDeps } from "../types.js";
 
-const SERVER_EXPORT_WORK_DIR_NAME = "server-export";
 const DELETE_OLD_SERVER_COPY_TIMEOUT_MS = 5 * 60_000;
 
 function assertServerManagementAllowed(context: RequestHeaderReader): void {
@@ -48,8 +53,7 @@ function assertServerManagementAllowed(context: RequestHeaderReader): void {
   }
 }
 
-export const SERVER_MOVE_EXPERIMENT_DISABLED_MESSAGE =
-  `Moving the server is off. Turn on the "Server move" experiment in Settings → Experiments, or run ${brandCommand("settings experiment serverMove true")}, then try again.`;
+export const SERVER_MOVE_EXPERIMENT_DISABLED_MESSAGE = `Moving the server is off. Turn on the "Server move" experiment in Settings → Experiments, or run ${brandCommand("settings experiment serverMove true")}, then try again.`;
 
 function assertServerMoveExperimentEnabled(deps: AppDeps): void {
   if (!getExperiments(deps.db).serverMove) {
@@ -167,6 +171,15 @@ export function registerServerMoveRoutes(
         "content-length": String(archive.sizeBytes),
         "content-type": "application/gzip",
         "x-bb-archive-sha256": archive.sha256,
+        ...(archive.missingColdFiles.length > 0
+          ? {
+              [SERVER_EXPORT_MISSING_COLD_FILES_HEADER]:
+                encodeServerExportMissingColdFiles(archive.missingColdFiles),
+              [SERVER_EXPORT_MISSING_COLD_FILE_COUNT_HEADER]: String(
+                archive.missingColdFiles.length,
+              ),
+            }
+          : {}),
       },
     });
   });

@@ -20,6 +20,8 @@ This index lists every command path that the core CLI registers, including alias
 - `bb maintenance db-backups`
 - `bb maintenance db-backups list`
 - `bb maintenance db-backups prune`
+- `bb maintenance db-backups restore`
+- `bb maintenance db-backups recover`
 
 ## settings
 

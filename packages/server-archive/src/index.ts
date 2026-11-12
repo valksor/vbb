@@ -16,9 +16,11 @@ export {
   type ServerOwnedInventory,
 } from "./inventory.js";
 export {
+  describeMissingColdFile,
   SERVER_ARCHIVE_VERSION,
   type ServerArchiveManifest,
   type ServerArchiveManifestInput,
+  type ServerArchiveMissingColdFile,
   serverArchiveManifestSchema,
 } from "./manifest.js";
 export {

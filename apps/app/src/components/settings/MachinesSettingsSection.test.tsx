@@ -177,6 +177,7 @@ function preparingMove(): ServerMoveStatus {
     error: null,
     steps: [{ id: "stop-work", status: "running", message: null }],
     cancellable: true,
+    missingColdFiles: [],
   };
 }
 

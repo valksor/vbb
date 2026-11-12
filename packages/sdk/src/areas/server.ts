@@ -1,6 +1,12 @@
+import {
+  decodeServerExportMissingColdFiles,
+  SERVER_EXPORT_MISSING_COLD_FILE_COUNT_HEADER,
+  SERVER_EXPORT_MISSING_COLD_FILES_HEADER,
+} from "@bb/server-contract";
 import type {
   ServerMoveCheckRequest,
   ServerMoveCheckResponse,
+  ServerMoveMissingColdFile,
   ServerMoveStartRequest,
   ServerMoveStatus,
   ServerMoveStatusResponse,
@@ -16,6 +22,7 @@ export type {
   ServerMoveStartRequest,
   ServerMoveState,
   ServerMoveStatus,
+  ServerMoveMissingColdFile,
   ServerMoveStatusResponse,
   ServerMoveStep,
   ServerSweepFailure,
@@ -42,6 +49,8 @@ export interface ServerSweepFailuresArgs {
 export interface ServerExportResult {
   fileName: string;
   body: ReadableStream<Uint8Array>;
+  missingColdFileCount: number;
+  missingColdFiles: ServerMoveMissingColdFile[];
   sha256: string;
 }
 
@@ -141,9 +150,28 @@ export function createServerArea(
           "The server did not send a SHA-256 digest for the export",
         );
       }
+      const missingColdFiles = decodeServerExportMissingColdFiles(
+        response.headers.get(SERVER_EXPORT_MISSING_COLD_FILES_HEADER),
+      );
+      const countHeader = response.headers.get(
+        SERVER_EXPORT_MISSING_COLD_FILE_COUNT_HEADER,
+      );
+      const missingColdFileCount =
+        countHeader === null ? 0 : Number(countHeader);
+      if (
+        !Number.isSafeInteger(missingColdFileCount) ||
+        missingColdFileCount < missingColdFiles.length
+      ) {
+        await response.body.cancel().catch(() => undefined);
+        throw new Error(
+          "The server sent an invalid count of cold history files missing from the export",
+        );
+      }
       return {
         fileName: exportFileName(response.headers.get("content-disposition")),
         body: response.body,
+        missingColdFileCount,
+        missingColdFiles,
         sha256,
       };
     },
