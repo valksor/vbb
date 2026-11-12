@@ -1267,6 +1267,9 @@ importers:
       '@bb/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
+      '@bb/provider-bridge-protocol':
+        specifier: workspace:*
+        version: link:../../packages/provider-bridge-protocol
       '@bb/scripts':
         specifier: workspace:*
         version: link:../../packages/scripts

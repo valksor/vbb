@@ -40,7 +40,10 @@ interface SyntheticEventBuilder {
   }): void;
 }
 
-function createSyntheticEventBuilder(threadId: string): SyntheticEventBuilder {
+function createSyntheticEventBuilder(
+  threadId: string,
+  defaultProviderThreadId: string,
+): SyntheticEventBuilder {
   const builder: SyntheticEventBuilder = {
     sequence: 0,
     events: [],
@@ -48,7 +51,7 @@ function createSyntheticEventBuilder(threadId: string): SyntheticEventBuilder {
       builder.sequence += 1;
       const providerThreadId =
         args.providerThreadId === undefined
-          ? PROVIDER_THREAD_ID
+          ? defaultProviderThreadId
           : args.providerThreadId;
       const event = parseStoredThreadEvent({
         type: args.type,
@@ -444,6 +447,21 @@ function pushSyntheticTurn(
   void threadId;
 }
 
+export function buildSyntheticEvents(args: {
+  minimumEvents: number;
+  providerThreadId?: string;
+  threadId: string;
+}): InsertEventInput[] {
+  const builder = createSyntheticEventBuilder(
+    args.threadId,
+    args.providerThreadId ?? PROVIDER_THREAD_ID,
+  );
+  for (let turn = 1; builder.events.length < args.minimumEvents; turn += 1) {
+    pushSyntheticTurn(builder, args.threadId, turn);
+  }
+  return builder.events;
+}
+
 export interface SyntheticThread {
   db: DbConnection;
   eventCount: number;
@@ -465,19 +483,19 @@ export function createSyntheticThread(minimumEvents: number): SyntheticThread {
     providerId: "codex",
     status: "idle",
   });
-  const builder = createSyntheticEventBuilder(thread.id);
-  for (let turn = 1; builder.events.length < minimumEvents; turn += 1) {
-    pushSyntheticTurn(builder, thread.id, turn);
-  }
-  const inserted = insertEvents(db, noopNotifier, builder.events);
-  if (inserted.insertedCount !== builder.events.length) {
+  const builtEvents = buildSyntheticEvents({
+    minimumEvents,
+    threadId: thread.id,
+  });
+  const inserted = insertEvents(db, noopNotifier, builtEvents);
+  if (inserted.insertedCount !== builtEvents.length) {
     throw new Error(
-      `Synthetic thread inserted ${inserted.insertedCount} of ${builder.events.length} events`,
+      `Synthetic thread inserted ${inserted.insertedCount} of ${builtEvents.length} events`,
     );
   }
   return {
     db,
-    eventCount: builder.events.length,
+    eventCount: builtEvents.length,
     thread,
     close: () => {
       db.$client.close();
