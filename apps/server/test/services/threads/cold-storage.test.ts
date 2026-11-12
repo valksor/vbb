@@ -27,6 +27,7 @@ import {
   getStoredProviderSession,
   retainedEventOutputs,
   threads,
+  ThreadHistoryNotHotError,
   unarchiveThread,
   upsertHost,
 } from "@bb/db";
@@ -35,6 +36,7 @@ import { noopNotifier } from "@bb/db";
 import { eq } from "drizzle-orm";
 import {
   createColdStorageService,
+  threadHistoryNotHotApiError,
   type ColdMoveStage,
 } from "../../../src/services/threads/cold-storage.js";
 import { NotificationHub } from "../../../src/ws/hub.js";
@@ -67,6 +69,20 @@ function coldStorageArgs(dataDir: string, db: ReturnType<typeof createConnection
     logger: { warn: () => {} },
     notifyHistoryRewritten: () => {},
   };
+}
+
+function mappedAppendError(
+  db: ReturnType<typeof createConnection>,
+  run: () => unknown,
+): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error instanceof ThreadHistoryNotHotError
+      ? threadHistoryNotHotApiError(db, error)
+      : error;
+  }
+  throw new Error("Expected the append to throw.");
 }
 
 async function restoreHistory(
@@ -863,23 +879,29 @@ describe("cold storage", () => {
       };
 
       await service.archiveThread(thread.id);
-      expect(() =>
-        db.transaction((tx) => appendThreadEventInTransaction(tx, coldAppend)),
-      ).toThrow("The thread's history is not loaded");
+      expect(
+        mappedAppendError(db, () =>
+          db.transaction((tx) =>
+            appendThreadEventInTransaction(tx, coldAppend),
+          ),
+        ),
+      ).toMatchObject({ body: { code: "history_not_loaded" } });
       expect(
         db.select().from(events).where(eq(events.threadId, thread.id)).all(),
       ).toHaveLength(1);
       expect(
         db.transaction((tx) => appendThreadEventInTransaction(tx, hotAppend)),
       ).toBe(1);
-      expect(() =>
-        db.transaction((tx) =>
-          appendThreadEventsInTransaction(tx, [
-            { ...hotAppend, data: { message: "mixed hot append" } },
-            coldAppend,
-          ]),
+      expect(
+        mappedAppendError(db, () =>
+          db.transaction((tx) =>
+            appendThreadEventsInTransaction(tx, [
+              { ...hotAppend, data: { message: "mixed hot append" } },
+              coldAppend,
+            ]),
+          ),
         ),
-      ).toThrow("The thread's history is not loaded");
+      ).toMatchObject({ body: { code: "history_not_loaded" } });
       expect(
         db.select().from(events).where(eq(events.threadId, hotThread.id)).all(),
       ).toHaveLength(1);
@@ -1914,20 +1936,26 @@ describe("cold storage", () => {
               code:
                 archiveState === "failed"
                   ? "restore_failed"
-                  : "restore_in_progress",
+                  : archiveState === "cold"
+                    ? "history_not_loaded"
+                    : "restore_in_progress",
               retryable: true,
             }),
           });
-          expect(() =>
-            fixture.db.transaction((tx) =>
-              appendThreadEventInTransaction(tx, append),
+          expect(
+            mappedAppendError(fixture.db, () =>
+              fixture.db.transaction((tx) =>
+                appendThreadEventInTransaction(tx, append),
+              ),
             ),
-          ).toThrow(typedError);
-          expect(() =>
-            fixture.db.transaction((tx) =>
-              appendThreadEventsInTransaction(tx, [append]),
+          ).toEqual(typedError);
+          expect(
+            mappedAppendError(fixture.db, () =>
+              fixture.db.transaction((tx) =>
+                appendThreadEventsInTransaction(tx, [append]),
+              ),
             ),
-          ).toThrow(typedError);
+          ).toEqual(typedError);
           expect(fixture.readEvents()).toEqual(retained);
 
           await fixture.service.recoverInterruptedRestores();

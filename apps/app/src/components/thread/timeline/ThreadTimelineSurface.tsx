@@ -16,7 +16,9 @@ import {
 import { ThreadTimelineLoadingSkeleton } from "./ThreadTimelineLoadingSkeleton.js";
 import { ThreadTimelineRows } from "./ThreadTimelineRows.js";
 import { useAutoLoadOlderRows } from "./useAutoLoadOlderRows.js";
+import { HistoryRestoreStatus } from "./HistoryRestoreStatus.fork.js";
 import { TimelineStatusIndicator } from "./TimelineStatusIndicator.js";
+import type { HistoryRestoreState } from "@/lib/history-restore.fork";
 import type { TimelineTitleActionResolver } from "./TimelineTitleView.js";
 import { TimelineReasoningExpansionProvider } from "./TimelineReasoningExpansion.js";
 import { TimelineWorkingIndicator } from "./TimelineWorkingIndicator.js";
@@ -38,6 +40,7 @@ export interface ThreadTimelineSurfaceProps {
   canSpawnChild?: boolean;
   contextBoundarySeq: number | null;
   hasOlderTimelineRows?: boolean;
+  historyRestore?: HistoryRestoreState | null;
   hostConnectionNotice?: HostConnectionNotice | null;
   isCatchingUpTimeline?: boolean;
   isLoadingOlderTimelineRows?: boolean;
@@ -52,6 +55,7 @@ export interface ThreadTimelineSurfaceProps {
   onSelectionAddToChat?: ThreadTimelineAddToChatHandler;
   consumerMessageActions?: readonly ThreadTimelineConsumerMessageAction[];
   onLoadOlderRows?: () => Promise<void> | void;
+  onRetryHistoryRestore?: () => Promise<void> | void;
   onTitleAction?: TimelineTitleActionResolver;
   projectId?: string;
   resolveMentionLink?: PromptMentionLinkResolver;
@@ -134,6 +138,7 @@ export function ThreadTimelineSurface({
   canSpawnChild,
   contextBoundarySeq,
   hasOlderTimelineRows = false,
+  historyRestore = null,
   hostConnectionNotice,
   isCatchingUpTimeline = false,
   isLoadingOlderTimelineRows = false,
@@ -148,6 +153,7 @@ export function ThreadTimelineSurface({
   onSelectionAddToChat,
   consumerMessageActions,
   onLoadOlderRows,
+  onRetryHistoryRestore,
   onTitleAction,
   projectId,
   resolveMentionLink,
@@ -215,7 +221,13 @@ export function ThreadTimelineSurface({
             onLoadOlderRows={onLoadOlderRows}
           />
         ) : null}
-        {isThreadTimelinePending ? (
+        {historyRestore !== null &&
+        (isThreadTimelinePending || timelineError) ? (
+          <HistoryRestoreStatus
+            state={historyRestore}
+            onRetry={onRetryHistoryRestore}
+          />
+        ) : isThreadTimelinePending ? (
           (loadingContent ?? <DelayedThreadLoadingIndicator />)
         ) : timelineError ? (
           <TimelineStatusIndicator

@@ -89,6 +89,10 @@ import type {
 } from "@bb/server-contract";
 import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
 import {
+  retryWhileHistoryRestores,
+  type ThreadHistoryRestoreProgress,
+} from "../history-restore-wait.fork.js";
+import {
   createForkThreadsMethods,
   type ForkThreadsArea,
 } from "./threads.fork.js";
@@ -359,6 +363,12 @@ export interface ThreadRetryArgs {
 export interface ThreadActionArgs {
   signal?: AbortSignal;
   threadId: string;
+}
+
+export interface ThreadUnarchiveArgs extends ThreadActionArgs {
+  experimental_onHistoryRestore?: (
+    progress: ThreadHistoryRestoreProgress,
+  ) => void;
 }
 
 export interface ThreadStatusArgs extends ThreadActionArgs {
@@ -788,7 +798,7 @@ export interface ThreadsArea extends ForkThreadsArea {
   storageFiles(args: ThreadStorageFilesArgs): Promise<ThreadStorageFilesResult>;
   storageLocation(args: ThreadStatusArgs): Promise<ThreadStorageLocationResult>;
   storagePaths(args: ThreadStoragePathsArgs): Promise<ThreadStoragePathsResult>;
-  unarchive(args: ThreadActionArgs): Promise<ThreadUnarchiveResult>;
+  unarchive(args: ThreadUnarchiveArgs): Promise<ThreadUnarchiveResult>;
   unpin(args: ThreadActionArgs): Promise<ThreadMutationResult>;
   update(args: ThreadUpdateArgs): Promise<ThreadMutationResult>;
   wait(args: ThreadWaitArgs): Promise<ThreadWaitResult>;
@@ -1745,10 +1755,18 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       );
     },
     async unarchive(input) {
-      return transport.readJson(
-        transport.api.v1.threads[":id"].unarchive.$post({
-          param: { id: input.threadId },
-        }),
+      return retryWhileHistoryRestores(
+        () =>
+          transport.readJson(
+            transport.api.v1.threads[":id"].unarchive.$post(
+              { param: { id: input.threadId } },
+              ...signalRequestArgs(input.signal),
+            ),
+          ),
+        {
+          onProgress: input.experimental_onHistoryRestore,
+          signal: input.signal,
+        },
       );
     },
     async unpin(input) {

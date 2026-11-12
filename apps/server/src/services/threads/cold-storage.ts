@@ -3,9 +3,12 @@ import {
   coldThreadArchives,
   events,
   getActivePendingInteractionForThread,
+  getColdStoragePolicy,
   getThreadEventRewriteGeneration,
+  isColdMoveCandidate,
   listOpenBackgroundTaskItemRowsForThread,
   queuedThreadMessages,
+  recordColdHistoryAccess,
   retainedEventOutputs,
   threads,
   type DbConnection,
@@ -40,9 +43,11 @@ import {
   ne,
   notExists,
   notInArray,
+  sql,
 } from "drizzle-orm";
 import type { ThreadEventType, ThreadStatus } from "@bb/domain";
 import { ApiError } from "../../errors.js";
+import { invalidateColdStorageStatus } from "./cold-storage-status-cache.fork.js";
 import {
   COLD_ARCHIVE_FORMAT_VERSION,
   COLD_EVENT_DATA_FORMAT_VERSION,
@@ -104,7 +109,10 @@ interface CreateColdStorageServiceArgs {
   dataDir: string;
   databasePath: string;
   db: DbConnection;
-  logger: { warn(data: object, message: string): void };
+  logger: {
+    debug?(data: object, message: string): void;
+    warn(data: object, message: string): void;
+  };
   notifyHistoryRewritten: (threadId: string) => void;
   now?: () => number;
   onMoveStage?: (stage: ColdMoveStage, threadId: string) => void | Promise<void>;
@@ -147,6 +155,36 @@ function isThreadSettledForColdMove(
     return false;
   }
   return listOpenBackgroundTaskItemRowsForThread(db, { threadId }).length === 0;
+}
+
+export function firstErrorCode(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (typeof current !== "object" || current === null) return undefined;
+    if ("code" in current && typeof current.code === "string") {
+      return current.code;
+    }
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return undefined;
+}
+
+function isMoveStillEligible(
+  db: DbQueryConnection,
+  threadId: string,
+  now: number,
+): boolean {
+  const policy = getColdStoragePolicy(db);
+  if (!policy.enabled || policy.moveAfterDays === null) return false;
+  return isColdMoveCandidate(db, threadId, {
+    moveAfterDays: policy.moveAfterDays,
+    now,
+    respectBackoff: false,
+  });
+}
+
+export interface ColdMoveOptions {
+  requireEligibility?: boolean;
 }
 
 class ColdMoveYielded extends Error {
@@ -535,12 +573,14 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
     notifyHistoryRewritten: args.notifyHistoryRewritten,
     now,
     onRestored: () => {
+      invalidateColdStorageStatus(args.db);
       reclaimObsoleteFiles();
     },
   });
 
   const activeMoves = new Map<string, ActiveColdMove>();
   let heldLeases = 0;
+  let disposed = false;
 
   function yieldMoveToAppend(threadId: string): void {
     activeMoves.get(threadId)?.controller.abort();
@@ -580,6 +620,12 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
   }
 
   function reclaimObsoleteFiles(): ColdObsoleteFilePass {
+    const result = reclaimObsoleteFilesPass();
+    if (result.deleted > 0) invalidateColdStorageStatus(args.db);
+    return result;
+  }
+
+  function reclaimObsoleteFilesPass(): ColdObsoleteFilePass {
     const result: ColdObsoleteFilePass = {
       deleted: 0,
       failed: 0,
@@ -669,6 +715,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
   async function moveThreadHistory(
     threadId: string,
     signal: AbortSignal,
+    options: ColdMoveOptions,
   ): Promise<ColdMoveOutcome> {
     const existingArchive = args.db
       .select({ state: coldThreadArchives.state })
@@ -728,7 +775,9 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
             liveThread === undefined ||
             liveThread.deletedAt !== null ||
             liveThread.archivedAt === null ||
-            !isThreadSettledForColdMove(tx, threadId)
+            !isThreadSettledForColdMove(tx, threadId) ||
+            (options.requireEligibility === true &&
+              !isMoveStillEligible(tx, threadId, timestamp))
           ) {
             throw new ColdMoveYielded();
           }
@@ -758,6 +807,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
               formatVersion: COLD_ARCHIVE_FORMAT_VERSION,
               lastSequence: archived.lastSequence,
               maxLineBytes: archived.maxLineBytes,
+              movedBytes: archived.uncompressedBytes,
               nextMoveAt: null,
               relativePath: archived.publication.relativePath,
               rowCount: archived.rowCount,
@@ -775,6 +825,8 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
                 lastFailure: null,
                 lastSequence: archived.lastSequence,
                 maxLineBytes: archived.maxLineBytes,
+                moveAttempts: 0,
+                movedBytes: sql`${coldThreadArchives.movedBytes} + ${archived.uncompressedBytes}`,
                 nextMoveAt: null,
                 nextRetryAt: null,
                 relativePath: archived.publication.relativePath,
@@ -805,6 +857,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
         { behavior: "immediate" },
       );
       committed = true;
+      invalidateColdStorageStatus(args.db);
       return {
         status: "moved",
         compressedBytes,
@@ -840,8 +893,11 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
     }
   }
 
-  async function archiveThread(threadId: string): Promise<ColdMoveOutcome> {
-    if (activeMoves.has(threadId)) {
+  async function archiveThread(
+    threadId: string,
+    options: ColdMoveOptions = {},
+  ): Promise<ColdMoveOutcome> {
+    if (disposed || activeMoves.has(threadId)) {
       return { status: "busy" };
     }
     const liveThread = args.db
@@ -854,7 +910,9 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
     }
     if (
       liveThread.archivedAt === null ||
-      !isThreadSettledForColdMove(args.db, threadId)
+      !isThreadSettledForColdMove(args.db, threadId) ||
+      (options.requireEligibility === true &&
+        !isMoveStillEligible(args.db, threadId, now()))
     ) {
       return { status: "yielded" };
     }
@@ -867,7 +925,11 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
       }),
     });
     try {
-      const outcome = await moveThreadHistory(threadId, controller.signal);
+      const outcome = await moveThreadHistory(
+        threadId,
+        controller.signal,
+        options,
+      );
       try {
         reclaimObsoleteFiles();
       } catch (error) {
@@ -895,6 +957,30 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
       await move.finished;
     }
     await restore.cancel(threadId);
+  }
+
+  async function dispose(): Promise<void> {
+    disposed = true;
+    const moves = [...activeMoves.values()];
+    for (const move of moves) move.controller.abort();
+    await Promise.allSettled(moves.map((move) => move.finished));
+    await restore.dispose();
+  }
+
+  function recordHistoryAccess(threadId: string): void {
+    try {
+      recordColdHistoryAccess(args.db, threadId, now());
+    } catch (error) {
+      const code = firstErrorCode(error);
+      if (code === "SQLITE_BUSY" || code === "SQLITE_LOCKED") {
+        args.logger.debug?.(
+          { err: error, threadId },
+          "Cold history access time was not recorded because the database was busy",
+        );
+        return;
+      }
+      throw error;
+    }
   }
 
   function requestForAppend(threadId: string): ColdRestoreState {
@@ -990,8 +1076,10 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
     ...restore,
     acquireColdFileLease,
     archiveThread,
+    dispose,
     prepareThreadDeletion,
     reclaimObsoleteFiles,
+    recordHistoryAccess,
     recoverInterruptedMoves,
     requestForAppend,
     waitForAppend,
@@ -1031,7 +1119,23 @@ function retryableFailureMessage(
   if (retryAfterSeconds === 0) {
     return "History restoration failed because the disk is full. The history remains stored. Free disk space, then retry this request.";
   }
-  return `History restoration failed because the disk is full. The history remains stored. The server retries automatically in ${retryAfterSeconds} seconds; free disk space before then.`;
+  return `History restoration failed because the disk is full. The history remains stored. Retry this request after ${retryAfterSeconds} seconds, or sooner once disk space is freed.`;
+}
+
+function restoringError(
+  threadId: string,
+  processedRows: number,
+  totalRows: number,
+): ApiError {
+  return new ApiError(
+    503,
+    "restore_in_progress",
+    "Thread history restoration is in progress; retry this request.",
+    {
+      details: { processedRows, state: "restoring", threadId, totalRows },
+      retryable: true,
+    },
+  );
 }
 
 export function historyNotReadyError(
@@ -1085,7 +1189,7 @@ export function historyNotReadyError(
     case "cold":
       return new ApiError(
         503,
-        "restore_in_progress",
+        "history_not_loaded",
         "The thread's history is not loaded; retry this request.",
         {
           details: { state: "cold", threadId: restore.threadId },
@@ -1093,14 +1197,10 @@ export function historyNotReadyError(
         },
       );
     case "restoring":
-      return new ApiError(
-        503,
-        "restore_in_progress",
-        "Thread history restoration is in progress; retry this request.",
-        {
-          details: { state: "restoring", threadId: restore.threadId },
-          retryable: true,
-        },
+      return restoringError(
+        restore.threadId,
+        restore.processedRows,
+        restore.totalRows,
       );
   }
 }
@@ -1125,6 +1225,9 @@ export function threadHistoryNotHotApiError(
       nowMs,
     );
   }
+  if (archive?.state === "restoring") {
+    return restoringError(error.threadId, 0, archive.rowCount);
+  }
   return historyNotReadyError({ state: "cold", threadId: error.threadId });
 }
 
@@ -1133,8 +1236,9 @@ export function throwUnlessHistoryReady(restore: ColdRestoreState): void {
 }
 
 export function requireThreadHistoryReady(
-  coldStorage: Pick<ColdStorageService, "request">,
+  coldStorage: Pick<ColdStorageService, "recordHistoryAccess" | "request">,
   threadId: string,
 ): void {
+  coldStorage.recordHistoryAccess(threadId);
   throwUnlessHistoryReady(coldStorage.request(threadId));
 }

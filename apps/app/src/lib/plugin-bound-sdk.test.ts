@@ -425,6 +425,39 @@ describe("bindSdkToPlugin", () => {
     },
   );
 
+  describe("unarchive of a thread whose history is cold", () => {
+    function restoreState(code: string, message: string) {
+      return Object.assign(new Error(message), {
+        body: { code, details: {}, message, retryable: true },
+        status: 503,
+      });
+    }
+
+    it("hands the unarchive to the sdk once and keeps its result", async () => {
+      const { sdk, queryClient, threads } = makeSdk();
+      threads.unarchive.mockResolvedValueOnce({ ok: true });
+      const bound = bindSdkToPlugin(sdk, "thread-list", queryClient);
+      await expect(
+        bound.threads.unarchive({ threadId: "thr_cold" }),
+      ).resolves.toEqual({ ok: true });
+      expect(threads.unarchive).toHaveBeenCalledTimes(1);
+      queryClient.clear();
+    });
+
+    it("surfaces a failed restore instead of waiting", async () => {
+      const { sdk, queryClient, threads } = makeSdk();
+      threads.unarchive.mockRejectedValueOnce(
+        restoreState("history_unavailable", "The stored history file is missing"),
+      );
+      const bound = bindSdkToPlugin(sdk, "thread-list", queryClient);
+      await expect(
+        bound.threads.unarchive({ threadId: "thr_cold" }),
+      ).rejects.toThrow("The stored history file is missing");
+      expect(threads.unarchive).toHaveBeenCalledTimes(1);
+      queryClient.clear();
+    });
+  });
+
   it.each(["success", "failure"])(
     "moves a pinned thread immediately and reconciles %s",
     async (outcome) => {

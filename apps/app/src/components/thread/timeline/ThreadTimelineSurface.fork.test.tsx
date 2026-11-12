@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -65,5 +65,83 @@ describe("ThreadTimelineSurface ongoing indicator time", () => {
 
     expect(screen.getByText("09:21").tagName).toBe("TIME");
     expect(screen.queryByText("09:17")).toBeNull();
+  });
+});
+
+describe("ThreadTimelineSurface history restore", () => {
+  function renderRestore(
+    props: Partial<Parameters<typeof ThreadTimelineSurface>[0]>,
+  ) {
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ThreadTimelineSurface
+            activeThinking={null}
+            contextBoundarySeq={null}
+            isThreadTimelinePending={false}
+            showOngoingIndicator={false}
+            threadId="thread-1"
+            threadRuntimeDisplayStatus="idle"
+            timelineError={false}
+            timelineRows={[]}
+            {...props}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("shows the restoring state instead of the loading skeleton while the history loads", () => {
+    renderRestore({
+      historyRestore: {
+        kind: "pending",
+        processedRows: 3,
+        stage: "restoring",
+        totalRows: 10,
+      },
+      isThreadTimelinePending: true,
+    });
+    expect(screen.getByRole("status", { name: "Restoring history" })).toBeTruthy();
+    expect(screen.getByText("3 of 10 rows")).toBeTruthy();
+  });
+
+  it("shows the fixed failure message and Retry instead of Failed to load timeline", () => {
+    const onRetryHistoryRestore = vi.fn();
+    renderRestore({
+      historyRestore: {
+        kind: "failed",
+        message: "History restoration failed because the disk is full.",
+        permanent: false,
+      },
+      onRetryHistoryRestore,
+      timelineError: true,
+    });
+    expect(screen.queryByText("Failed to load timeline")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "History restoration failed because the disk is full.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryHistoryRestore).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains a permanent failure without offering Retry", () => {
+    renderRestore({
+      historyRestore: {
+        kind: "failed",
+        message: "The stored history file is missing and the history cannot be restored.",
+        permanent: true,
+      },
+      onRetryHistoryRestore: vi.fn(),
+      timelineError: true,
+    });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "The archived history is kept, but it cannot be restored.",
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("keeps Failed to load timeline for errors that are not restore states", () => {
+    renderRestore({ historyRestore: null, timelineError: true });
+    expect(screen.getByText("Failed to load timeline")).toBeTruthy();
   });
 });

@@ -1594,6 +1594,14 @@ See [fork additions](./api_to_audit.fork.md).
 
 See [fork additions](./api_to_audit.fork.md#bbsdkthreadsexperimental_executionprofile).
 
+## `bb.sdk.experimental_coldStorage`
+
+See [fork additions](./api_to_audit.fork.md#bbsdkexperimental_coldstorage).
+
+## `bb.sdk.threads.experimental_restoreHistory`
+
+See [fork additions](./api_to_audit.fork.md#bbsdkthreadsexperimental_restorehistory).
+
 ## `PluginSettingDescriptor.experimental_optionLabels`
 
 A `type: "select"` descriptor record from option value to display label,

@@ -22,6 +22,10 @@ import { useConnectionAwareQueryState } from "@/hooks/queries/connection-aware-q
 import { threadTimelineQueryKey } from "@/hooks/queries/query-keys";
 import { isTransientReadError } from "@/hooks/queries/query-helpers";
 import { useThreadTimeline } from "@/hooks/queries/thread-panel-queries";
+import {
+  readHistoryRestoreState,
+  type HistoryRestoreState,
+} from "@/lib/history-restore.fork";
 import { BbHttpError, sdk } from "@/lib/sdk";
 
 type TimelineQueryResultProp =
@@ -30,6 +34,7 @@ type TimelineQueryResultProp =
 const TIMELINE_CONTROLLER_PROPS_WITH_ROWS: TimelineQueryResultProp[] = [
   "data",
   "error",
+  "failureReason",
   "isLoading",
   "isLoadingError",
 ];
@@ -54,9 +59,11 @@ export interface UseThreadTimelineControllerResult {
   sessionOptions: ThreadTimelineResponse["sessionOptions"];
   modelFallback: ThreadTimelineResponse["modelFallback"];
   hasOlderTimelineRows: boolean;
+  historyRestore: HistoryRestoreState | null;
   isCatchingUpTimeline: boolean;
   isLoadingOlderTimelineRows: boolean;
   loadOlderTimelineRows: () => Promise<void>;
+  retryHistoryRestore: () => Promise<void>;
   pendingTodos: ThreadTimelineResponse["pendingTodos"];
   timelineError: Error | null;
   timelineLoading: boolean;
@@ -361,6 +368,22 @@ export function useThreadTimelineController({
       ? null
       : latestTimelineQuery.error;
 
+  const historyRestore =
+    timelineRows.length > 0 && latestTimeline !== undefined
+      ? null
+      : readHistoryRestoreState(
+          latestTimelineQuery.error ?? latestTimelineQuery.failureReason,
+        );
+  const retryHistoryRestore = useCallback(async (): Promise<void> => {
+    try {
+      await sdk.threads.experimental_restoreHistory({ threadId });
+    } catch (error) {
+      if (readHistoryRestoreState(error) === null) throw error;
+    } finally {
+      await refetchLatestTimeline();
+    }
+  }, [refetchLatestTimeline, threadId]);
+
   return {
     activePromptMode: latestTimeline?.activePromptMode ?? null,
     activeThinking: latestTimeline?.activeThinking ?? null,
@@ -376,6 +399,8 @@ export function useThreadTimelineController({
     isLoadingOlderTimelineRows,
     loadOlderTimelineRows,
     pendingTodos: latestTimeline?.pendingTodos ?? null,
+    historyRestore,
+    retryHistoryRestore,
     timelineError,
     timelineLoading,
     timelineRows,

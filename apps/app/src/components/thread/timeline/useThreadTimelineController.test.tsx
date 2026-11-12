@@ -67,7 +67,9 @@ vi.mock("@/lib/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/sdk")>();
   return {
     ...actual,
-    sdk: { threads: { timeline: vi.fn() } },
+    sdk: {
+      threads: { experimental_restoreHistory: vi.fn(), timeline: vi.fn() },
+    },
   };
 });
 
@@ -101,6 +103,7 @@ afterEach(() => {
   cleanup();
   notifications.restore();
   vi.mocked(sdk.threads.timeline).mockReset();
+  vi.mocked(sdk.threads.experimental_restoreHistory).mockReset();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   readTimelineQueryResultKeys.clear();
@@ -648,6 +651,216 @@ describe("useThreadTimelineController", () => {
       latestRow.id,
       streamingRow.id,
     ]);
+  });
+
+  describe("history restore", () => {
+    function restoreError(code: string, details: object, message: string) {
+      return new BbHttpError({
+        body: { code, details, message, retryable: true },
+        code,
+        message,
+        status: 503,
+      });
+    }
+
+    it("reports progress while the history restores and loads the timeline once it is ready", async () => {
+      vi.mocked(sdk.threads.timeline)
+        .mockRejectedValueOnce(
+          restoreError(
+            "restore_in_progress",
+            { processedRows: 5, state: "restoring", threadId: "thread-1", totalRows: 20 },
+            "Thread history restoration is in progress; retry this request.",
+          ),
+        )
+        .mockResolvedValueOnce(
+          makeTimelineResponse({ rows: [makeUserRow("user-1", 1)] }),
+        );
+      const { wrapper } = createQueryClientTestHarness();
+      const { result } = renderHook(
+        () => useThreadTimelineController({ threadId: "thread-1" }),
+        { wrapper },
+      );
+
+      await waitFor(() => {
+        expect(result.current.historyRestore).toEqual({
+          kind: "pending",
+          processedRows: 5,
+          stage: "restoring",
+          totalRows: 20,
+        });
+      });
+      expect(result.current.timelineLoading).toBe(true);
+      expect(result.current.timelineError).toBeNull();
+
+      await waitFor(
+        () => {
+          expect(result.current.timelineRows).toHaveLength(1);
+        },
+        { timeout: 4_000 },
+      );
+      expect(result.current.historyRestore).toBeNull();
+      expect(sdk.threads.timeline).toHaveBeenCalledTimes(2);
+    });
+
+    it("treats history_not_loaded as a pending restore and keeps polling", async () => {
+      vi.mocked(sdk.threads.timeline)
+        .mockRejectedValueOnce(
+          restoreError(
+            "history_not_loaded",
+            { state: "cold", threadId: "thread-1" },
+            "The thread's history is not loaded; retry this request.",
+          ),
+        )
+        .mockResolvedValueOnce(makeTimelineResponse());
+      const { wrapper } = createQueryClientTestHarness();
+      const { result } = renderHook(
+        () => useThreadTimelineController({ threadId: "thread-1" }),
+        { wrapper },
+      );
+
+      await waitFor(() => {
+        expect(result.current.historyRestore).toMatchObject({
+          kind: "pending",
+          stage: "not_loaded",
+        });
+      });
+      await waitFor(
+        () => {
+          expect(sdk.threads.timeline).toHaveBeenCalledTimes(2);
+          expect(result.current.historyRestore).toBeNull();
+        },
+        { timeout: 4_000 },
+      );
+    });
+
+    it("stops polling on a failure, shows its message, and retries through the restore route", async () => {
+      vi.mocked(sdk.threads.timeline)
+        .mockRejectedValueOnce(
+          restoreError(
+            "history_unavailable",
+            { category: "archive_missing", state: "failed", threadId: "thread-1" },
+            "The stored history file is missing and the history cannot be restored.",
+          ),
+        )
+        .mockResolvedValueOnce(
+          makeTimelineResponse({ rows: [makeUserRow("user-1", 1)] }),
+        );
+      vi.mocked(sdk.threads.experimental_restoreHistory).mockResolvedValue({
+        state: "ready",
+      });
+      const { wrapper } = createQueryClientTestHarness();
+      const { result } = renderHook(
+        () => useThreadTimelineController({ threadId: "thread-1" }),
+        { wrapper },
+      );
+
+      await waitFor(() => {
+        expect(result.current.historyRestore).toEqual({
+          kind: "failed",
+          message:
+            "The stored history file is missing and the history cannot be restored.",
+          permanent: true,
+        });
+      });
+      expect(result.current.timelineError).toBeInstanceOf(BbHttpError);
+      expect(sdk.threads.timeline).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await result.current.retryHistoryRestore();
+      });
+      expect(sdk.threads.experimental_restoreHistory).toHaveBeenCalledWith({
+        threadId: "thread-1",
+      });
+      await waitFor(() => {
+        expect(result.current.timelineRows).toHaveLength(1);
+        expect(result.current.historyRestore).toBeNull();
+      });
+    });
+
+    it("refetches the timeline and shows the new state when the retry is refused as busy", async () => {
+      vi.mocked(sdk.threads.timeline)
+        .mockRejectedValueOnce(
+          restoreError(
+            "restore_failed",
+            { category: "insufficient_space", state: "failed", threadId: "thread-1" },
+            "History restoration failed because the disk is full.",
+          ),
+        )
+        .mockRejectedValueOnce(
+          restoreError(
+            "restore_busy",
+            { reason: "another_restore", state: "busy", threadId: "thread-1" },
+            "Another thread's history is being restored; retry this request shortly.",
+          ),
+        );
+      vi.mocked(sdk.threads.experimental_restoreHistory).mockRejectedValue(
+        restoreError(
+          "restore_busy",
+          { reason: "another_restore", state: "busy", threadId: "thread-1" },
+          "Another thread's history is being restored; retry this request shortly.",
+        ),
+      );
+      const { wrapper } = createQueryClientTestHarness();
+      const { result } = renderHook(
+        () => useThreadTimelineController({ threadId: "thread-1" }),
+        { wrapper },
+      );
+      await waitFor(() => {
+        expect(result.current.historyRestore).toMatchObject({ kind: "failed" });
+      });
+      await act(async () => {
+        await result.current.retryHistoryRestore();
+      });
+      await waitFor(() => {
+        expect(result.current.historyRestore).toMatchObject({
+          kind: "pending",
+          stage: "busy",
+        });
+      });
+      expect(
+        vi.mocked(sdk.threads.timeline).mock.calls.length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+
+    it("rejects the retry for an error that is not a restore state, after refetching", async () => {
+      vi.mocked(sdk.threads.timeline)
+        .mockRejectedValueOnce(
+          restoreError("restore_failed", { category: "io_error", state: "failed", threadId: "thread-1" }, "Failed."),
+        )
+        .mockRejectedValueOnce(
+          restoreError("restore_failed", { category: "io_error", state: "failed", threadId: "thread-1" }, "Failed."),
+        );
+      vi.mocked(sdk.threads.experimental_restoreHistory).mockRejectedValue(
+        new Error("offline"),
+      );
+      const { wrapper } = createQueryClientTestHarness();
+      const { result } = renderHook(
+        () => useThreadTimelineController({ threadId: "thread-1" }),
+        { wrapper },
+      );
+      await waitFor(() => {
+        expect(result.current.historyRestore).toMatchObject({ kind: "failed" });
+      });
+      await act(async () => {
+        await expect(result.current.retryHistoryRestore()).rejects.toThrow(
+          "offline",
+        );
+      });
+      expect(sdk.threads.timeline).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not report a restore state for an ordinary server error", async () => {
+      vi.mocked(sdk.threads.timeline).mockRejectedValueOnce(makeServerError());
+      const { wrapper } = createQueryClientTestHarness();
+      const { result } = renderHook(
+        () => useThreadTimelineController({ threadId: "thread-1" }),
+        { wrapper },
+      );
+      await waitFor(() => {
+        expect(result.current.timelineError).toBeInstanceOf(BbHttpError);
+      });
+      expect(result.current.historyRestore).toBeNull();
+    });
   });
 
   it("keeps an initial timeline refetch in loading state instead of showing the previous error", async () => {

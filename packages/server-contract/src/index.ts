@@ -26,5 +26,6 @@ export type {
 export * from "./api/machine-environment.js";
 export * from "./api/maintenance.fork.js";
 export * from "./api/branch-promotion.fork.js";
+export * from "./api/cold-storage.fork.js";
 export * from "./api/execution-profile.js";
 export * from "./api/background-task-output.js";

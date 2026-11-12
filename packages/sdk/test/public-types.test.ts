@@ -213,6 +213,7 @@ interface NodeSurface {
 }
 
 type ExpectedBbSdkKey =
+  | "experimental_coldStorage"
   | "experimental_desktopBrowsers"
   | "experimental_promptHistory"
   | "experimental_server"
@@ -407,6 +408,7 @@ type ExpectedThreadsKey =
   | "experimental_headState"
   | "experimental_regenerateTitle"
   | "experimental_executionProfile"
+  | "experimental_restoreHistory"
   | "getPluginMetadata"
   | "updatePluginMetadata"
   | "context"

@@ -1052,6 +1052,7 @@ export const coldThreadArchives = sqliteTable(
     lastFailureKind: text("last_failure_kind", {
       enum: ["retryable", "permanent"] as const,
     }),
+    moveAttempts: integer("move_attempts").notNull().default(0),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

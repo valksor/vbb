@@ -29,7 +29,7 @@ describe("history not ready errors", () => {
     },
     {
       body: {
-        code: "restore_in_progress",
+        code: "history_not_loaded",
         details: { state: "cold" },
         message: "The thread's history is not loaded; retry this request.",
         retryable: true,
@@ -81,7 +81,7 @@ describe("history not ready errors", () => {
           threadId,
         },
         message:
-          "History restoration failed because the disk is full. The history remains stored. The server retries automatically in 30 seconds; free disk space before then.",
+          "History restoration failed because the disk is full. The history remains stored. Retry this request after 30 seconds, or sooner once disk space is freed.",
         retryable: true,
       },
       name: "a retryable failure caused by missing disk space",

@@ -41,6 +41,7 @@ import {
   buildPromptInputs,
   uploadClientAttachmentInputs,
 } from "./helpers.js";
+import { createHistoryRestoreProgressPrinter } from "./history.fork.js";
 import { SEND_AT_HELP, parseSendAt } from "./send-time.js";
 import { BRAND_CLI } from "@bb/config/brand";
 
@@ -345,7 +346,9 @@ export function registerActionsCommands(
 
   parent
     .command("unarchive [id]")
-    .description("Unarchive a thread")
+    .description(
+      "Unarchive a thread; when its history is in cold storage, restore it first and wait up to 5 minutes, printing progress to stderr",
+    )
     .option("--self", "Target the current thread (from BB_THREAD_ID)")
     .option("--json", "Print machine-readable JSON output")
     .action(
@@ -353,7 +356,10 @@ export function registerActionsCommands(
         async (id: string | undefined, opts: ThreadUnarchiveCommandOptions) => {
           const threadId = requireThreadIdOrSelf(id, opts);
           const sdk = createCliBbSdk(getUrl());
-          await sdk.threads.unarchive({ threadId });
+          await sdk.threads.unarchive({
+            experimental_onHistoryRestore: createHistoryRestoreProgressPrinter(),
+            threadId,
+          });
           if (outputJson(opts, { ok: true, threadId })) return;
           console.log(`Thread ${threadId} unarchived`);
         },

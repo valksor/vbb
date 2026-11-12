@@ -165,6 +165,38 @@ describe("bb thread action command output", () => {
     );
   });
 
+  it("bb thread unarchive waits for a cold thread's restore and prints progress", async () => {
+    vi.useFakeTimers();
+    try {
+      const unarchivePost = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              code: "restore_in_progress",
+              details: { processedRows: 5, totalRows: 20 },
+              message: "Restoring",
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce({ ok: true });
+      stubServerApi({ "v1.threads.:id.unarchive.$post": unarchivePost });
+      const done = runCommand(["thread", "unarchive", "thread-cold-1"], register);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await done;
+      expect(unarchivePost).toHaveBeenCalledTimes(2);
+      expect(
+        vi.mocked(console.error).mock.calls.map((call) => String(call[0])),
+      ).toEqual(["Restoring history: 5 of 20 rows..."]);
+      expect(collectLogLines(vi.mocked(console.log))).toContain(
+        "Thread thread-cold-1 unarchived",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("bb thread edit-message targets the latest editable message by default", async () => {
     const submitEdit = vi.fn(async () => ({
       ok: true,

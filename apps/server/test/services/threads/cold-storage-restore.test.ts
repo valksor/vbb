@@ -213,7 +213,33 @@ describe("cold storage restore coordinator", () => {
         nextRetryAt: clock + 30_000,
         state: "failed",
       });
-      clock += 30_000;
+      const failedAt = clock + 30_000;
+      clock = failedAt;
+      fixture.db.$client.exec(
+        `CREATE TRIGGER block_claim BEFORE UPDATE ON cold_thread_archives
+         WHEN NEW.state = 'restoring' BEGIN SELECT RAISE(ABORT, 'claim blocked'); END`,
+      );
+      expect(() => coordinator.request(fixture.threadId)).toThrow(
+        "claim blocked",
+      );
+      expect(
+        fixture.db
+          .select({
+            lastFailure: coldThreadArchives.lastFailure,
+            lastFailureKind: coldThreadArchives.lastFailureKind,
+            nextRetryAt: coldThreadArchives.nextRetryAt,
+            state: coldThreadArchives.state,
+          })
+          .from(coldThreadArchives)
+          .where(eq(coldThreadArchives.threadId, fixture.threadId))
+          .get(),
+      ).toEqual({
+        lastFailure: "unknown",
+        lastFailureKind: "retryable",
+        nextRetryAt: failedAt,
+        state: "failed",
+      });
+      fixture.db.$client.exec("DROP TRIGGER block_claim");
       expect(coordinator.request(fixture.threadId)).toMatchObject({
         state: "restoring",
       });
@@ -296,6 +322,89 @@ describe("cold storage restore coordinator", () => {
       expect(coordinator.request(fixture.threadId)).toMatchObject({
         state: "restoring",
       });
+      await expect(
+        coordinator.waitForHistory(fixture.threadId),
+      ).resolves.toEqual({ state: "ready" });
+    } finally {
+      await coordinator.dispose();
+      await fixture.dispose();
+    }
+  }, 30_000);
+
+  it("starts no restore child on an explicit retry while the disk is still full and starts one once space is back", async () => {
+    const fixture = await createCoordinatorFixture(2);
+    let clock = 1_000_000;
+    const coordinator = fixture.createCoordinator(() => clock);
+    try {
+      const archived = fixture.db
+        .select({ bytes: coldThreadArchives.uncompressedBytes })
+        .from(coldThreadArchives)
+        .where(eq(coldThreadArchives.threadId, fixture.threadId))
+        .get();
+      if (archived === undefined) throw new Error("Archive descriptor missing.");
+      fixture.db
+        .update(coldThreadArchives)
+        .set({ uncompressedBytes: Number.MAX_SAFE_INTEGER })
+        .where(eq(coldThreadArchives.threadId, fixture.threadId))
+        .run();
+      expect(coordinator.request(fixture.threadId)).toMatchObject({
+        state: "restoring",
+      });
+      const failed = await coordinator.waitForHistory(fixture.threadId);
+      expect(failed).toMatchObject({
+        category: "insufficient_space",
+        state: "failed",
+      });
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        clock += 60_000;
+        expect(
+          coordinator.request(fixture.threadId, { retry: true }),
+        ).toEqual(failed);
+        expect(coordinator.hasActiveRestore()).toBe(false);
+      }
+      expect(coordinator.inspect(fixture.threadId)).toEqual(failed);
+
+      fixture.db
+        .update(coldThreadArchives)
+        .set({ uncompressedBytes: archived.bytes })
+        .where(eq(coldThreadArchives.threadId, fixture.threadId))
+        .run();
+      expect(
+        coordinator.request(fixture.threadId, { retry: true }),
+      ).toMatchObject({ state: "restoring" });
+      await expect(
+        coordinator.waitForHistory(fixture.threadId),
+      ).resolves.toEqual({ state: "ready" });
+    } finally {
+      await coordinator.dispose();
+      await fixture.dispose();
+    }
+  }, 30_000);
+
+  it("spaces explicit retries of one thread at least ten seconds apart", async () => {
+    const fixture = await createCoordinatorFixture(8);
+    let clock = 5_000_000;
+    const coordinator = fixture.createCoordinator(() => clock);
+    try {
+      await writeFile(fixture.archivePath, "corrupt archive");
+      expect(
+        coordinator.request(fixture.threadId, { retry: true }),
+      ).toMatchObject({ state: "restoring" });
+      await expect(
+        coordinator.waitForHistory(fixture.threadId),
+      ).resolves.toMatchObject({ kind: "permanent", state: "failed" });
+      await writeFile(fixture.archivePath, fixture.archiveBytes);
+
+      clock += 9_999;
+      expect(
+        coordinator.request(fixture.threadId, { retry: true }),
+      ).toMatchObject({ state: "failed" });
+      expect(coordinator.hasActiveRestore()).toBe(false);
+
+      clock += 1;
+      expect(
+        coordinator.request(fixture.threadId, { retry: true }),
+      ).toMatchObject({ state: "restoring" });
       await expect(
         coordinator.waitForHistory(fixture.threadId),
       ).resolves.toEqual({ state: "ready" });

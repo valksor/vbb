@@ -1,7 +1,11 @@
+import { runColdStorageMoveSweep } from "../threads/cold-storage-moves.fork.js";
 import { runProviderTurnWatchdogSweep } from "../threads/provider-turn-watchdog.js";
 import { reconcileBranchPromotions } from "../threads/thread-environment-branch.fork.js";
 import { defineSingleItemSweep } from "./item-sweep.js";
-import type { PeriodicSweepJob } from "./periodic-sweeps.js";
+import {
+  runIncrementalVacuumAboveFreelistThreshold,
+  type PeriodicSweepJob,
+} from "./periodic-sweeps.js";
 
 export const FORK_PERIODIC_SWEEP_JOBS: PeriodicSweepJob[] = [
   {
@@ -14,6 +18,33 @@ export const FORK_PERIODIC_SWEEP_JOBS: PeriodicSweepJob[] = [
         name: "cold-archive-file-reclamation",
         process: () => {
           deps.coldStorage.reclaimObsoleteFiles();
+        },
+      }),
+  },
+  {
+    cadenceMs: 60_000,
+    category: "retention",
+    name: "cold-storage-moves",
+    background: true,
+    sweep: (deps, now) =>
+      defineSingleItemSweep({
+        name: "cold-storage-moves",
+        process: async () => {
+          const result = await runColdStorageMoveSweep(
+            {
+              ...deps,
+              reclaim: () =>
+                runIncrementalVacuumAboveFreelistThreshold(deps.db.$client, {
+                  logFields: {},
+                  logger: deps.logger,
+                  walCheckpointer: deps.walCheckpointer,
+                }),
+            },
+            now,
+          );
+          if (result.moved + result.failed > 0) {
+            deps.logger.info({ result }, "Cold storage move run finished");
+          }
         },
       }),
   },

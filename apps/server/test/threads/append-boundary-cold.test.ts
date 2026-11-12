@@ -311,7 +311,7 @@ describe("append boundaries on cold history", () => {
 
       expect(cold.status).toBe(503);
       await expect(readJson(cold)).resolves.toEqual({
-        code: "restore_in_progress",
+        code: "history_not_loaded",
         details: { state: "cold", threadId: thread.id },
         message: "The thread's history is not loaded; retry this request.",
         retryable: true,

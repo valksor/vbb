@@ -38,7 +38,10 @@ Listing:
 
   bb thread search <query> [--limit <1-50>]
                                              Search threads and messages
-  bb thread history <id>                   List prompt history
+  bb thread history <id>                   List prompt history (same as bb thread history list <id>)
+  bb thread history restore <id> [--wait] [--json]
+                                           Start or retry loading a thread's history from cold storage
+    --wait                                 Wait until the history is ready or the restore fails (up to 5 minutes), printing progress to stderr
 
   bb thread count                          Count threads without listing them
     --status <status>                      Count threads in this status: pending, idle, starting, active, stopping, error
@@ -47,6 +50,23 @@ Listing:
     --project <id>                         Count threads in this project
     --parent <id|none>                     Count one thread's children, or 'none' for threads with no parent
     --by <dimension>                       Group the count by host, provider, or project
+
+  Archived threads can move their stored history to cold storage after the
+  retention period set in Storage & retention. Reading a cold thread's
+  history loads it back automatically; the first read answers
+  `history_not_loaded` or `restore_in_progress` (HTTP 503) while the restore
+  runs, so retry the read. `bb thread history restore <id>` starts or retries
+  that load and prints its progress, or exits with the stored reason when the
+  history cannot be restored. With --wait it keeps polling until the history is
+  ready or the restore fails, and stops after 5 minutes while the restore keeps
+  running on the server. Repeated retries of one thread are spaced at least 10
+  seconds apart, and a retry that needs more free disk space than is available
+  starts nothing and reports the stored failure
+  (SDK: `threads.experimental_restoreHistory({ threadId, wait?, onProgress? })`).
+  `bb thread unarchive <id>` on a thread whose history is cold starts the
+  restore itself, waits for it (up to 5 minutes) while printing progress to
+  stderr, and then unarchives the thread
+  (SDK: `threads.unarchive({ threadId, experimental_onHistoryRestore? })`).
 
   Counting happens in the database, so use it instead of listing threads and
   counting rows: `bb thread list` pages a bounded window and would miscount

@@ -27,6 +27,10 @@ import type { FilePreview } from "@bb/client-core";
 import type { PathListOptions } from "@/lib/path-list-options";
 import type { ThreadStorageFileListOptions } from "@/lib/thread-storage-files";
 import * as api from "@/lib/api";
+import {
+  HISTORY_RESTORE_POLL_MS,
+  isHistoryRestorePending,
+} from "@/lib/history-restore.fork";
 import { sdk } from "@/lib/sdk";
 import {
   useThreadDetailRealtimeSubscription,
@@ -293,8 +297,13 @@ export function threadTimelineQueryOptions(
     ...(options?.staleTime === undefined
       ? {}
       : { staleTime: options.staleTime }),
-    retry: shouldRetryTransientReadQuery,
-    retryDelay: TRANSIENT_READ_RETRY_DELAY_MS,
+    retry: (failureCount, error) =>
+      isHistoryRestorePending(error) ||
+      shouldRetryTransientReadQuery(failureCount, error),
+    retryDelay: (_failureCount, error) =>
+      isHistoryRestorePending(error)
+        ? HISTORY_RESTORE_POLL_MS
+        : TRANSIENT_READ_RETRY_DELAY_MS,
     placeholderData: (previousData, previousQuery) =>
       resolveThreadTimelinePlaceholder(
         previousData,

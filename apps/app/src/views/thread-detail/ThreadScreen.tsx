@@ -593,6 +593,8 @@ export function ThreadScreen({
           canSpawnChild={thread.canSpawnChild}
           contextBoundarySeq={timeline.contextBoundarySeq}
           hasOlderTimelineRows={timeline.hasOlderTimelineRows}
+          historyRestore={timeline.historyRestore}
+          onRetryHistoryRestore={timeline.retryHistoryRestore}
           hostConnectionNotice={buildHostConnectionNotice(
             thread,
             timelineHost.environmentHostName,

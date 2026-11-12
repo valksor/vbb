@@ -1,7 +1,12 @@
 import type {
   ResolveThreadBranchPromotionRequest,
   ThreadBranchPromotionResponse,
+  ThreadHistoryRestoreResponse,
 } from "@bb/server-contract";
+import {
+  waitForHistoryRestore,
+  type ThreadHistoryRestoreProgress,
+} from "../history-restore-wait.fork.js";
 import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
 import type {
   ThreadActionArgs,
@@ -11,6 +16,11 @@ import type {
   ThreadStatusArgs,
 } from "./threads.js";
 
+export interface ThreadRestoreHistoryArgs extends ThreadStatusArgs {
+  onProgress?: (progress: ThreadHistoryRestoreProgress) => void;
+  wait?: boolean;
+}
+
 export interface ForkThreadsArea {
   experimental_executionProfile(
     args: ThreadStatusArgs,
@@ -18,6 +28,9 @@ export interface ForkThreadsArea {
   experimental_backgroundTaskOutput(
     args: ThreadBackgroundTaskOutputArgs,
   ): Promise<ThreadBackgroundTaskOutputResult>;
+  experimental_restoreHistory(
+    args: ThreadRestoreHistoryArgs,
+  ): Promise<ThreadHistoryRestoreResponse>;
   inspectBranchPromotion(
     args: ThreadActionArgs,
   ): Promise<ThreadBranchPromotionResponse>;
@@ -54,6 +67,21 @@ export function createForkThreadsMethods(
           ...signalRequestArgs(input.signal),
         ),
       );
+    },
+    async experimental_restoreHistory(input) {
+      const request = () =>
+        transport.readJson(
+          transport.api.v1.threads[":id"].history.restore.$post(
+            { param: { id: input.threadId } },
+            ...signalRequestArgs(input.signal),
+          ),
+        );
+      return input.wait === true
+        ? waitForHistoryRestore(request, {
+            onProgress: input.onProgress,
+            signal: input.signal,
+          })
+        : request();
     },
     inspectBranchPromotion: (input) =>
       transport.readJson(

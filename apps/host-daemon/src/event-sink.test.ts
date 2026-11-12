@@ -891,6 +891,43 @@ describe("event sink deferred events", () => {
     expect(livePosts).toHaveLength(4);
   });
 
+  it("keeps growing the retry delay and warns about a backed-up queue for a thread that is not held", async () => {
+    const logger = createLogger();
+    const cold = { open: false };
+    const deferring = postDeferringThread("thr_cold", cold);
+    const hotPosts: number[] = [];
+    const postEvents = vi.fn<CreateEventSinkOptions["postEvents"]>(
+      async (events) => {
+        if (events.some((event) => event.threadId === "thr_hot")) {
+          hotPosts.push(Date.now());
+          throw new Error("offline");
+        }
+        return deferring(events);
+      },
+    );
+    const sink = createEventSink({
+      isSessionOpen: () => true,
+      logger,
+      postEvents,
+    });
+
+    sink.emit({ threadId: "thr_cold", event: systemErrorEvent("thr_cold") });
+    await sink.flush();
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(40_000);
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+
+    expect(hotPosts.length).toBeGreaterThanOrEqual(5);
+    const gaps = hotPosts.slice(1).map((at, index) => at - hotPosts[index]!);
+    expect(gaps.slice(0, 4)).toEqual([...gaps.slice(0, 4)].sort((a, b) => a - b));
+    expect(gaps[3]).toBeGreaterThan(gaps[0]! * 3);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ queueAgeMs: expect.any(Number) }),
+      "Daemon event queue is backing up; delivery may be stalled",
+    );
+  });
+
   it("does not warn about a backed-up queue while only a held thread waits", async () => {
     const logger = createLogger();
     const cold = { open: false };

@@ -18,6 +18,10 @@ bb storage retention --archive-after never --delete-after never --save --yes
 bb storage retention --delete-storage-on-archive true --save --yes
 bb storage retention --delete-storage-on-archive false --save --yes
 bb storage retention --delete-dev-data-on-checkout-removal true --save --yes
+bb storage cold status
+bb storage cold settings
+bb storage cold settings --enabled true --move-after 7
+bb storage cold settings --move-after never
 bb storage usage
 bb storage usage --rescan
 bb storage usage --machine HOST_ID --rescan
@@ -128,3 +132,48 @@ or `completed` with `result` (the kind and the existing synchronous result field
 Duplicate pending requests with the same parameters return the same id. Callers
 must still confirm `stopRunning: true`; a non-stopping job reports running entries
 in its result so the UI can ask for confirmation.
+
+## Cold storage for archived history
+
+The Storage & retention page has a "Move archived history to cold storage"
+control and a "Move archived history after" field. Cold storage is off by
+default on every installation, new and existing, until the control is turned on
+in the page. The field defaults to 7 days (1 to 3650, or Never). Moving history
+after the retention period only changes where it is stored: cold history does
+not expire on its own and opens automatically when read. Deleting a thread,
+including through the delete-after retention policy, also removes its cold
+archive file. The delete-after retention policy itself is separate and
+unchanged. The core server owns the settings and
+the background mover; this plugin only shows and edits them.
+
+An archived thread becomes eligible when it is idle or errored, not pinned, has
+no pending interaction, queued message or open background task, its spend and
+attachment backfills are complete, and the later of its archive time and its last
+history read is older than the retention period. Listings, search, spend queries,
+pin changes and metadata reads do not reset that clock. Unarchiving cancels
+eligibility and archiving again starts a new period. The server moves at most
+three threads per minute, never while a restore runs. A failed move records a
+fixed category (`insufficient_space`, `io_error`, `database_error`, `unknown`)
+and retries with a backoff from 5 minutes up to 24 hours; the history stays in
+the database. After a run that moved history the server runs its bounded
+incremental vacuum when the database uses incremental auto vacuum. It never
+converts the vacuum mode and never runs a full VACUUM.
+
+`bb storage cold status` returns `enabled`, `moveAfterDays`, `eligibleCount`,
+`pendingMoveCount` (eligible and not waiting for a retry), `coldThreadCount`,
+`lastFailure` (`threadId`, `category`, `attempts`), `nextRetryAt`, `movedBytes`
+and `restoredBytes` (logical bytes, summed over all threads), `returnedBytes`
+(bytes the database file shrank after moves), `autoVacuumMode`, and `storage`
+with the separate sizes of the database, its WAL, the database free pages, live
+cold archive files, and obsolete archive files waiting for deletion. When
+`autoVacuumMode` is `none`, moving history frees reusable pages but does not
+shrink the file; shrinking needs a VACUUM of the stopped database after a checked
+backup. `bb storage cold settings` shows the settings; `--enabled` and
+`--move-after` update them for parity with the page. SDK:
+`experimental_coldStorage.status()`, `.settings()` and `.updateSettings()`.
+`bb thread history restore THREAD_ID` starts or retries loading a thread's
+history from cold storage; `--wait` waits until it is ready or fails (up to 5
+minutes). `bb thread unarchive THREAD_ID` on a cold thread restores the history
+first, waits up to 5 minutes, and then unarchives. Explicit retries of one
+thread are spaced at least 10 seconds apart, and a retry does nothing while the
+disk still lacks the space the restore needs.

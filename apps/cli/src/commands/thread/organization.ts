@@ -14,6 +14,7 @@ import {
   truncateCell,
 } from "../../table.js";
 import { describeQueueWait } from "./actions.js";
+import { registerHistoryRestoreCommand } from "./history.fork.js";
 import { formatQueueSendCountdown, parseSendAt } from "./send-time.js";
 import { action } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
@@ -282,8 +283,12 @@ export function registerOrganizationCommands(
       }),
     );
 
-  parent
-    .command("history <id>")
+  const history = parent
+    .command("history")
+    .description("List a thread's prompt history or restore its stored history");
+  registerHistoryRestoreCommand(history, getUrl);
+  history
+    .command("list <id>", { isDefault: true })
     .description("List a thread's prompt history")
     .option("--limit <count>", "Maximum history entries")
     .option("--json", "Print machine-readable JSON output")

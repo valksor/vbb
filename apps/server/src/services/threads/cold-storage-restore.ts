@@ -62,6 +62,7 @@ const RETRYABLE_CATEGORIES: ReadonlySet<string> = new Set([
 ]);
 const RESTORE_RETRY_BASE_MS = 30_000;
 const RESTORE_RETRY_MAX_MS = 30 * 60_000;
+const EXPLICIT_RETRY_SPACING_MS = 10_000;
 interface RestoreJob {
   id: string;
   phase: "staging" | "prepared" | "publishing";
@@ -77,6 +78,7 @@ interface ActiveRestoreChild {
 export interface ColdStorageRestoreCoordinator {
   cancel(threadId: string): Promise<void>;
   dispose(): Promise<void>;
+  hasActiveRestore(): boolean;
   inspect(threadId: string): ColdRestoreState;
   recoverInterruptedRestores(): Promise<void>;
   request(threadId: string, options?: { retry?: boolean }): ColdRestoreState;
@@ -108,6 +110,7 @@ export function createColdStorageRestoreCoordinator(args: {
   const root = join(dirname(args.databasePath), ".cold-restore");
   const failures = new Map<string, RestoreFailure>();
   const attempts = new Map<string, number>();
+  const explicitRetryAt = new Map<string, number>();
   const executions = new Set<Promise<unknown>>();
   const executionsByThread = new Map<string, Promise<unknown>>();
   let disposed = false;
@@ -170,6 +173,7 @@ export function createColdStorageRestoreCoordinator(args: {
       );
     attempts.delete(job.threadId);
     failures.delete(job.threadId);
+    explicitRetryAt.delete(job.threadId);
     try {
       bumpThreadEventRewriteGeneration(job.threadId);
       args.notifyHistoryRewritten(job.threadId);
@@ -350,6 +354,13 @@ export function createColdStorageRestoreCoordinator(args: {
       !(current.category === "insufficient_space" && hasRestoreSpace(threadId))
     )
       return current;
+    if (options.retry) {
+      const last = explicitRetryAt.get(threadId);
+      if (last !== undefined && now() - last < EXPLICIT_RETRY_SPACING_MS)
+        return current;
+      if (current.state === "failed" && !hasRestoreSpace(threadId))
+        return current;
+    }
     if (
       registry
         .list()
@@ -414,6 +425,7 @@ export function createColdStorageRestoreCoordinator(args: {
     );
     if (claim === "deleted") return { state: "deleted", threadId };
     if (claim.changes !== 1) return inspect(threadId);
+    if (options.retry) explicitRetryAt.set(threadId, now());
     const job = registry.start({
       key: threadId,
       lane: "cold-history-restore",
@@ -441,6 +453,9 @@ export function createColdStorageRestoreCoordinator(args: {
   return {
     request,
     inspect,
+    hasActiveRestore() {
+      return registry.list().some((job) => job.state === "running");
+    },
     async cancel(threadId) {
       const running = registry
         .list()
@@ -532,20 +547,20 @@ function categorize(
     /SQLITE_FULL|ENOSPC/.test(message)
   )
     return "insufficient_space";
-  if (code === CHILD_EXIT_CODE || /^Restore child exited/.test(message))
+  if (code === CHILD_EXIT_CODE || message.startsWith("Restore child exited"))
     return "child_exit";
-  if (code === "ENOENT" || /^Cold archive has no archive file/.test(message))
+  if (code === "ENOENT" || message.startsWith("Cold archive has no archive file"))
     return "archive_missing";
   if (
     code.startsWith("SQLITE_CONSTRAINT") ||
-    /^Cold archive conflicts/.test(message)
+    message.startsWith("Cold archive conflicts")
   )
     return "conflict";
   if (
     code.startsWith("Z_") ||
     code === "ERR_ENCODING_INVALID_ENCODED_DATA" ||
-    /^Cold archive/.test(message) ||
-    /^Cold restore staging/.test(message)
+    message.startsWith("Cold archive") ||
+    message.startsWith("Cold restore staging")
   )
     return "unverified_history";
   if (code === "EIO" || code.startsWith("SQLITE_IOERR") || code === "EMFILE")

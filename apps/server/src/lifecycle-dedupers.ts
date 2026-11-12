@@ -37,7 +37,7 @@ function createBoundedRunner(limit: number): BoundedRunner {
     },
     async settled() {
       while (active.size > 0 || pending.length > 0) {
-        await Promise.allSettled([...active]);
+        await Promise.allSettled(active);
       }
     },
   };
@@ -79,7 +79,7 @@ export function createLifecycleDedupers(): LifecycleDedupers {
       });
       const drained = (async (): Promise<boolean> => {
         do {
-          await Promise.all([...trackedWork]);
+          await Promise.all(trackedWork);
           if (abandoned) return false;
           await threadProvisionAdvance.settled();
           if (abandoned) return false;

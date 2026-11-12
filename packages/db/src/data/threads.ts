@@ -1,5 +1,6 @@
 import { prepareCachedQuery } from "../connection.js";
 import { markThreadPruningPolicyWork } from "./thread-pruning-work.js";
+import { clearColdMoveFailure } from "./cold-storage-policy.fork.js";
 import { assertBranchPromotionEnvironmentAvailable, assertForkThreadUpdateAllowed, assertThreadPromotionMutable, assertThreadTreePromotionMutable, forkThreadInsertValues, forkThreadUpdateSet, threadEnvironmentChanged } from "./branch-promotions.fork.js";
 import { forkThreadPendingKindState, oldestPendingInteractionKindColumns } from "./pending-interactions.fork.js";
 import { copyProjectAttachmentOwnership } from "./project-attachments.js";
@@ -2470,8 +2471,10 @@ export function unarchiveThread(
         .where(and(eq(threads.id, id), isNotNull(threads.archivedAt)))
         .returning()
         .get();
-      if (unarchived)
+      if (unarchived) {
         markThreadPruningPolicyWork(tx, [unarchived.id], "rate-limits");
+        clearColdMoveFailure(tx, unarchived.id);
+      }
       return unarchived;
     },
     { behavior: "immediate" },

@@ -37,3 +37,18 @@ export {
   getOldestPendingInteractionKindInputs,
   setTimedOutPendingInteractionResolved,
 } from "./pending-interactions.fork.js";
+export {
+  DEFAULT_COLD_STORAGE_POLICY,
+  addColdStorageReturnedBytes,
+  clearColdMoveFailure,
+  coldStorageRetentionCutoff,
+  countColdMoveCandidates,
+  getColdStoragePolicy,
+  getColdStorageReturnedBytes,
+  isColdMoveCandidate,
+  listColdMoveCandidateThreadIds,
+  recordColdHistoryAccess,
+  setColdStoragePolicy,
+  type ColdMoveCandidateQuery,
+  type ColdStoragePolicy,
+} from "./cold-storage-policy.fork.js";

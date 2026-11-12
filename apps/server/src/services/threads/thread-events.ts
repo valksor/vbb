@@ -1,7 +1,6 @@
 import { BRAND_PRODUCT, brandCommand } from "@bb/config/brand";
 import {
   appendStoredThreadEventsInTransaction,
-  ThreadHistoryNotHotError,
   createEventId,
   getActiveStoredTurnId,
   isStoredTurnMainRunIdle,
@@ -57,10 +56,7 @@ import type {
 } from "@bb/domain";
 import { ApiError, TurnStartGuardError } from "../../errors.js";
 import type { AppDeps } from "../../types.js";
-import {
-  threadHistoryNotHotApiError,
-  throwUnlessHistoryReady,
-} from "./cold-storage.js";
+import { throwUnlessHistoryReady } from "./cold-storage.js";
 import { parseStoredEventPayload } from "./thread-data.js";
 
 interface ThreadEventReadDeps {
@@ -352,15 +348,7 @@ function appendThreadEventsInTransactionWithAttention(
   args: readonly AppendThreadEventArgs[],
 ): AppendThreadEventsTransactionResult {
   assertStoredTurnStartedForEvents(db, args);
-  let sequences: number[];
-  try {
-    sequences = appendStoredThreadEventsInTransaction(db, args);
-  } catch (error) {
-    if (error instanceof ThreadHistoryNotHotError) {
-      throw threadHistoryNotHotApiError(db, error);
-    }
-    throw error;
-  }
+  const sequences = appendStoredThreadEventsInTransaction(db, args);
   const readStateUpdates = args
     .map((eventArgs) => applyUserTurnReadForEvent(db, eventArgs))
     .filter(isThreadReadStateUpdate);

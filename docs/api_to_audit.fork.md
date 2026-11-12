@@ -343,3 +343,29 @@ against an older SDK omit it, and the resolver treats that as
 `waiting-for-input`. Decide whether the field becomes optional or
 `experimental_`-prefixed before it goes upstream, and whether other interaction
 kinds need their own indicator.
+
+## `bb.sdk.experimental_coldStorage`
+
+**What it does.** `status({ signal? })` reads `GET /cold-storage/status`, `settings({ signal? })` reads `GET /cold-storage/settings`, and `updateSettings({ enabled?, moveAfterDays?, signal? })` sends `PATCH /cold-storage/settings`. The settings are `enabled` (default `false`) and `moveAfterDays` (a whole number from 1 to 3650, or `null` for Never; default 7). The server validates them at the route and rejects unknown keys, an empty update and out-of-range values with HTTP 400. The status reports the eligible, pending and cold thread counts, the last move failure with its category, thread and attempts, the next retry time, logical bytes moved and restored, bytes the database file shrank after moves, the auto vacuum mode, and the separate sizes of the database, its WAL, free pages, live cold files and obsolete cold files.
+
+**Core callers.** The Storage & retention page (`plugins/storage-retention/app.tsx`) and `bb storage cold status` and `bb storage cold settings`, which call this same area. The server's background mover reads the same settings through `getColdStoragePolicy`.
+
+**Stabilization criteria.** Decide whether the status fields (especially `returnedBytes` and the separate file sizes) belong in the stable contract, whether the settings should move into the general app settings, and whether the mover needs a manual "run now" operation. Then run the audit, rename project-wide, and remove this entry.
+
+## `bb.sdk.threads.experimental_restoreHistory`
+
+**What it does.** `POST /threads/:id/history/restore` starts, or retries after a failure, loading a thread's history from cold storage and returns `{ state: "ready" }` or `{ state: "restoring", processedRows, totalRows }`. A restore that cannot start answers with the stored reason: HTTP 503 `restore_busy` or `restore_failed` (retryable), or HTTP 409 `history_unavailable` (permanent). The core SDK takes `{ threadId, signal? }`.
+
+**Core callers.** The thread view's Retry action for a failed history load and `bb thread history restore`.
+
+**Waiting.** With `wait: true` the method polls the route once a second until the history is ready, a restore fails (the stored reason is thrown), or 5 minutes pass; `onProgress({ stage, processedRows, totalRows })` reports each poll. `bb thread history restore --wait` uses the same option.
+
+**Stabilization criteria.** Decide whether the progress counts are stable across restore implementations and whether the wait should always be on. Then run the audit, rename project-wide, and remove this entry.
+
+## `bb.sdk.threads.unarchive({ experimental_onHistoryRestore })`
+
+**What it does.** `threads.unarchive` waits for a cold thread's history to restore. When the server answers `history_not_loaded`, `restore_in_progress` or `restore_busy`, the method retries the request once a second for up to 5 minutes; each answer calls the optional `experimental_onHistoryRestore({ stage, processedRows, totalRows })`. A restore failure or any other error is thrown at once. When the 5 minutes pass, the last pending error is thrown and the restore keeps running on the server.
+
+**Core callers.** The thread list's unarchive action, the plugin-bound `bb.sdk.threads.unarchive`, and `bb thread unarchive`, which print progress through the same option.
+
+**Stabilization criteria.** Decide whether the progress callback belongs on every long-running SDK call and whether the deadline should be a caller option. Then run the audit, rename project-wide, and remove this entry.

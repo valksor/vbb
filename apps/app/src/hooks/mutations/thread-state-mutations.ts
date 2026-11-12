@@ -35,6 +35,7 @@ import {
   type ThreadListMutationTransaction,
 } from "../cache-owners/thread-state-cache-owner";
 import { coreThreadMutations } from "./thread-mutation-batcher";
+import { unarchiveWithRestoreFeedback } from "./unarchive-with-restore-feedback.fork";
 
 interface ThreadMutationRequest {
   id: string;
@@ -195,7 +196,7 @@ export function useUnarchiveThread() {
       errorMessage: "Failed to unarchive thread.",
     },
     mutationFn: async ({ id }: ThreadMutationRequest) => {
-      await sdk.threads.unarchive({ threadId: id });
+      await unarchiveWithRestoreFeedback(id);
     },
     onMutate: async ({ id }): Promise<ThreadListMutationTransaction> =>
       beginUnarchiveThreadTransaction({ queryClient, threadId: id }),

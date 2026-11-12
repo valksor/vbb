@@ -97,3 +97,12 @@ threads without a unique location in the saved machine scans remain queued and
 recheck the inventory hourly without warning on every thread event. Scan the
 relevant machine to make its storage discoverable; manual clearing still reports
 an unresolved location rather than guessing a machine.
+
+The page's Cold storage section edits the core server's cold storage settings,
+not plugin policy: "Move archived history to cold storage" (off by default) and
+"Move archived history after" (7 days by default, or Never). It shows the
+eligible thread count before the control is turned on, and reads the status
+through `bb.sdk.experimental_coldStorage`, the same SDK area `bb storage cold`
+uses. Cold history does not expire on its own and opens automatically when
+read; deleting a thread, including through the delete-after policy, also removes
+its cold archive file. The core server owns the settings and the background mover.

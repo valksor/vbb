@@ -279,7 +279,7 @@ interface IncrementalVacuumLogArgs {
   walCheckpointer: AppDeps["walCheckpointer"];
 }
 
-async function runIncrementalVacuumAboveFreelistThreshold(
+export async function runIncrementalVacuumAboveFreelistThreshold(
   client: Database.Database,
   args: IncrementalVacuumLogArgs,
 ): Promise<void> {

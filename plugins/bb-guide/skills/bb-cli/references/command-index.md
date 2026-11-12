@@ -201,6 +201,8 @@ terminal-permissions (TCC) and shell-history notes.
 - `bb thread section delete`
 - `bb thread search`
 - `bb thread history`
+- `bb thread history list`
+- `bb thread history restore`
 - `bb thread read`
 - `bb thread unread`
 - `bb thread reorder-pinned`

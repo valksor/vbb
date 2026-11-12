@@ -1670,6 +1670,9 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         ],
         reference: [
           "Read a local Bash background command's output tail through threads.experimental_backgroundTaskOutput({ threadId, itemId, tailBytes?, signal? }); it returns available, pending, busy, or unavailable with text, truncation, and byte count. The background command panel and bb thread background --task use the same method.",
+          "Read and change the cold storage settings and read its status through experimental_coldStorage.status(), .settings() and .updateSettings({ enabled?, moveAfterDays? }); moveAfterDays is 1 to 3650 days or null for Never. The Storage & retention page and bb storage cold use the same methods.",
+          "Start or retry loading a thread's history from cold storage with threads.experimental_restoreHistory({ threadId, signal?, wait?, onProgress? }); it returns ready or restoring with row progress, or fails with the stored reason, and with wait: true it polls until ready, failure, or 5 minutes. bb thread history restore and the thread view's Retry action use the same method.",
+          "threads.unarchive({ threadId, signal?, experimental_onHistoryRestore? }) waits up to 5 minutes for a cold thread's history to restore before it unarchives, and reports each wait through experimental_onHistoryRestore({ stage, processedRows, totalRows }). The thread list and bb thread unarchive use the same method.",
           "Inspect requested and provider-reported execution through threads.experimental_executionProfile({ threadId, signal? }); executed is null until a provider reports it, and reportedAt is the server receipt time. bb thread show uses the inherited method and omits it for an older server that returns 404.",
           "Normalize and resolve host paths with experimental_normalizeHostPath(path) and experimental_resolveHostPath({ rootPath, path }) from @get-bb/plugin-sdk; invalid paths return null",
           "Recognize drive roots (including C:) and UNC paths with either Windows separator, regardless of the server OS; reject rootless backslashes and drive-relative paths such as C:foo during resolution",
@@ -1711,6 +1714,11 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "PluginBbSdk.threads.experimental_headState",
           "PluginBbSdk.threads.experimental_backgroundTaskOutput",
           "PluginBbSdk.threads.experimental_executionProfile",
+          "PluginBbSdk.threads.experimental_restoreHistory",
+          "PluginBbSdk.threads.unarchive",
+          "PluginBbSdk.experimental_coldStorage.status",
+          "PluginBbSdk.experimental_coldStorage.settings",
+          "PluginBbSdk.experimental_coldStorage.updateSettings",
         ],
         firstParty: [
           "Account Pooler [Experimental]",

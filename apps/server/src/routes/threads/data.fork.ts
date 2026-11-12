@@ -12,13 +12,16 @@ import { ApiError } from "../../errors.js";
 import { parseBoundedPositiveOptionalInteger } from "../../services/lib/validation.js";
 import { requirePublicThread } from "../../services/lib/entity-lookup.js";
 import { readThreadBackgroundTaskOutput } from "../../services/threads/background-task-output.js";
-import { requireThreadHistoryReady } from "../../services/threads/cold-storage.js";
+import {
+  historyNotReadyError,
+  requireThreadHistoryReady,
+} from "../../services/threads/cold-storage.js";
 import { getLastExecutionOptions } from "../../services/threads/thread-events.js";
 import { tryResolveExistingThreadExecutionPlan } from "../../services/threads/thread-execution-plan.js";
 import type { AppDeps } from "../../types.js";
 
 export function registerForkThreadDataRoutes(app: Hono, deps: AppDeps): void {
-  const { get } = typedRoutes<PublicApiSchema>(app, {
+  const { get, post } = typedRoutes<PublicApiSchema>(app, {
     onValidationError: (msg) => new ApiError(400, "invalid_request", msg),
   });
   const routes = publicApiRoutes.threads;
@@ -39,6 +42,21 @@ export function registerForkThreadDataRoutes(app: Hono, deps: AppDeps): void {
         tailBytes,
       }),
     );
+  });
+
+  post(routes.restoreHistory, (context) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    deps.coldStorage.recordHistoryAccess(thread.id);
+    const state = deps.coldStorage.request(thread.id, { retry: true });
+    if (state.state === "ready") return context.json({ state: "ready" });
+    if (state.state === "restoring") {
+      return context.json({
+        processedRows: state.processedRows,
+        state: "restoring",
+        totalRows: state.totalRows,
+      });
+    }
+    throw historyNotReadyError(state);
   });
 
   get(routes.executionProfile, async (context) => {

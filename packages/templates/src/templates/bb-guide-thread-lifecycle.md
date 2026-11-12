@@ -103,7 +103,8 @@ Lifecycle:
   before treating the stop as confirmed. A stop after which the thread is still
   starting or active fails with `thread_stop_unfinished` and exits non-zero.
 
-  bb thread unarchive [id]                 Unarchive a thread
+  bb thread unarchive [id]                 Unarchive a thread; when its history is in cold storage, restore it first
+                                           and wait up to 5 minutes, printing progress to stderr
     --self                                 Unarchive current thread
 
   bb thread restore-environment [id]       Restore a destroyed workspace

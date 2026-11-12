@@ -10,6 +10,7 @@ import {
   listQueuedThreadMessages,
   markThreadDeleted,
   noopNotifier,
+  threads,
 } from "@bb/db";
 import { threadScope, turnScope } from "@bb/domain";
 import {
@@ -17,7 +18,7 @@ import {
   hostDaemonEventBatchResponseSchema,
   type HostDaemonEventEnvelope,
 } from "@bb/host-daemon-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildThreadTimelineWithProfile } from "../../src/services/threads/timeline.js";
 import {
   internalAuthHeaders,
@@ -1603,5 +1604,120 @@ describe("interaction lifecycle records from the daemon", () => {
     } finally {
       await harness.cleanup();
     }
+  });
+
+  describe("deferral logging", () => {
+    const DEFERRAL_MESSAGE =
+      "Deferred daemon events for threads whose history is not hot; the daemon retries them";
+
+    async function setupColdThread() {
+      const route = await setupEventRoute({ fileBackedDb: true });
+      for (let sequence = 1; sequence <= 3; sequence += 1) {
+        seedEvent(route.harness.deps, {
+          data: { message: `logged ${sequence}` },
+          environmentId: route.environment.id,
+          scope: threadScope(),
+          sequence,
+          threadId: route.thread.id,
+          type: "system/error",
+        });
+      }
+      markThreadArchived(route.harness.db, route.thread.id);
+      await route.harness.deps.coldStorage.archiveThread(route.thread.id);
+      const info = vi.spyOn(route.harness.deps.logger, "info");
+      const debug = vi.spyOn(route.harness.deps.logger, "debug");
+      const batch: HostDaemonEventEnvelope[] = [
+        {
+          threadId: route.thread.id,
+          event: {
+            type: "system/error",
+            threadId: route.thread.id,
+            scope: threadScope(),
+            message: "logged deferral",
+          },
+        },
+      ];
+      const post = () =>
+        postEventBatch({
+          harness: route.harness,
+          sessionId: route.session.id,
+          events: batch,
+        });
+      const levels = () => ({
+        debug: debug.mock.calls.filter(([, message]) => message === DEFERRAL_MESSAGE)
+          .length,
+        info: info.mock.calls.filter(([, message]) => message === DEFERRAL_MESSAGE)
+          .length,
+      });
+      return { ...route, levels, post };
+    }
+
+    it("logs at info on a state change and at debug on a repeat, and starts over after the thread is deleted", async () => {
+      const route = await setupColdThread();
+      const { harness, levels, post, thread } = route;
+      try {
+        const archive = harness.db
+          .select()
+          .from(coldThreadArchives)
+          .where(eq(coldThreadArchives.threadId, thread.id))
+          .get();
+        if (archive === undefined) throw new Error("Archive descriptor missing.");
+        await writeFile(
+          join(harness.config.dataDir, requireArchiveRelativePath(archive)),
+          "corrupt archive",
+        );
+        expect((await post()).status).toBe(200);
+        expect(levels()).toEqual({ debug: 0, info: 1 });
+        await expect(
+          harness.deps.coldStorage.waitForHistory(thread.id),
+        ).resolves.toMatchObject({ state: "failed" });
+        await post();
+        expect(levels()).toEqual({ debug: 0, info: 2 });
+        await post();
+        expect(levels()).toEqual({ debug: 1, info: 2 });
+
+        harness.db
+          .update(threads)
+          .set({ deletedAt: Date.now() })
+          .where(eq(threads.id, thread.id))
+          .run();
+        await post();
+        expect(levels()).toEqual({ debug: 1, info: 2 });
+        harness.db
+          .update(threads)
+          .set({ deletedAt: null })
+          .where(eq(threads.id, thread.id))
+          .run();
+        await post();
+        expect(levels()).toEqual({ debug: 1, info: 3 });
+      } finally {
+        vi.restoreAllMocks();
+        await harness.cleanup();
+      }
+    }, 45_000);
+
+    it("starts over after the thread's history becomes ready", async () => {
+      const route = await setupColdThread();
+      const { harness, levels, post, thread } = route;
+      try {
+        await post();
+        expect(levels()).toEqual({ debug: 0, info: 1 });
+        await expect(
+          harness.deps.coldStorage.waitForHistory(thread.id),
+        ).resolves.toEqual({ state: "ready" });
+        const accepted = await post();
+        await expect(readJson(accepted)).resolves.toMatchObject({
+          deferredEvents: [],
+        });
+        expect(levels()).toEqual({ debug: 0, info: 1 });
+        const moved = await harness.deps.coldStorage.archiveThread(thread.id);
+        expect(moved.status).toBe("moved");
+        await post();
+        expect(levels()).toEqual({ debug: 0, info: 2 });
+      } finally {
+        vi.restoreAllMocks();
+        await harness.cleanup();
+      }
+    }, 45_000);
   });
 });

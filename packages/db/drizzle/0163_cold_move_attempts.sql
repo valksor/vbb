@@ -1,0 +1,1 @@
+ALTER TABLE `cold_thread_archives` ADD `move_attempts` integer DEFAULT 0 NOT NULL;

@@ -267,3 +267,33 @@ vbb thread-list prefs get projectGroups --json
 vbb thread-list prefs set projectGroups '[{"id":"work","name":"Work","projectIds":["proj_a","proj_b"]}]'
 vbb thread-list prefs reset projectGroups
 ```
+
+## Cold storage for archived history
+
+Cold storage moves an archived thread's stored events out of the main database
+into a compressed file under `<data dir>/cold-history/`, after a retention
+period. It is a server setting that the Storage & retention page edits.
+
+| Setting | Default | Value |
+| --- | --- | --- |
+| Move archived history to cold storage | off | `enabled`: `true` or `false`; off by default on every installation, new and existing, until it is turned on |
+| Move archived history after | 7 days | `moveAfterDays`: a whole number from 1 to 3650, or `null` for Never |
+
+The values live in the `app_settings_values` table under `coldStoragePolicy`.
+Read them with `GET /api/v1/cold-storage/settings`, change them with
+`PATCH /api/v1/cold-storage/settings` (SDK `experimental_coldStorage`, CLI
+`bb storage cold settings`), and read the counts, failures and file sizes with
+`GET /api/v1/cold-storage/status`. A request with an unknown key, a day count
+outside 1 to 3650, or a non-boolean `enabled` fails with HTTP 400 and changes
+nothing. Cold history does not expire on its own, and reading it restores it
+automatically. Deleting a thread, including through the delete-after policy of
+the Storage & retention plugin, also removes its cold archive file;
+`POST /api/v1/threads/:id/history/restore` (CLI `bb thread history restore`)
+starts or retries that restore (`--wait` waits for the result). Explicit retries
+of one thread are spaced at least 10 seconds apart, and a retry starts nothing
+while the disk still lacks the free space the restore needs. Unarchiving a cold
+thread through the SDK or `bb thread unarchive` restores its history first and
+waits up to 5 minutes. A history read answers HTTP 503 with
+`history_not_loaded` or `restore_in_progress` while it loads, `restore_failed`
+(retryable) or `history_unavailable` (permanent) when it cannot load. The
+existing delete-after policy of the Storage & retention plugin is separate.
