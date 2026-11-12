@@ -13,13 +13,17 @@ import {
   type ServerArchiveSourceFile,
 } from "@bb/server-archive";
 import type { ServerLogger } from "../../types.js";
+import type { ColdStorageService } from "../threads/cold-storage.js";
+import { collectReferencedColdFiles } from "./export-cold-files.fork.js";
 import { listOldCopyEntries } from "./switch.js";
 
 const SERVER_DATABASE_ARCHIVE_PATH = "bb.db";
 const SNAPSHOT_DIR_NAME = "snapshot";
+const COLD_HISTORY_OLD_COPY_ENTRY = "cold-history";
 
 export interface ExportServerArchiveArgs {
   appVersion: string;
+  coldStorage: Pick<ColdStorageService, "acquireColdFileLease">;
   dataDir: string;
   db: DbConnection;
   fileName: string;
@@ -59,12 +63,17 @@ export async function exportServerArchive(
   const snapshotDir = join(args.workDir, SNAPSHOT_DIR_NAME);
   await rm(snapshotDir, { force: true, recursive: true });
   await mkdir(snapshotDir, { recursive: true });
+  const releaseColdFiles = args.coldStorage.acquireColdFileLease();
   try {
     const databaseSnapshotPath = join(
       snapshotDir,
       SERVER_DATABASE_ARCHIVE_PATH,
     );
     await args.db.$client.backup(databaseSnapshotPath);
+    const coldFiles = await collectReferencedColdFiles({
+      dataDir: args.dataDir,
+      snapshotDatabasePath: databaseSnapshotPath,
+    });
     const migrationCount = countAppliedMigrations(args.db);
     const inventory = await listServerOwnedEntries(args.dataDir);
     if (inventory.skippedPaths.length > 0) {
@@ -93,6 +102,7 @@ export async function exportServerArchive(
         files.push({ archivePath: file.path, sourcePath: snapshotPath });
       }
     }
+    files.push(...coldFiles);
     const outPath = join(args.workDir, args.fileName);
     const result = await writeServerArchive({
       outPath,
@@ -107,14 +117,20 @@ export async function exportServerArchive(
         serverMoveExperiment: getExperiments(args.db).serverMove,
       },
     });
+    const oldCopyEntries = listOldCopyEntries(inventory.entries);
+    if (coldFiles.length > 0) {
+      oldCopyEntries.push(COLD_HISTORY_OLD_COPY_ENTRY);
+      oldCopyEntries.sort();
+    }
     return {
-      oldCopyEntries: listOldCopyEntries(inventory.entries),
+      oldCopyEntries,
       path: outPath,
       sha256: result.sha256,
       sizeBytes: result.sizeBytes,
       skippedPaths: inventory.skippedPaths,
     };
   } finally {
+    releaseColdFiles();
     await rm(snapshotDir, { force: true, recursive: true });
   }
 }

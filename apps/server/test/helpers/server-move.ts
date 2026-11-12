@@ -168,6 +168,7 @@ export function createTestServerMoveEnvironment(
       events.push("export");
       return exportServerArchive({
         appVersion: harness.config.appVersion,
+        coldStorage: harness.deps.coldStorage,
         dataDir: harness.config.dataDir,
         db: harness.db,
         fileName: "server.tar.gz",

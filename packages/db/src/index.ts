@@ -31,6 +31,8 @@ export {
 } from "./ids.js";
 
 export { countAppliedMigrations, migrate } from "./migrate.js";
+export { readColdArchiveReferences } from "./cold-archive-references.fork.js";
+export type { ColdArchiveReference } from "./cold-archive-references.fork.js";
 export {
   isSqliteBusyError,
   isSqliteForeignKeyConstraint,

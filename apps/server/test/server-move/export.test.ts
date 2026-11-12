@@ -62,6 +62,7 @@ describe("server archive export", () => {
 
         const archive = await exportServerArchive({
           appVersion: harness.config.appVersion,
+          coldStorage: harness.deps.coldStorage,
           dataDir,
           db: harness.db,
           fileName: "server.tar.gz",
@@ -167,6 +168,7 @@ describe("server archive export", () => {
 
       const archive = await exportServerArchive({
         appVersion: harness.config.appVersion,
+        coldStorage: harness.deps.coldStorage,
         dataDir: harness.config.dataDir,
         db: harness.db,
         fileName: "server.tar.gz",

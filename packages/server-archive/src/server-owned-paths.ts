@@ -16,6 +16,7 @@ export const SERVER_OWNED_TOP_LEVEL_DIRECTORIES: readonly string[] = [
   "theme",
 ];
 export const PLUGINS_DIR_NAME = "plugins";
+export const COLD_HISTORY_DIR_NAME = "cold-history";
 
 const TOP_LEVEL_FILE_NAMES: ReadonlySet<string> = new Set(
   SERVER_OWNED_TOP_LEVEL_FILES,
@@ -59,7 +60,7 @@ export function findServerOwnedRoot(
   if (TOP_LEVEL_FILE_NAMES.has(first)) {
     return { path: first, kind: "file" };
   }
-  if (TOP_LEVEL_DIRECTORY_NAMES.has(first)) {
+  if (TOP_LEVEL_DIRECTORY_NAMES.has(first) || first === COLD_HISTORY_DIR_NAME) {
     return { path: first, kind: "tree" };
   }
   if (first !== PLUGINS_DIR_NAME || segments.length < 2) {

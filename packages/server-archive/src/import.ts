@@ -32,7 +32,10 @@ import {
   writeServerImportJournalFile,
 } from "./markers.js";
 import { resolveRelativePath } from "./relative-path.js";
-import { isServerOwnedPath } from "./server-owned-paths.js";
+import {
+  COLD_HISTORY_DIR_NAME,
+  isServerOwnedPath,
+} from "./server-owned-paths.js";
 
 export const SERVER_IMPORT_BACKUP_DIR_NAME = "server-import-backup";
 
@@ -252,7 +255,12 @@ async function installStagedFile(
 ): Promise<void> {
   const destination = resolveRelativePath(dataDir, relativePath);
   await backUpExistingFile(dataDir, relativePath, "move", result);
-  await mkdir(dirname(destination), { recursive: true });
+  await mkdir(
+    dirname(destination),
+    relativePath.startsWith(`${COLD_HISTORY_DIR_NAME}/`)
+      ? { mode: 0o700, recursive: true }
+      : { recursive: true },
+  );
   await moveFile(resolveRelativePath(filesDir, relativePath), destination);
   result.importedEntries.push(relativePath);
 }

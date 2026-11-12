@@ -140,6 +140,7 @@ export function registerServerMoveRoutes(
     try {
       archive = await exportServerArchive({
         appVersion: deps.config.appVersion,
+        coldStorage: deps.coldStorage,
         dataDir: deps.config.dataDir,
         db: deps.db,
         fileName,

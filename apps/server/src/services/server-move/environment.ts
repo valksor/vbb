@@ -113,6 +113,7 @@ export function createDefaultServerMoveEnvironment(
     exportArchive: (exportArgs) =>
       exportServerArchive({
         appVersion: deps.config.appVersion,
+        coldStorage: deps.coldStorage,
         dataDir: deps.config.dataDir,
         db: deps.db,
         fileName: SERVER_MOVE_ARCHIVE_FILE_NAME,
