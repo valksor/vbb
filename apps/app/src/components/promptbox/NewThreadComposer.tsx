@@ -53,6 +53,10 @@ import {
   parseEnvironmentValue,
   REUSE_VALUE_WITHOUT_ENVIRONMENT,
 } from "@/components/pickers/environment-picker-value";
+import {
+  projectDefaultProviderId,
+  useProjectDefaultSelection,
+} from "./NewThreadComposer.fork";
 import { providerInputsControlRequired } from "@/components/pickers/environment-provider-inputs";
 import { useMachineProviderInputs } from "@/components/pickers/machine-provider-inputs";
 import { formatModelLoadErrorText } from "@/components/pickers/model-load-error-message";
@@ -69,6 +73,11 @@ import {
 } from "@/components/promptbox/NewThreadPromptBox";
 import { buildProviderPromptActionProps } from "@bb/client-core";
 import type { PromptMentionLinkResolver } from "@bb/client-core";
+import {
+  carryNewThreadDraft,
+  skipsDraftCarry,
+  type CarryDraftToProject,
+} from "./NewThreadComposer.fork";
 import {
   type ComposerDraftStore,
   type PluginComposerHost,
@@ -208,11 +217,26 @@ function readNewThreadComposerSelection(
   };
 }
 
+function withQuickReplies(
+  banner: ReactNode,
+  quickReplies: ReactNode,
+): ReactNode {
+  if (!quickReplies) return banner;
+  return (
+    <>
+      {banner}
+      {quickReplies}
+    </>
+  );
+}
+
 interface NewThreadComposerPromptOptions {
   id?: string;
   placeholder?: string;
   autoFocus?: boolean;
   banner?: ReactNode;
+  quickReplies?: ReactNode;
+  handoff?: ReactNode;
   blocker?: NewThreadBlocker;
   resolveMentionLink?: PromptMentionLinkResolver;
   pluginComposerHost?: PluginComposerHost;
@@ -284,6 +308,7 @@ export interface NewThreadComposerProps {
   selectionScope: NewThreadComposerSelectionScope;
   seed?: NewThreadComposerSeed;
   resetKey?: string | number | null;
+  carryDraftToProject?: CarryDraftToProject;
   preferReadyProviderWhenUnset?: boolean;
   onSubmit: (request: NewThreadComposerSubmission) => void | Promise<void>;
   focusRequest?: number;
@@ -786,6 +811,7 @@ export function NewThreadComposer({
   selectionScope,
   seed,
   resetKey,
+  carryDraftToProject,
   preferReadyProviderWhenUnset = false,
   onSubmit,
   focusRequest,
@@ -1157,7 +1183,12 @@ export function NewThreadComposer({
     catalogProjectId: isProjectless ? undefined : projectId,
     resetKey: `${projectId}\0${seedSignature}`,
     resolveProviderRouting,
-    initialProviderId: seed?.providerId ?? projectDefaults?.providerId,
+    initialProviderId:
+      seed?.providerId ??
+      projectDefaultProviderId(
+        projectDefaults,
+        systemConfigQuery.data?.generalSettings.defaultProviderId,
+      ),
     preferReadyProviderWhenUnset:
       preferReadyProviderWhenUnset && projectDefaults === null,
     initialModel: seed?.model ?? projectDefaults?.model,
@@ -1236,7 +1267,11 @@ export function NewThreadComposer({
     [providerOptions],
   );
 
-  const promptDraft = usePromptDraftController(draftStorage);
+  const promptDraft = usePromptDraftController(
+    draftStorage.kind === "new-thread"
+      ? { ...draftStorage, projectId }
+      : draftStorage,
+  );
   const textEffects = useComposerTextEffects(promptDraft.storageKey);
   const promptOptionDraftSnapshotRef = useRef<PromptDraftState | null>(null);
   const snapshotDraftBeforeOptionChange = useCallback(() => {
@@ -1728,6 +1763,10 @@ export function NewThreadComposer({
       ) {
         return "refused";
       }
+      if (skipsDraftCarry(draftStorage.kind, carryDraftToProject)) {
+        await onProjectChange(nextValue);
+        return "changed";
+      }
       return moveDraftToProject({
         nextProjectId: nextValue,
         projectId,
@@ -1737,11 +1776,17 @@ export function NewThreadComposer({
         isCopyingAttachmentsRef,
         setIsCopyingAttachments,
         setAttachmentError,
-        snapshotDraftBeforeOptionChange,
+        snapshotDraftBeforeOptionChange: () => {
+          if (!carryNewThreadDraft({ carryDraftToProject, draftStorageKind: draftStorage.kind, nextValue, promptDraft })) {
+            snapshotDraftBeforeOptionChange();
+          }
+        },
         onProjectChange,
       });
     },
     [
+      carryDraftToProject,
+      draftStorage.kind,
       onProjectChange,
       projectId,
       promptDraft,
@@ -2006,6 +2051,8 @@ export function NewThreadComposer({
   const handleSelectReuse = useCallback(() => {
     changeEnvironment(REUSE_VALUE_WITHOUT_ENVIRONMENT);
   }, [changeEnvironment]);
+  const handleSelectProjectDefault =
+    useProjectDefaultSelection(changeEnvironment);
 
   const pickerLocksRef = useRef<NewThreadComposerLocks>({});
   const selectionState =
@@ -2057,7 +2104,9 @@ export function NewThreadComposer({
     ],
   );
   const { getSelection, subscribeSelection } = useComposerHostSelection(
-    promptDraft.storageKey,
+    draftStorage.kind === "new-thread"
+      ? draftStorage.kind
+      : promptDraft.storageKey,
     composerSelection,
   );
   const pendingSelectionRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -2164,6 +2213,7 @@ export function NewThreadComposer({
           }}
           promptActions={promptActions}
           modeConfig={{
+            handoff: options.handoff,
             environment: {
               value: effectiveEnvironmentValue,
               sources: projectSources,
@@ -2176,6 +2226,7 @@ export function NewThreadComposer({
               onSelectProvider: handleSelectProvider,
               onSelectHost: handleSelectHost,
               onSelectReuse: handleSelectReuse,
+              onSelectProjectDefault: handleSelectProjectDefault,
               ...(!isProjectless && options.onRequestMachineSetup
                 ? { onRequestMachineSetup: options.onRequestMachineSetup }
                 : {}),
@@ -2202,47 +2253,49 @@ export function NewThreadComposer({
               ),
             environmentProviderInputsSlot,
             machineProviderInputsSlot: machineProviderInputs.control,
-            banner:
+            banner: withQuickReplies(
               options.banner ??
-              (machineServerAccessReason !== null ? (
-                <ProviderRequirementBanner
-                  title={MACHINE_SERVER_ACCESS_TITLE}
-                  description={machineServerAccessReason}
-                  action={
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 shrink-0 px-3"
-                      onClick={() =>
-                        void navigate(getSettingsRoutePath("machines"))
-                      }
-                    >
-                      Set up machine access
-                    </Button>
-                  }
-                />
-              ) : setupRequiredProvider === null ? null : (
-                <ProviderRequirementBanner
-                  title={`${setupRequiredProvider.displayName} needs configuration`}
-                  description={environmentSetupRequiredReason}
-                  action={
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 shrink-0 px-3"
-                      onClick={() =>
-                        void navigate(
-                          getPluginConfigurationRoutePath({
-                            pluginId: setupRequiredProvider.pluginId,
-                          }),
-                        )
-                      }
-                    >
-                      Configure {setupRequiredProvider.displayName}
-                    </Button>
-                  }
-                />
-              )),
+                (machineServerAccessReason !== null ? (
+                  <ProviderRequirementBanner
+                    title={MACHINE_SERVER_ACCESS_TITLE}
+                    description={machineServerAccessReason}
+                    action={
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 shrink-0 px-3"
+                        onClick={() =>
+                          void navigate(getSettingsRoutePath("machines"))
+                        }
+                      >
+                        Set up machine access
+                      </Button>
+                    }
+                  />
+                ) : setupRequiredProvider === null ? null : (
+                  <ProviderRequirementBanner
+                    title={`${setupRequiredProvider.displayName} needs configuration`}
+                    description={environmentSetupRequiredReason}
+                    action={
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 shrink-0 px-3"
+                        onClick={() =>
+                          void navigate(
+                            getPluginConfigurationRoutePath({
+                              pluginId: setupRequiredProvider.pluginId,
+                            }),
+                          )
+                        }
+                      >
+                        Configure {setupRequiredProvider.displayName}
+                      </Button>
+                    }
+                  />
+                )),
+              options.quickReplies,
+            ),
           }}
           project={{
             projects: projectOptions,
@@ -2318,6 +2371,7 @@ export function NewThreadComposer({
       handleReasoningChange,
       handleSelectProvider,
       handleSelectHost,
+      handleSelectProjectDefault,
       handleSelectReuse,
       handleServiceTierChange,
       handleSubmit,

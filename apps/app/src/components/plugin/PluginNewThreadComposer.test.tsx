@@ -60,6 +60,7 @@ import {
   useRootComposeReuseEnvironment,
   useSetRootComposeProjectId,
 } from "@/lib/root-compose-selection";
+import { getProjectScopedStorageKey } from "@/lib/project-scoped-storage";
 import { getPromptDraftAccessor } from "@/hooks/usePromptDraftStorage";
 import { makeThreadListEntry } from "@bb/test-helpers/domain-fixtures";
 import { createDeferredPromise } from "@bb/test-helpers";
@@ -774,7 +775,10 @@ describe("PluginNewThreadComposer seeding", () => {
     registerCheckoutInputsControl();
     window.localStorage.clear();
     window.sessionStorage.clear();
-    getPromptDraftAccessor({ kind: "new-thread" }).setDraft({
+    getPromptDraftAccessor({
+      kind: "new-thread",
+      projectId: "proj_1",
+    }).setDraft({
       text: "",
       mentions: [],
       attachments: [],
@@ -793,7 +797,7 @@ describe("PluginNewThreadComposer seeding", () => {
           <NewThreadComposer
             projectId={projectId}
             onProjectChange={() => undefined}
-            draftStorage={{ kind: "new-thread" }}
+            draftStorage={{ kind: "new-thread", projectId }}
             selectionScope="new-thread"
             onSubmit={() => undefined}
           >
@@ -814,7 +818,7 @@ describe("PluginNewThreadComposer seeding", () => {
           <NewThreadComposer
             projectId="proj_1"
             onProjectChange={() => undefined}
-            draftStorage={{ kind: "new-thread" }}
+            draftStorage={{ kind: "new-thread", projectId: "proj_1" }}
             selectionScope="new-thread"
             onSubmit={() => undefined}
           >
@@ -856,7 +860,7 @@ describe("PluginNewThreadComposer seeding", () => {
           <NewThreadComposer
             projectId="proj_1"
             onProjectChange={() => undefined}
-            draftStorage={{ kind: "new-thread" }}
+            draftStorage={{ kind: "new-thread", projectId: "proj_1" }}
             selectionScope="new-thread"
             onSubmit={() => undefined}
           >
@@ -886,6 +890,9 @@ describe("PluginNewThreadComposer seeding", () => {
       latestPromptBoxProps().modeConfig.environment.selectedProviderHostId,
     ).toBe("host_2");
     first.rerender(newThreadElement("proj_2"));
+    expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
+      "provider:project-checkout",
+    );
     expect(
       latestPromptBoxProps().modeConfig.environment.selectedProviderHostId,
     ).toBe("host_1");
@@ -940,6 +947,12 @@ describe("PluginNewThreadComposer seeding", () => {
 
   it("selects an unconfigured host immediately and blocks submission", async () => {
     render(newThreadElement("proj_2"));
+    await act(async () => {
+      latestPromptBoxProps().modeConfig.environment.onSelectProvider(
+        CHECKOUT_PROVIDER,
+        "host_1",
+      );
+    });
     await act(async () => {
       latestPromptBoxProps().modeConfig.environment.onSelectHost("host_2");
     });
@@ -1679,7 +1692,7 @@ describe("PluginNewThreadComposer seeding", () => {
           <NewThreadComposer
             projectId="proj_1"
             onProjectChange={() => undefined}
-            draftStorage={{ kind: "new-thread" }}
+            draftStorage={{ kind: "new-thread", projectId: "proj_1" }}
             selectionScope="new-thread"
             seed={{
               initialPrompt: "fork prompt",
@@ -1983,7 +1996,7 @@ describe("PluginNewThreadComposer seeding", () => {
           <NewThreadComposer
             projectId="proj_1"
             onProjectChange={() => undefined}
-            draftStorage={{ kind: "new-thread" }}
+            draftStorage={{ kind: "new-thread", projectId: "proj_1" }}
             selectionScope="new-thread"
             seed={seed}
             resetKey="thr_source"
@@ -2159,7 +2172,10 @@ describe("PluginNewThreadComposer seeding", () => {
       defaultOptions: { queries: { retry: false } },
     });
     window.localStorage.setItem("bb.root-compose.project-id", "proj_1");
-    const rootDraft = getPromptDraftAccessor({ kind: "new-thread" });
+    const rootDraft = getPromptDraftAccessor({
+      kind: "new-thread",
+      projectId: "proj_1",
+    });
     rootDraft.setDraft({
       text: "leftover draft",
       mentions: [],
@@ -2486,7 +2502,10 @@ describe("NewThreadComposer environment providers", () => {
     registerCheckoutInputsControl();
     window.localStorage.clear();
     window.sessionStorage.clear();
-    getPromptDraftAccessor({ kind: "new-thread" }).setDraft({
+    getPromptDraftAccessor({
+      kind: "new-thread",
+      projectId: "proj_1",
+    }).setDraft({
       text: "",
       mentions: [],
       attachments: [],
@@ -3079,7 +3098,10 @@ describe("NewThreadComposer setSelection", () => {
     registerCheckoutInputsControl();
     window.localStorage.clear();
     window.sessionStorage.clear();
-    getPromptDraftAccessor({ kind: "new-thread" }).setDraft({
+    getPromptDraftAccessor({
+      kind: "new-thread",
+      projectId: "proj_1",
+    }).setDraft({
       text: "",
       mentions: [],
       attachments: [],
@@ -3102,7 +3124,7 @@ describe("NewThreadComposer setSelection", () => {
       <NewThreadComposer
         projectId={projectId}
         onProjectChange={setProjectId}
-        draftStorage={{ kind: "new-thread" }}
+        draftStorage={{ kind: "new-thread", projectId }}
         selectionScope="new-thread"
         onSubmit={() => undefined}
       >
@@ -3218,9 +3240,12 @@ describe("NewThreadComposer setSelection", () => {
     ).toBeNull();
   });
 
-  it("leaves the project alone when a copy or upload is in flight, and still applies the rest", async () => {
+  it("switches an isolated root composer without waiting for attachment copying", async () => {
     mocks.copyAttachments.mockReturnValue(new Promise(() => {}));
-    getPromptDraftAccessor({ kind: "new-thread" }).setDraft({
+    getPromptDraftAccessor({
+      kind: "new-thread",
+      projectId: "proj_1",
+    }).setDraft({
       text: "with a file",
       mentions: [],
       attachments: [
@@ -3236,16 +3261,16 @@ describe("NewThreadComposer setSelection", () => {
     const host = currentHost();
     void latestPromptBoxProps().project.onChange("proj_2");
     await waitFor(() => {
-      expect(mocks.copyAttachments).toHaveBeenCalledTimes(1);
+      expect(latestPromptBoxProps().project.value).toBe("proj_2");
     });
 
     const result = await settled(
       host.setSelection!({ projectId: "proj_2", permissionMode: "full" }),
     );
 
-    expect(result.projectId).toBe("proj_1");
+    expect(result.projectId).toBe("proj_2");
     expect(result.permissionMode).toBe("full");
-    expect(mocks.copyAttachments).toHaveBeenCalledTimes(1);
+    expect(mocks.copyAttachments).not.toHaveBeenCalled();
   });
 
   it("reports reconciled values instead of the requested ones", async () => {
@@ -3307,9 +3332,11 @@ describe("NewThreadComposer setSelection", () => {
       model: "gpt-5.6-sol",
       reasoningLevel: "high",
     });
-    expect(window.localStorage.getItem("bb.promptbox.provider")).toBe(
-      "claude-code",
-    );
+    expect(
+      window.localStorage.getItem(
+        getProjectScopedStorageKey("bb.promptbox.provider", "proj_1"),
+      ),
+    ).toBe("claude-code");
     expect(
       window.localStorage.getItem("bb.promptbox.model-claude-code-1"),
     ).toBe("gpt-5.6-sol");

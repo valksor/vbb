@@ -261,7 +261,7 @@ export function useThreadCreationOptions(
     sessionOptionSelections: sessionOptionSelectionsOverride,
   } = options ?? NO_PROMPT_MODEL_REASONING_OPTIONS;
   const { setValue: setStoredProviderId, value: storedProviderId } =
-    usePromptBoxProviderPreference();
+    usePromptBoxProviderPreference(preferenceProjectId);
   const setStoredProviderModelReasoning =
     useSetPromptBoxProviderModelReasoningPreference();
   const { setValue: setStoredPermissionMode, value: storedPermissionMode } =

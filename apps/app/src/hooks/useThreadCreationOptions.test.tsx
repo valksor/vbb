@@ -18,6 +18,7 @@ import {
 } from "./queries/query-keys";
 import { getProjectScopedStorageKey } from "@/lib/project-scoped-storage";
 import { useThreadCreationOptions } from "./useThreadCreationOptions";
+import { resetProjectProviderPreferencesForTests } from "./thread-creation-options/persisted-selection-fields.fork";
 import {
   providerListCacheKey,
   writeCachedProviderList,
@@ -332,6 +333,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetProjectProviderPreferencesForTests();
   window.localStorage.clear();
   vi.clearAllMocks();
 });
@@ -1150,7 +1152,7 @@ describe("useThreadCreationOptions", () => {
       "host:global-host:worktree",
     );
 
-    setProjectScopedValue("bb.promptbox.provider", PROJECT_PROVIDER_ID);
+    setProjectScopedValue("bb.promptbox.provider", GLOBAL_PROVIDER_ID);
     setProjectScopedValue("bb.promptbox.model", "project-model");
     setProjectScopedValue("bb.promptbox.service-tier", "fast");
     setProjectScopedValue("bb.promptbox.reasoning", "low");

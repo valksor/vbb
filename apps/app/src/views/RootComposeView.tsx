@@ -2,6 +2,7 @@ import { AppPanelTabsPublisher } from "@/lib/app-panel-tabs";
 import { appendQuoteAndAttachmentsToDraft } from "@bb/client-core";
 import type { ComposerAttachment } from "@get-bb/plugin-sdk";
 import { createCoreComposerActions } from "@/lib/plugin-composer-handle";
+import { useRootComposeQuickRepliesCard } from "@/views/RootComposeView.quick-replies.fork";
 
 import {
   readThreadCreationPlacement,
@@ -96,7 +97,16 @@ import {
   type OpenAttachmentRequest,
 } from "@/components/secondary-panel/AttachmentOpenerContext";
 import { PluginComposerHostProvider } from "@/components/plugin/plugin-composer-host";
-import type { PromptMentionLinkResolver } from "@bb/client-core";
+import {
+  readThreadHandoffComposeSeedFromLocationState,
+  type PromptMentionLinkResolver,
+  type ThreadHandoffComposeSeed,
+} from "@bb/client-core";
+import {
+  useHandoffComposerProps,
+  useHandoffPromptHeader,
+  useHandoffSeedApplier,
+} from "./root-compose-handoff.fork";
 import { useQuickCreateProjectController } from "@/hooks/useQuickCreateProject";
 import { useNavigateToThreadAfterCreatePreference } from "@/lib/root-compose-create-preference";
 import {
@@ -124,6 +134,7 @@ import {
 } from "@/lib/app-navigation-host";
 import { useAppPanelController } from "@/lib/app-fixed-tab-navigation";
 import { useRootComposeProjectId } from "@/lib/root-compose-selection";
+import { useRootComposeHandoffSeed } from "@/lib/root-compose-selection.fork";
 import {
   RootComposeSecondaryContent,
   useRootComposePinnedPanelToggleBoxClassName,
@@ -307,7 +318,8 @@ export function hasSingleUseRootComposeTargetState(state: unknown): boolean {
   return (
     readThreadCreationPlacement(state) !== null ||
     readRootComposeSectionTargetFromLocationState(state) !== null ||
-    readRootComposeEnvironmentTargetFromLocationState(state) !== null
+    readRootComposeEnvironmentTargetFromLocationState(state) !== null ||
+    readThreadHandoffComposeSeedFromLocationState(state) !== null
   );
 }
 
@@ -402,6 +414,7 @@ export function RootComposeView() {
   const { navigateInPane } = usePaneContext();
   const [rootComposeProjectId, setRootComposeProjectId] =
     useRootComposeProjectId();
+  const [handoffSeed, setHandoffSeed] = useRootComposeHandoffSeed();
   const createThread = useCreateThread();
   const [placement, setPlacement] = useRootComposePlacement();
   const [lastCreatedThreadId, setLastCreatedThreadId] = useState<string | null>(
@@ -418,28 +431,41 @@ export function RootComposeView() {
         ...placement,
         ...(sendAt === undefined ? {} : { sendAt }),
       });
+      const shouldNavigateToCreatedThread =
+        handoffSeed !== null || navigateToThreadAfterCreate;
       setLastCreatedThreadId(thread.id);
       setPlacement(DEFAULT_THREAD_CREATION_PLACEMENT);
-      if (navigateToThreadAfterCreate) {
+      setHandoffSeed(null);
+      if (shouldNavigateToCreatedThread) {
         navigateInPane({ projectId: thread.projectId, threadId: thread.id });
       }
     },
     [
       createThread,
+      handoffSeed,
       navigateInPane,
       navigateToThreadAfterCreate,
       placement,
       setPlacement,
+      setHandoffSeed,
     ],
+  );
+
+  const { carryHandoffDraftToProject, composerSeed } = useHandoffComposerProps(
+    handoffSeed,
+    rootComposeProjectId,
   );
 
   return (
     <NewThreadComposer
       projectId={rootComposeProjectId}
       onProjectChange={setRootComposeProjectId}
-      draftStorage={{ kind: "new-thread" }}
+      draftStorage={{ kind: "new-thread", projectId: rootComposeProjectId }}
+      carryDraftToProject={carryHandoffDraftToProject}
       selectionScope="new-thread"
-      preferReadyProviderWhenUnset
+      seed={composerSeed}
+      resetKey={handoffSeed?.sourceThreadId ?? null}
+      preferReadyProviderWhenUnset={handoffSeed === null}
       onSubmit={handleSubmit}
     >
       {(composer) => (
@@ -448,6 +474,8 @@ export function RootComposeView() {
           lastCreatedThreadId={lastCreatedThreadId}
           rootComposeProjectId={rootComposeProjectId}
           setRootComposeProjectId={setRootComposeProjectId}
+          handoffSeed={handoffSeed}
+          setHandoffSeed={setHandoffSeed}
         />
       )}
     </NewThreadComposer>
@@ -459,6 +487,8 @@ interface RootComposeSurfaceProps {
   lastCreatedThreadId: string | null;
   rootComposeProjectId: string;
   setRootComposeProjectId: (projectId: string) => void;
+  handoffSeed: ThreadHandoffComposeSeed | null;
+  setHandoffSeed: (seed: ThreadHandoffComposeSeed | null) => void;
 }
 
 function RootComposeSurface({
@@ -466,6 +496,8 @@ function RootComposeSurface({
   lastCreatedThreadId,
   rootComposeProjectId,
   setRootComposeProjectId,
+  handoffSeed,
+  setHandoffSeed,
 }: RootComposeSurfaceProps) {
   const paneContext = useOptionalPaneContext();
   const isFocusedPane = paneContext?.isFocused ?? true;
@@ -537,12 +569,19 @@ function RootComposeSurface({
     [composerActions],
   );
 
+  const quickRepliesCard = useRootComposeQuickRepliesCard(composerActions);
+
   const searchInitialPrompt = readInitialPromptFromSearch(location.search);
   const stateInitialPrompt = readInitialPromptFromLocationState(location.state);
   const searchInitialDraft = useInitialPromptDraft(searchInitialPrompt);
   const stateInitialDraft = useInitialPromptDraft(stateInitialPrompt);
   const setPromptDraft = composerActions.restoreDraft;
   const seedPromptDraftIfEmpty = promptDraft.seedIfEmpty;
+  const applyHandoffSeed = useHandoffSeedApplier({
+    composer,
+    setHandoffSeed,
+    setRootComposeProjectId,
+  });
 
   useEffect(() => {
     const initialPrompt = readInitialPromptFromSearch(location.search);
@@ -570,6 +609,7 @@ function RootComposeSurface({
     const environmentTarget = readRootComposeEnvironmentTargetFromLocationState(
       location.state,
     );
+    applyHandoffSeed(location.state);
     if (!hasSingleUseRootComposeTargetState(location.state)) return;
     if (environmentTarget?.kind === "host" && !hostSelectionReady) {
       return;
@@ -600,6 +640,7 @@ function RootComposeSurface({
     });
   }, [
     focusPromptBox,
+    applyHandoffSeed,
     location.search,
     location.state,
     hostSelectionReady,
@@ -1392,11 +1433,18 @@ function RootComposeSurface({
     />
   );
 
+  const promptHeader = useHandoffPromptHeader({
+    focusPromptBox,
+    handoffSeed,
+    setHandoffSeed,
+  });
   const promptBox = renderPromptBox({
     id: "root-compose-prompt",
     autoFocus: !isProviderCliBlocked,
     mentionMenuPlacement: isCompactViewport ? "top" : "bottom",
     banner: promptBanner,
+    quickReplies: quickRepliesCard,
+    handoff: promptHeader,
     blocker:
       blockingProviderCliStatus === null
         ? undefined

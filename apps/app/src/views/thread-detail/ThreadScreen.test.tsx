@@ -8,7 +8,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PendingInteraction } from "@bb/domain";
+import type { PendingInteraction, ThreadListEntry } from "@bb/domain";
 import type {
   ThreadTimelineEditMessageHandler,
   UseThreadTimelineControllerResult,
@@ -22,6 +22,7 @@ import { ThreadScreen, type ThreadScreenPresentation } from "./ThreadScreen";
 
 const mocks = vi.hoisted(() => ({
   editMessageMutateAsync: vi.fn(),
+  childThreads: [] as ThreadListEntry[],
   pendingInteractions: [] as PendingInteraction[],
   promptAreaProps: [] as Array<Record<string, unknown>>,
   surfaceProps: [] as Array<Record<string, unknown>>,
@@ -39,7 +40,7 @@ vi.mock("@/components/ui/app-toast", async (importOriginal) => {
 });
 
 vi.mock("@/hooks/queries/thread-queries", () => ({
-  useChildThreads: () => ({ data: [] }),
+  useChildThreads: () => ({ data: mocks.childThreads }),
   useThread: () => ({ data: undefined }),
   useThreadPendingInteractions: () => ({ data: mocks.pendingInteractions }),
 }));
@@ -221,6 +222,7 @@ function makePluginInteraction(): PendingInteraction {
 }
 
 beforeEach(() => {
+  mocks.childThreads = [];
   mocks.editMessageMutateAsync.mockReset();
   mocks.toastWarning.mockReset();
   mocks.pendingInteractions = [];

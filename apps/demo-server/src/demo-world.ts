@@ -193,6 +193,7 @@ function createUiPreferences(): UiPreferenceEntries {
     ),
     "sidebar.updates.skipped": uiPreferenceEntry("sidebar.updates.skipped"),
     "composer.provider": uiPreferenceEntry("composer.provider"),
+    "composer.quickReplies": uiPreferenceEntry("composer.quickReplies"),
     "infoPanel.collapsedSections": uiPreferenceEntry(
       "infoPanel.collapsedSections",
     ),

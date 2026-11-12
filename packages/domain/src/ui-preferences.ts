@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { GIT_PLUGIN_ID } from "./plugin-id.js";
 
-const UI_PREFERENCE_STRING_MAX_LENGTH = 1_024;
+export const UI_PREFERENCE_STRING_MAX_LENGTH = 1_024;
+export const COMPOSER_QUICK_REPLIES_MAX_COUNT = 50;
+export const COMPOSER_QUICK_REPLY_LABEL_MAX_LENGTH = 64;
 const UI_PREFERENCE_LIST_MAX_LENGTH = 10_000;
 
 const sidebarOrganizationModeSchema = z.enum([
@@ -33,6 +35,32 @@ const sidebarHiddenGroupsSchema = z
   .array(uiPreferenceStringSchema.regex(/^(project|section|machine):\S+$/))
   .max(UI_PREFERENCE_LIST_MAX_LENGTH)
   .transform((value) => [...new Set(value)]);
+const composerQuickReplyTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(UI_PREFERENCE_STRING_MAX_LENGTH);
+const composerQuickReplySchema = z.union([
+  composerQuickReplyTextSchema.transform(
+    (text): { text: string; label?: string } => ({ text }),
+  ),
+  z
+    .object({
+      text: composerQuickReplyTextSchema,
+      label: z
+        .string()
+        .trim()
+        .max(COMPOSER_QUICK_REPLY_LABEL_MAX_LENGTH)
+        .optional(),
+    })
+    .transform(({ text, label }): { text: string; label?: string } =>
+      label ? { text, label } : { text },
+    ),
+]);
+export type ComposerQuickReply = z.output<typeof composerQuickReplySchema>;
+const composerQuickRepliesSchema = z
+  .array(composerQuickReplySchema)
+  .max(COMPOSER_QUICK_REPLIES_MAX_COUNT);
 
 export const UI_PREFERENCE_KEYS = [
   "sidebar.organizationMode",
@@ -52,6 +80,7 @@ export const UI_PREFERENCE_KEYS = [
   "sidebar.updates.providerCli",
   "sidebar.updates.skipped",
   "composer.provider",
+  "composer.quickReplies",
   "infoPanel.collapsedSections",
   "threadContextCard.pinned",
   "threadContextCard.collapsedSections",
@@ -168,6 +197,11 @@ export const uiPreferenceDefinitions = {
     uiPreferenceStringSchema,
     "__automatic__",
     "Plugin that draws the composer's input box: a plugin key such as bb--composer/composer, or __automatic__ for the first composer from a plugin you installed, then the bundled Composer plugin. A plugin key whose plugin is disabled or uninstalled behaves as __automatic__. With no composer plugin enabled, no composer is shown.",
+  ),
+  "composer.quickReplies": defineUiPreference(
+    composerQuickRepliesSchema,
+    [],
+    "Quick replies shown as buttons above the composer. On a thread, pressing one sends it (queued while the thread runs); on the new-thread screen it fills the composer. Each entry is { text, label? }: text is up to 1,024 characters and label is an optional button caption of up to 64. Plain strings are accepted on write and read back as { text }. At most 50. An empty list hides the buttons.",
   ),
   "threadContextCard.pinned": defineUiPreference(
     z.boolean(),

@@ -90,6 +90,7 @@ export interface NewThreadEnvironmentConfig {
   onSelectProvider?: EnvironmentPickerUIProps["onSelectProvider"];
   onSelectHost?: EnvironmentPickerUIProps["onSelectHost"];
   onSelectReuse?: EnvironmentPickerUIProps["onSelectReuse"];
+  onSelectProjectDefault?: EnvironmentPickerUIProps["onSelectProjectDefault"];
 }
 
 export interface NewThreadWorktreeConfig {
@@ -118,6 +119,7 @@ export interface NewThreadModeConfig {
   environmentProviderInputsSlot?: ReactNode;
   machineProviderInputsSlot?: ReactNode;
   banner?: ReactNode;
+  handoff?: ReactNode;
 }
 
 interface NewThreadPromptBoxUIProps {
@@ -310,6 +312,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
         mentionMenuPlacement={mentionMenuPlacement}
         attachments={attachments}
         promptActions={promptActions}
+        handoff={modeConfig.handoff}
         voice={voice}
         submission={{
           isSubmitting,
@@ -433,6 +436,7 @@ export function EnvironmentSlot({
         onSelectProvider={environment.onSelectProvider}
         onSelectHost={environment.onSelectHost}
         onSelectReuse={environment.onSelectReuse}
+        onSelectProjectDefault={environment.onSelectProjectDefault}
         className="shrink-0"
         muted
       />

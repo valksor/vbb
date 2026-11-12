@@ -1,7 +1,7 @@
 ---
 kind: instruction
 title: bb Guide — Customization
-summary: Command reference for the bb app theme, server-backed settings, keyboard shortcuts, sidebar preferences, host files, and voice transcription.
+summary: Command reference for the bb app theme, server-backed settings, keyboard shortcuts, UI preferences, host files, and voice transcription.
 intent: Explain the CLI theme surface, server-backed app settings, and the remaining app-wide customization commands.
 editingNotes: Keep flags accurate against the CLI implementation. Theme details live in the bb-cli skill's references/theming.md. Bundled plugins document their settings in the plugins chapter and their skills, not here.
 ---
@@ -153,6 +153,17 @@ the same button.
 reuse results for 10 seconds. The SDK equivalent is
 `bb.sdk.system.usageLimits({ refresh: true })`.
 
+The provider-turn stall watchdog flags an idle active operation after
+`providerTurnIdleNotifyMs` (default `21600000`, 6h) and interrupts it after
+`providerTurnIdleInterruptMs` (default `43200000`, 12h).
+`providerTurnIdleWatchdogEnabled` defaults to `true`. Set it to `false` to disable
+both actions. Both thresholds have a minimum of `300000` (5 minutes), and the
+interrupt threshold must exceed the notify threshold. Use
+`bb settings general <key> <value>`. If you raise the notify threshold past the
+current interrupt threshold, raise the interrupt threshold first. If you lower
+the interrupt threshold below the current notify threshold, lower the notify
+threshold first. The SDK uses the existing general settings update.
+
 Command line: Settings → General → Command line puts the `bb` command on PATH
 on the computer that runs the bb server, so the user, a script, or an agent
 running outside bb (such as Claude Code or Codex) can control bb; threads in bb
@@ -242,6 +253,8 @@ live. After a startup-only change, run `bb-app stop && bb-app start` or restart
 the desktop app; until then, changing or unsetting `BB_SERVER_BIND_HOST` does
 not close a previous `0.0.0.0` listener.
 
+For an unpackaged desktop process, set `BB_DESKTOP_HEADLESS=1` before launch to keep windows hidden and suppress layout or zoom persistence. Only `1` enables it; packaged builds ignore it. This option requires a desktop restart and has no server settings endpoint. Native dialogs can still appear, and hidden interactive dialogs can wait for input. See `docs/configuration.md`, Source Development, and `apps/desktop/README.md` for behavior, limits, and source test commands.
+
 `--server-bind-host 0.0.0.0` (or `BB_SERVER_BIND_HOST=0.0.0.0`) listens on
 every interface for direct remote access; containers must also publish the
 port. BB accepts request hosts that are `localhost`, IP addresses (including
@@ -306,9 +319,9 @@ conflicting plugin defaults stay unbound. Plugin defaults resolve in each app
 window, not in `keyboard list`, so CLI/SDK callers should clear conflicting
 explicit bindings in the same update.
 
-Sidebar preferences
+UI preferences
 
-`bb settings ui` reads and writes server-side sidebar preferences shared by
+`bb settings ui` reads and writes server-side UI preferences shared by
 every window, device, and the CLI. The same registry stores which thread Info
 panel sections are collapsed (`infoPanel.collapsedSections`), whether a
 thread pane's thread context card stays pinned open (`threadContextCard.pinned`),
@@ -318,6 +331,31 @@ the sidebar update button includes provider CLI updates
 (`sidebar.updates.skipped`). The button stays hidden until an update outside
 that list arrives; `bb settings ui reset sidebar.updates.skipped` shows it
 again.
+
+The registry also stores the composer's quick-reply buttons (`composer.quickReplies`). The default
+quick-reply list is empty, so buttons appear only after configuration. Each
+entry is `{ "text", "label"? }`: `text` is trimmed and at most 1,024
+characters, and the optional `label` is the button caption, trimmed and at most
+64 characters (a blank label is dropped, and the button then shows the
+message). The list holds up to 50 entries; an empty list hides the buttons.
+
+Buttons appear above the composer on every thread, including a running one,
+and on the new-thread screen. On a thread, pressing one sends its message
+(queued while the thread runs). On the new-thread screen, it fills the
+composer and sends nothing.
+
+`bb settings ui set composer.quickReplies '[{"label":"tests","text":"run the full test suite and report failures"},"continue"]'`
+sets the list. Plain strings are accepted on write, and every read returns the
+object form: `bb settings ui get composer.quickReplies` prints
+`[{"text":"run the full test suite and report failures","label":"tests"},{"text":"continue"}]`,
+including for lists saved before labels existed. SDK callers use
+`sdk.system.uiPreferences.list()` to read the revision, and
+`sdk.system.uiPreferences.set({ key: "composer.quickReplies", value,
+expectedRevision })` to write it, where `value` is an array of
+`{ text, label? }` objects in TypeScript. They use
+`sdk.system.uiPreferences.reset({ key: "composer.quickReplies" })` to restore
+the empty default. An older build cannot read a list that holds labels and
+shows no buttons until the newer build runs again; the stored list is kept.
 
 bb settings ui list [--json]
 bb settings ui get <key> [--json]

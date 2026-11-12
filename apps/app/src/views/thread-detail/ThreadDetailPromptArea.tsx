@@ -69,7 +69,9 @@ import {
 import { ThreadTodoCard } from "@/components/promptbox/banner/ThreadTodoCard";
 import { ThreadPromptModeCard } from "@/components/promptbox/banner/ThreadPromptModeCard";
 import { ThreadWorkflowStack } from "@/components/promptbox/banner/ThreadWorkflowStack";
-import { ThreadBackgroundCommandsCard } from "@/components/promptbox/banner/ThreadBackgroundCommandsCard";
+import { ThreadBackgroundCommandsCard } from "@/components/promptbox/banner/ThreadBackgroundCommandsCard.fork";
+import { useHandoffComposerNavigation } from "./ThreadDetailPromptArea.handoff.fork";
+import { useQuickRepliesCard } from "./ThreadDetailPromptArea.quick-replies.fork";
 import { ThreadModelFallbackCard } from "@/components/promptbox/banner/ThreadModelFallbackCard";
 import { InlineMessageEditorFrame } from "@/components/promptbox/InlineMessageEditorFrame";
 import type { ModelReasoningPickerHandoffSelection } from "@/components/pickers/ModelReasoningPicker";
@@ -137,7 +139,7 @@ import { getThreadRoutePath } from "@/lib/route-paths";
 import { getThreadDisplayTitle } from "@/lib/thread-title";
 import {
   buildThreadHandoffCreateRequest,
-  buildThreadHandoffFollowUpDraft,
+  buildThreadHandoffFollowUpDraftWithOwnAttachments,
   stripLeadingThreadHandoffCommand,
   stripThreadHandoffPrefix,
   THREAD_HANDOFF_COMMAND_SUGGESTION,
@@ -884,7 +886,7 @@ export function ThreadDetailPromptArea({
             },
       );
       const currentDraft = promptDraft.getCurrent();
-      const seededDraft = buildThreadHandoffFollowUpDraft(
+      const seededDraft = buildThreadHandoffFollowUpDraftWithOwnAttachments(
         handoffSeed,
         baseDraft ?? currentDraft,
       );
@@ -929,6 +931,22 @@ export function ThreadDetailPromptArea({
     setServiceTier,
     thread.id,
   ]);
+  const { handleContinueInNewThread, moveHandoffToNewThreadComposer } =
+    useHandoffComposerNavigation({
+      effectiveSelectedModel,
+      exitHandoff,
+      handoffSeed,
+      isHandoffSelection,
+      navigate,
+      permissionMode,
+      promptDraft,
+      reasoningLevel,
+      selectedProviderId,
+      serviceTier,
+      sourceThreadDisplayTitle,
+      supportsServiceTier,
+      thread,
+    });
   const handleProviderChange = useCallback(
     (providerId: string) => {
       if (providerId === selectedProviderId) {
@@ -1464,6 +1482,23 @@ export function ThreadDetailPromptArea({
       submitDraft(() => submitFollowUpDraft(extras)),
     [submitDraft, submitFollowUpDraft],
   );
+  const quickRepliesCard = useQuickRepliesCard({
+    compactFirst,
+    environmentId: thread.environmentId,
+    focusBottomPluginComposer,
+    followUpExecutionSelection,
+    isDefaultExecutionOptionsLoading,
+    isFollowUpSubmitting,
+    isHandoffSelection,
+    isQueueMutationPending,
+    runtimeDisplayStatus,
+    sendMessage,
+    sentMessageEditIsUndefined: sentMessageEdit === undefined,
+    setFullHistoryThreadId,
+    shouldHideComposer,
+    submitMode,
+    threadId: thread.id,
+  });
   const handleModifierSubmit = useCallback(
     async ({ sendAt, pluginSubmission }: ComposerSubmitExtras = {}) => {
       if (!canSubmitModifierShortcut) {
@@ -1720,6 +1755,7 @@ export function ThreadDetailPromptArea({
         active: isHandoffSelection,
         onStart: () => beginHandoff(),
         onExit: exitHandoff,
+        onChangeTarget: moveHandoffToNewThreadComposer,
         onSelect: handleHandoffSelect,
       },
       ...(isHandoffSelection || pickerSessionOptionSections.length === 0
@@ -1741,6 +1777,7 @@ export function ThreadDetailPromptArea({
       beginHandoff,
       isHandoffSelection,
       exitHandoff,
+      moveHandoffToNewThreadComposer,
       handleModelChange,
       handleProviderChange,
       isLoadingModels,
@@ -2236,6 +2273,8 @@ export function ThreadDetailPromptArea({
           onToggleWorkflow={toggleWorkflowExpanded}
         />
         <ThreadBackgroundCommandsCard
+          key={thread.id}
+          threadId={thread.id}
           commands={activeBackgroundCommands}
           isExpanded={isBackgroundCommandsExpanded}
           onToggle={() => setIsBackgroundCommandsExpanded((value) => !value)}
@@ -2287,6 +2326,9 @@ export function ThreadDetailPromptArea({
                         restorePending: isRestoreCurrentEnvironmentPending,
                       }
                     : {}),
+                  ...(handleContinueInNewThread
+                    ? { onContinueInNewThread: handleContinueInNewThread }
+                    : {}),
                 }
           }
           input={{
@@ -2310,6 +2352,7 @@ export function ThreadDetailPromptArea({
             threadId={thread.id}
           />
         ) : null}
+        {quickRepliesCard}
         {shouldHideComposer ? null : queuedMessagesPending ? (
           <QueuedMessagesPendingCard queuedMessageCount={queuedMessageCount} />
         ) : (
@@ -2363,6 +2406,7 @@ export function ThreadDetailPromptArea({
       handleRestoreCurrentEnvironment,
       canRestoreEnvironment,
       environmentGoneStatus,
+      handleContinueInNewThread,
       isFollowUpSubmitting,
       isRestoreCurrentEnvironmentPending,
       isUnarchiveCurrentThreadPending,
@@ -2381,6 +2425,7 @@ export function ThreadDetailPromptArea({
       childThreadsSection,
       pendingTodos,
       displayedProcessingQueuedMessage,
+      quickRepliesCard,
       queuedMessageCount,
       drawerQueuedMessages,
       queuedMessagesPending,

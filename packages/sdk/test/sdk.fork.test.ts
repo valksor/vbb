@@ -74,7 +74,11 @@ describe("@bb/sdk", () => {
   });
 
   it("round-trips ordered quick replies through the UI preferences transport", async () => {
-    const quickReplies = ["continue", "run the tests\nthen report", "continue"];
+    const quickReplies: ({ text: string } | { text: string; label: string })[] = [
+      { text: "continue" },
+      { text: "run the tests\nthen report", label: "tests" },
+      { text: "continue" },
+    ];
     const queue = createFetchQueue([
       {
         body: {

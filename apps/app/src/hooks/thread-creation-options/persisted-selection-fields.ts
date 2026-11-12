@@ -11,6 +11,11 @@ import {
 } from "@bb/domain";
 import { createTabScopedStorage } from "@/lib/browser-storage";
 import { getProjectScopedStorageKey } from "@/lib/project-scoped-storage";
+import {
+  PROVIDER_STORAGE_KEY,
+  createProjectProviderIdAtomFamily,
+  createProviderSelectionStorage,
+} from "./persisted-selection-fields.fork";
 
 const MODEL_STORAGE_KEY = "bb.promptbox.model";
 const SERVICE_TIER_STORAGE_KEY = "bb.promptbox.service-tier";
@@ -18,7 +23,6 @@ const REASONING_STORAGE_KEY = "bb.promptbox.reasoning";
 const PERMISSION_MODE_STORAGE_KEY = "bb.promptbox.permission-mode";
 const ENVIRONMENT_STORAGE_KEY = "bb.promptbox.environment";
 const MACHINE_STORAGE_KEY = "bb.promptbox.machine";
-const PROVIDER_STORAGE_KEY = "bb.promptbox.provider";
 const SESSION_OPTIONS_STORAGE_KEY = "bb.promptbox.session-options";
 const PROVIDER_SELECTION_STORAGE_VERSION = "1";
 
@@ -87,6 +91,9 @@ const providerIdAtom = atomWithStorage<string>(
   stringSelectionStorage,
   { getOnInit: true },
 );
+const projectProviderIdAtomFamily = createProjectProviderIdAtomFamily(
+  stringSelectionStorage,
+);
 const emptyModelAtom = atom("");
 const emptyServiceTierAtom = atom<StoredServiceTier>("");
 const emptyReasoningLevelAtom = atom<StoredReasoningLevel>("");
@@ -98,20 +105,15 @@ function getProviderSelectionStorageKey(
   return `${storageKey}-${encodeURIComponent(providerId.trim())}-${PROVIDER_SELECTION_STORAGE_VERSION}`;
 }
 
-const providerReasoningStorage = createTabScopedStorage<StoredReasoningLevel>(
-  {
-    parse: (value, initialValue) =>
-      value !== null && isStoredReasoningLevel(value) ? value : initialValue,
-    serialize: (value) => value,
-  },
-  { persistInitialValue: true },
-);
-
 const modelAtomFamily = atomFamily((providerId: string) =>
   atomWithStorage<string>(
     getProviderSelectionStorageKey(MODEL_STORAGE_KEY, providerId),
     "",
-    stringSelectionStorage,
+    createProviderSelectionStorage(
+      providerId,
+      MODEL_STORAGE_KEY,
+      (value, initialValue) => value ?? initialValue,
+    ),
     { getOnInit: true },
   ),
 );
@@ -134,7 +136,12 @@ const reasoningLevelAtomFamily = atomFamily((providerId: string) =>
   atomWithStorage<StoredReasoningLevel>(
     getProviderSelectionStorageKey(REASONING_STORAGE_KEY, providerId),
     "",
-    providerReasoningStorage,
+    createProviderSelectionStorage<StoredReasoningLevel>(
+      providerId,
+      REASONING_STORAGE_KEY,
+      (value, initialValue) =>
+        value !== null && isStoredReasoningLevel(value) ? value : initialValue,
+    ),
     { getOnInit: true },
   ),
 );
@@ -243,8 +250,15 @@ export function usePromptBoxMachinePreference(
   return { value, setValue };
 }
 
-export function usePromptBoxProviderPreference(): PersistedStringSelectionField {
-  const [value, setAtomValue] = useAtom(providerIdAtom);
+export function usePromptBoxProviderPreference(
+  projectId?: string | null,
+): PersistedStringSelectionField {
+  const normalizedProjectId = projectId?.trim();
+  const [value, setAtomValue] = useAtom(
+    normalizedProjectId && normalizedProjectId.length > 0
+      ? projectProviderIdAtomFamily(normalizedProjectId)
+      : providerIdAtom,
+  );
   const setValue = useCallback(
     (nextValue: string) => setAtomValue(nextValue),
     [setAtomValue],
