@@ -6,6 +6,7 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { makeThread } from "../../../.ladle/story-fixtures";
+import { StoryThreadActionsProvider } from "../../../.ladle/story-thread-actions.fork";
 import { conversationRow } from "@/test/fixtures/thread-timeline-rows";
 import {
   makeThreadResponse,
@@ -19,7 +20,6 @@ import {
 import { maximizedPaneIdAtom, splitLayoutAtom } from "@/lib/split-layout/atoms";
 import type { SplitLayout } from "@/lib/split-layout";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { ThreadActionsProvider } from "@/components/thread/ThreadActionsProvider";
 import { SplitThreadArea } from "./SplitThreadArea";
 
 export default {
@@ -185,7 +185,7 @@ function SplitWorkspaceStory({ maximized = false }: { maximized?: boolean }) {
   return (
     <QueryClientProvider client={queryClient}>
       <JotaiProvider store={store}>
-        <ThreadActionsProvider>
+        <StoryThreadActionsProvider navigation={undefined}>
           <SidebarProvider>
             <div className="flex h-screen min-h-[640px] w-full flex-col bg-background p-4 md:p-5">
               <SplitThreadArea
@@ -197,7 +197,7 @@ function SplitWorkspaceStory({ maximized = false }: { maximized?: boolean }) {
               />
             </div>
           </SidebarProvider>
-        </ThreadActionsProvider>
+        </StoryThreadActionsProvider>
       </JotaiProvider>
     </QueryClientProvider>
   );

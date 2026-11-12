@@ -8,6 +8,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { makeThread } from "../../../../.ladle/story-fixtures";
+import { StoryThreadActionsProvider } from "../../../../.ladle/story-thread-actions.fork";
 import { conversationRow } from "@/test/fixtures/thread-timeline-rows";
 import {
   makeThreadResponse,
@@ -24,7 +25,6 @@ import {
 } from "@/hooks/cache-owners/thread-timeline-push-owner";
 import { BottomAnchoredScrollBody } from "@/components/ui/bottom-anchored-scroll-body";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { ThreadActionsProvider } from "@/components/thread/ThreadActionsProvider";
 import { ThreadTimelineSurface } from "./ThreadTimelineSurface";
 import { useThreadTimelineController } from "./useThreadTimelineController";
 
@@ -300,7 +300,7 @@ function ScrollbackStory({
   return (
     <QueryClientProvider client={story.queryClient}>
       <JotaiProvider store={store}>
-        <ThreadActionsProvider>
+        <StoryThreadActionsProvider navigation={undefined}>
           <SidebarProvider>
             <div
               className="flex h-screen w-full flex-col bg-background"
@@ -332,7 +332,7 @@ function ScrollbackStory({
               </div>
             </div>
           </SidebarProvider>
-        </ThreadActionsProvider>
+        </StoryThreadActionsProvider>
       </JotaiProvider>
     </QueryClientProvider>
   );

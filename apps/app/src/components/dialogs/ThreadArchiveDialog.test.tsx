@@ -11,11 +11,13 @@ afterEach(() => {
 
 function renderDialog({
   childThreadCount = 1,
-  stopsRunningWork = false,
+  environmentId,
   pending = false,
+  stopsRunningWork = false,
 }: {
-  pending?: boolean;
   childThreadCount?: number;
+  environmentId?: string;
+  pending?: boolean;
   stopsRunningWork?: boolean;
 } = {}) {
   const onArchive = vi.fn();
@@ -23,7 +25,12 @@ function renderDialog({
   const thread = makeThread({ status: "idle" });
   const view = render(
     <ThreadArchiveDialog
-      target={{ threads: [thread], childThreadCount, stopsRunningWork }}
+      target={{
+        threads: [thread],
+        childThreadCount,
+        stopsRunningWork,
+        ...(environmentId !== undefined ? { environmentId } : {}),
+      }}
       pending={pending}
       onOpenChange={onOpenChange}
       onArchive={onArchive}
@@ -63,7 +70,7 @@ describe("ThreadArchiveDialog", () => {
     expect(screen.getByText(/This will stop current work\./)).toBeTruthy();
   });
 
-  it("omits the active-work warning for an idle thread", () => {
+  it("omits the stop-work warning when no running work is stopped", () => {
     renderDialog();
     expect(screen.queryByText(/This will stop current work\./)).toBeNull();
   });
