@@ -31,6 +31,8 @@ function expectedPortOffset(repoRoot: string): number {
 function reservePackagedAppPorts(port: number): number {
   if (port === 38_886) return 59_000;
   if (port === 38_887) return 59_001;
+  if (port === 38_986) return 59_002;
+  if (port === 38_987) return 59_003;
   return port;
 }
 

@@ -61,7 +61,13 @@ describe("verifyBuiltDesktopSignature", () => {
       releaseDir: "/release",
       run: (command, args) => {
         calls.push([command, args]);
-        return { output: "", status: 0 };
+        return {
+          output:
+            args[0] === "-dv"
+              ? "Authority=Developer ID Application: Example (TEAM123456)\nAuthority=Developer ID Certification Authority\nTeamIdentifier=TEAM123456"
+              : "",
+          status: 0,
+        };
       },
     });
 
@@ -71,7 +77,33 @@ describe("verifyBuiltDesktopSignature", () => {
         "codesign",
         ["--verify", "--deep", "--strict", "/release/mac-arm64/vbb.app"],
       ],
+      ["codesign", ["-dv", "--verbose=4", "/release/mac-arm64/vbb.app"]],
     ]);
+  });
+
+  it.each([
+    ["an ad hoc signature", "Signature=adhoc\nTeamIdentifier=not set"],
+    [
+      "a development certificate",
+      "Authority=Apple Development: Someone (ABC123)\nAuthority=Apple Worldwide Developer Relations Certification Authority",
+    ],
+  ])("rejects %s that passes codesign --verify", async (_label, details) => {
+    const failures = await verifyBuiltDesktopSignature({
+      list: async () => ["/release/mac-arm64/vbb.app"],
+      platform: "darwin",
+      productName: "vbb",
+      releaseDir: "/release",
+      run: (_command, args) => ({
+        output: args[0] === "-dv" ? details : "",
+        status: 0,
+      }),
+    });
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(
+      "/release/mac-arm64/vbb.app: the signature does not chain to a Developer ID Application certificate",
+    );
+    expect(failures[0]).toContain(details);
   });
 
   it("reports an app that codesign rejects", async () => {

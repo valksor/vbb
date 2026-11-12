@@ -993,6 +993,7 @@ export function DevicesStep({
       {connectSection === null ? null : (
         <SetupOptionGroup label={`Where you use ${BRAND_PRODUCT}`} labelHidden={!showMachines}>
           {connectSection}
+          <ConnectHostedNotice />
         </SetupOptionGroup>
       )}
       {showMachines ? (

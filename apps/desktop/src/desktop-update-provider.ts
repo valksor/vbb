@@ -93,6 +93,7 @@ interface ResolveDesktopUpdateSupportArgs {
   canReplaceAppImage: (appImagePath: string) => boolean;
   env: NodeJS.ProcessEnv;
   platform: BbDesktopVersionFeedPlatform;
+  signedBuild?: boolean;
 }
 
 export function resolveDesktopUpdateSupport(
@@ -102,7 +103,7 @@ export function resolveDesktopUpdateSupport(
   if (DESKTOP_LOCAL_BUILD || forkSupport !== null) {
     return { autoUpdate: false, versionCheck: false };
   }
-  if (!DESKTOP_SIGNED_BUILD && args.env.BB_DESKTOP_SIGNED !== "1") {
+  if (!(args.signedBuild ?? DESKTOP_SIGNED_BUILD)) {
     return { autoUpdate: false, versionCheck: true };
   }
   if (args.platform === "macos" || args.platform === "windows") {

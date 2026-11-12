@@ -8,7 +8,7 @@ export function warnReservedPluginCommands(
   for (const entry of contributions) {
     if (BRAND_APP_COMMAND_NAMES.includes(entry.name)) {
       write(
-        `Warning: plugin "${entry.pluginId}" registers the command "${entry.name}", which ${BRAND_CLI} runs as an app command. Run it as "${BRAND_CLI} ${entry.name}" only for the app.`,
+        `Warning: plugin "${entry.pluginId}" registers the command "${entry.name}", which ${BRAND_CLI} runs as an app command. Run the plugin's command as "${BRAND_CLI} plugin run ${entry.pluginId}". "${BRAND_CLI} ${entry.name}" runs the app command.`,
       );
     }
   }

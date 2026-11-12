@@ -113,6 +113,75 @@ describe("vbb status command output", () => {
   });
 });
 
+describe("vbb status on a server that is not vbb", () => {
+  setupCommandOutputTestEnvironment();
+
+  const register: CommandRegistrar = (program) =>
+    registerStatusCommand(program, () => "http://server");
+
+  function stubHealth(body: unknown): void {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      return new Response(
+        JSON.stringify(
+          url.endsWith("/health") ? body : { dataDir: "/data/bb", plugins: [] },
+        ),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    });
+  }
+
+  it.each([
+    ["without a product", { ok: true }],
+    ["with another product", { ok: true, product: "bb" }],
+  ])(
+    "prints one warning line when /health reports a server %s",
+    async (_name, body) => {
+      stubHealth(body);
+
+      await runCommand(["status"], register);
+
+      expect(vi.mocked(console.error).mock.calls).toEqual([
+        ["Warning: This server is not vbb (http://server)."],
+      ]);
+    },
+  );
+
+  it.each([
+    ["a body that is not JSON", () => new Response("<html>oops</html>")],
+    ["an error status", () => new Response("{}", { status: 503 })],
+  ])(
+    "says vbb could not confirm the server, not that it is not vbb, when /health answers with %s",
+    async (_name, answer) => {
+      vi.mocked(fetch).mockImplementation(async () => answer());
+
+      await runCommand(["status"], register);
+
+      expect(vi.mocked(console.error).mock.calls).toEqual([
+        [
+          "Warning: vbb could not confirm which server answered at http://server.",
+        ],
+      ]);
+    },
+  );
+
+  it("prints no warning for a vbb server", async () => {
+    stubHealth({ ok: true, product: "vbb" });
+
+    await runCommand(["status"], register);
+
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+  });
+
+  it("prints no warning when nothing answers", async () => {
+    vi.mocked(fetch).mockRejectedValue(new Error("ECONNREFUSED"));
+
+    await runCommand(["status"], register);
+
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+  });
+});
+
 function stubServer(plugins: Array<{ id: string; status: string }>): void {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input instanceof Request ? input.url : input);

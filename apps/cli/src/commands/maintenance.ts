@@ -20,6 +20,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { action } from "../action.js";
 import { outputJson } from "./helpers.js";
+import { registerDbBackupCommands } from "./maintenance.fork.js";
 
 interface MaintenanceOutputOptions {
   json?: boolean;
@@ -344,4 +345,6 @@ export function registerMaintenanceCommands(program: Command): void {
         },
       ),
     );
+
+  registerDbBackupCommands(maintenance, resolveDataDir);
 }

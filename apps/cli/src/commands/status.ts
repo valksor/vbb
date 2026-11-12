@@ -18,6 +18,7 @@ import {
 } from "./environment-helpers.js";
 import { printPendingTodos } from "./thread/pending-todos.js";
 import { BRAND_CLI, BRAND_PRODUCT } from "@bb/config/brand";
+import { warnWhenServerIsNotVbb } from "../server-product.fork.js";
 
 interface StatusPayload {
   dataDir: string | null;
@@ -72,6 +73,7 @@ export function registerStatusCommand(
         let serverAvailable = false;
         let serverError: string | null = null;
 
+        await warnWhenServerIsNotVbb(getUrl());
         try {
           const response = await cliFetch(`${getUrl()}/api/v1/system/config`);
           if (response.ok) {

@@ -29,6 +29,7 @@ import {
   externalPluginCollections,
   gitOutput,
   npmEnvironment,
+  createStoredDataReader,
   parseInstalledPlugins,
   pushArguments,
   resolveBbCli,
@@ -40,6 +41,12 @@ import {
   updateOtherPlugins,
 } from "./update-local-desktop.fork.mjs";
 import { canonicalizeExistingDataDir } from "./install-local-vps-service.fork.mjs";
+import { DEFAULT_SERVER_PORT } from "./vbb-brand.fork.mjs";
+import {
+  assertVbbServer,
+  explicitBbCli,
+  vbbCliEnvironment,
+} from "./vbb-cli-environment.fork.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -51,7 +58,7 @@ const defaultTtlMs = 300_000;
 export const VPS_NODE_ENGINE = "^22.19.0";
 
 function healthUrl() {
-  const port = process.env.BB_SERVER_PORT ?? "38886";
+  const port = process.env.BB_SERVER_PORT ?? DEFAULT_SERVER_PORT;
   if (!/^\d+$/u.test(port)) throw new Error("BB_SERVER_PORT must be numeric");
   return `http://127.0.0.1:${port}/health`;
 }
@@ -866,6 +873,9 @@ export async function activateBootstrapRelease(input, { runtime }) {
 
 function run(command, args, options = {}) {
   const environment = { ...process.env, ...options.env };
+  for (const key of Object.keys(environment)) {
+    if (environment[key] === undefined) delete environment[key];
+  }
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? repoRoot,
     encoding: "utf8",
@@ -966,6 +976,11 @@ export function syncVpsPlugins({ cli, plugins, collections }, execute = run) {
         {
           command: (args) => execute(cli, args),
           enabled: enabledById.get(plugin.id) ?? true,
+          storedData: createStoredDataReader({
+            execute: (args) =>
+              execute(cli, args, { allowFailure: true, capture: true }),
+            installed,
+          }),
           readSource,
         },
       );
@@ -1013,7 +1028,11 @@ function withDataDir(execute, dataDir) {
   return (command, args, options = {}) =>
     execute(command, args, {
       ...options,
-      env: { ...options.env, BB_DATA_DIR: dataDir },
+      env: {
+        ...vbbCliEnvironment(command),
+        ...options.env,
+        BB_DATA_DIR: dataDir,
+      },
     });
 }
 
@@ -1031,8 +1050,9 @@ export async function resolveExplicitVpsCli(
   env = process.env,
   resolveCli = resolveBbCli,
 ) {
-  if ((env.BB_CLI ?? "").trim() === "") return null;
-  return resolveCli({ BB_CLI: env.BB_CLI });
+  const explicit = explicitBbCli(env);
+  if (explicit === undefined) return null;
+  return resolveCli({ BB_CLI: explicit });
 }
 
 export async function syncVpsPluginsOnly(
@@ -1055,6 +1075,7 @@ export async function syncVpsPluginsOnly(
     },
     execute = run,
     env = process.env,
+    assertServer = () => assertVbbServer(env),
   } = {},
 ) {
   let explicitCli;
@@ -1125,6 +1146,7 @@ export async function syncVpsPluginsOnly(
     plugins = await resolvePlugins(externalPluginCollections);
     const ids = plugins.map((plugin) => plugin.id).join(", ");
     console.log(`External plugin(s) to synchronize: ${ids}`);
+    await assertServer();
     syncVpsPlugins(
       { cli, plugins, collections: externalPluginCollections },
       executeWithDataDir,
@@ -1495,7 +1517,7 @@ async function assertBootstrapInactive() {
   }
   const listeners = run(
     "ss",
-    ["-ltn", "sport", "=", `:${process.env.BB_SERVER_PORT ?? "38886"}`],
+    ["-ltn", "sport", "=", `:${process.env.BB_SERVER_PORT ?? DEFAULT_SERVER_PORT}`],
     {
       allowFailure: true,
       capture: true,
@@ -2194,6 +2216,7 @@ export async function updateLocalVps(argv) {
                 previousRelease,
               }),
             installPlugins: async () => {
+              await assertVbbServer();
               syncVpsPlugins(
                 {
                   cli: candidatePluginCli(),
@@ -2280,6 +2303,7 @@ export async function updateLocalVps(argv) {
   });
   console.log(`bb local VPS activated release ${commit}`);
   if (options.plugins && options.otherPlugins && !options.bootstrap) {
+    await assertVbbServer();
     await updateOtherPlugins(
       seededPluginIds(externalPlugins),
       vpsOtherPluginsOptions(candidatePluginCli(), executeWithDataDir),

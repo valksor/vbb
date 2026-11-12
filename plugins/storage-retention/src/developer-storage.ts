@@ -103,9 +103,11 @@ function inferredPaths(name: string, homeDirectory: string) {
 
 const DAEMON_LOCK_FRESH_MS = 15_000;
 
-async function daemonRunning(directory: string) {
+const DAEMON_LOCK_DIRECTORY_NAMES = ["daemon.lock.lock", "vbb-daemon.lock.lock"];
+
+async function daemonLockFresh(directory: string, name: string) {
   try {
-    const stats = await fs.stat(path.join(directory, "daemon.lock.lock"));
+    const stats = await fs.stat(path.join(directory, name));
     return Date.now() - stats.mtimeMs < DAEMON_LOCK_FRESH_MS;
   } catch (error) {
     if (
@@ -117,6 +119,13 @@ async function daemonRunning(directory: string) {
       return false;
     throw error;
   }
+}
+
+async function daemonRunning(directory: string) {
+  for (const name of DAEMON_LOCK_DIRECTORY_NAMES) {
+    if (await daemonLockFresh(directory, name)) return true;
+  }
+  return false;
 }
 
 function assertDeveloperInput(

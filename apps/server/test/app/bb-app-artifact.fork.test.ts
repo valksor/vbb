@@ -3,15 +3,17 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { hostToolchain } from "@bb/process-utils";
 import { createBbAppArtifactService } from "../../src/services/install/bb-app-artifact.js";
 import { createFullBbAppArtifactService } from "../../src/services/server-move/full-artifact.js";
+import { writeLicenseFiles } from "../../../../scripts/prepare-vbb-publish.fork.mjs";
 
 const execFileAsync = promisify(execFile);
 const TIMEOUT_MS = 120_000;
+const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const HOST_DEPENDENCIES = [
   "@parcel/watcher",
   "fs-native-extensions",
@@ -273,4 +275,121 @@ describe("artifacts packed from an @valksor/vbb root", () => {
       (await packedPackageJson((await service.getArtifact()).path)).name,
     ).toBe("bb-app");
   });
+});
+
+async function createDesktopRoot(options: { withLicenseFiles: boolean }) {
+  const fixture = await createVbbRoot();
+  const workspace = JSON.parse(
+    await readFile(join(REPO_ROOT, "packages", "bb-app", "package.json"), "utf8"),
+  );
+  const generated = JSON.parse(
+    await readFile(join(fixture.root, "package.json"), "utf8"),
+  );
+  await writeFile(
+    join(fixture.root, "package.json"),
+    JSON.stringify({
+      ...generated,
+      bin: workspace.bin,
+      files: workspace.files,
+      name: workspace.name,
+      publishConfig: undefined,
+    }),
+  );
+  await rm(join(fixture.root, "LICENSE"));
+  await rm(join(fixture.root, "THIRD_PARTY_NOTICES"));
+  if (options.withLicenseFiles) {
+    await writeLicenseFiles({
+      listLicenses: async () => ({
+        MIT: [
+          {
+            name: "fixture-dependency",
+            paths: [],
+            versions: ["1.0.0"],
+          },
+        ],
+      }),
+      listWorkspacePackages: async () =>
+        new Map(
+          ["bb-app", "@bb/server", "@bb/host-daemon", "@bb/app", "@bb/cli", "@bb/bundled-plugins"].map(
+            (name) => [name, {}],
+          ),
+        ),
+      repoRoot: REPO_ROOT,
+      targetDir: fixture.root,
+    });
+  }
+  return fixture;
+}
+
+describe("artifacts packed from the desktop's bb-app package", () => {
+  it(
+    "ships the license files in /install/bb-app.tgz and in the server-move artifact",
+    async () => {
+      const fixture = await createDesktopRoot({ withLicenseFiles: true });
+      const serverEntryUrl = pathToFileURL(fixture.serverEntry).href;
+
+      const host = await createBbAppArtifactService({
+        dataDir: fixture.dataDir,
+        serverEntryUrl,
+      }).getArtifact();
+      const full = await createFullBbAppArtifactService({
+        dataDir: fixture.dataDir,
+        serverEntryUrl,
+      }).build();
+
+      for (const path of [host.path, full.path]) {
+        const listing = await listTarball(path);
+        expect(listing).toEqual(
+          expect.arrayContaining([
+            "package/LICENSE",
+            "package/THIRD_PARTY_NOTICES",
+          ]),
+        );
+        const packaged = await packedPackageJson(path);
+        expect(packaged.name).toBe("bb-app");
+        const license = (
+          await execFileAsync("tar", ["-xOzf", path, "package/LICENSE"])
+        ).stdout;
+        expect(license).toContain("Copyright (c) 2026 vbb contributors");
+        const notices = (
+          await execFileAsync("tar", [
+            "-xOzf",
+            path,
+            "package/THIRD_PARTY_NOTICES",
+          ])
+        ).stdout;
+        expect(notices).toContain("fixture-dependency@1.0.0");
+      }
+      expect(
+        JSON.parse(
+          (
+            await execFileAsync("tar", [
+              "-xOzf",
+              host.path,
+              "package/package.json",
+            ])
+          ).stdout,
+        ),
+      ).toMatchObject({ license: "MIT" });
+      expect(await readFile(join(fixture.root, "package.json"), "utf8")).not.toContain(
+        "THIRD_PARTY_NOTICES",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "fails the host artifact loudly when the desktop build left the license files out",
+    async () => {
+      const fixture = await createDesktopRoot({ withLicenseFiles: false });
+
+      await expect(
+        createBbAppArtifactService({
+          dataDir: fixture.dataDir,
+          serverEntryUrl: pathToFileURL(fixture.serverEntry).href,
+        }).getArtifact(),
+      ).rejects.toThrow(/ENOENT/u);
+    },
+    TIMEOUT_MS,
+  );
 });

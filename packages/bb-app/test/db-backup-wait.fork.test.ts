@@ -1,11 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  clearDbBackupProgress,
   formatDbBackupProgressPath,
   writeDbBackupProgress,
 } from "@bb/config/db-backup-progress";
@@ -24,8 +26,13 @@ const childScript = join(
 );
 const scratchDirs: string[] = [];
 const children: ChildProcess[] = [];
+const servers: Server[] = [];
 
 afterEach(() => {
+  for (const server of servers.splice(0)) {
+    server.close();
+    server.closeAllConnections();
+  }
   for (const child of children.splice(0)) {
     child.kill("SIGKILL");
   }
@@ -53,6 +60,17 @@ function freePort(): Promise<number> {
       );
     });
   });
+}
+
+function serveHealthyAfter(port: number, delayMs: number): void {
+  const server = createHttpServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({ launchId: "launch-1", ok: true, product: "vbb" }),
+    );
+  });
+  servers.push(server);
+  setTimeout(() => server.listen(port, "127.0.0.1"), delayMs);
 }
 
 async function until(check: () => boolean, timeoutMs: number): Promise<void> {
@@ -113,6 +131,7 @@ describe("startup waits for a database backup", () => {
     writeFileSync(partialPath, "stuck");
     writeDbBackupProgress(dataDir, {
       partialPath,
+      phase: "copying",
       pid: process.pid,
       targetBytes: 1_000_000_000,
     });
@@ -144,5 +163,76 @@ describe("startup waits for a database backup", () => {
         url: `http://127.0.0.1:${port}/health`,
       }),
     ).rejects.toThrow("Timed out waiting for health");
+  });
+
+  it("does not call a verifying backup stalled even when the partial file stops growing", async () => {
+    const dataDir = scratchDir();
+    const partialPath = join(dataDir, "bb.db.partial");
+    writeFileSync(partialPath, "fully copied");
+    writeDbBackupProgress(dataDir, {
+      partialPath,
+      phase: "verifying",
+      pid: process.pid,
+      targetBytes: 1_000_000_000,
+    });
+    const port = await freePort();
+    serveHealthyAfter(port, 600);
+
+    await waitForServerHealth({
+      backup: { intervalMs: 20, stallLimitMs: 120 },
+      childProcess: null,
+      dataDir,
+      expectedLaunchId: "launch-1",
+      timeoutMs: 50,
+      url: `http://127.0.0.1:${port}/health`,
+    });
+  });
+
+  it("fails a verifying backup whose process died", async () => {
+    const dataDir = scratchDir();
+    const partialPath = join(dataDir, "bb.db.partial");
+    writeFileSync(partialPath, "fully copied");
+    writeDbBackupProgress(dataDir, {
+      partialPath,
+      phase: "verifying",
+      pid: 999_999,
+      targetBytes: 1_000_000_000,
+    });
+    const port = await freePort();
+
+    await expect(
+      waitForServerHealth({
+        backup: { intervalMs: 20, stallLimitMs: 120 },
+        childProcess: null,
+        dataDir,
+        expectedLaunchId: "launch-1",
+        timeoutMs: 50,
+        url: `http://127.0.0.1:${port}/health`,
+      }),
+    ).rejects.toThrow("Timed out waiting for health");
+  });
+
+  it("grants the extra window to a backup that ended before the timeout", async () => {
+    const dataDir = scratchDir();
+    const partialPath = join(dataDir, "bb.db.partial");
+    writeFileSync(partialPath, "copy");
+    writeDbBackupProgress(dataDir, {
+      partialPath,
+      phase: "copying",
+      pid: process.pid,
+      targetBytes: 100,
+    });
+    setTimeout(() => clearDbBackupProgress(dataDir), 150);
+    const port = await freePort();
+    serveHealthyAfter(port, 500);
+
+    await waitForServerHealth({
+      backup: { intervalMs: 20, stallLimitMs: 60_000 },
+      childProcess: null,
+      dataDir,
+      expectedLaunchId: "launch-1",
+      timeoutMs: 300,
+      url: `http://127.0.0.1:${port}/health`,
+    });
   });
 });

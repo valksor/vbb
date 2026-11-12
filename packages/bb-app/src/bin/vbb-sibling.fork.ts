@@ -1,27 +1,9 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BRAND_NO_LAUNCHER_MESSAGE } from "@bb/config/brand";
 import { dispatchVbb } from "../vbb-dispatch.fork.js";
-
-function runNodeScript(entry: string, args: string[]): Promise<void> {
-  return new Promise((resolveRun) => {
-    const child = spawn(process.execPath, [entry, ...args], {
-      env: process.env,
-      stdio: "inherit",
-    });
-    child.on("error", (error) => {
-      process.stderr.write(`${error.message}\n`);
-      process.exitCode = 1;
-      resolveRun();
-    });
-    child.on("exit", (code, signal) => {
-      process.exitCode = code ?? (signal === null ? 1 : 128);
-      resolveRun();
-    });
-  });
-}
+import { runNodeScript } from "./vbb-sibling-run.fork.js";
 
 function firstExisting(candidates: string[]): string | null {
   return candidates.find((candidate) => existsSync(candidate)) ?? null;
@@ -55,7 +37,7 @@ void dispatchVbb({
       process.exitCode = 1;
       return;
     }
-    await runNodeScript(cliEntry, args);
+    process.exitCode = await runNodeScript(cliEntry, args);
   },
   runLauncher: async (args) => {
     if (launcherEntry === null) {
@@ -63,6 +45,6 @@ void dispatchVbb({
       process.exitCode = 1;
       return;
     }
-    await runNodeScript(launcherEntry, args);
+    process.exitCode = await runNodeScript(launcherEntry, args);
   },
 });

@@ -14,6 +14,7 @@ import {
   resolveForkMigrationsFolder,
   runForkCompatibleMigrations,
 } from "./migrate.fork.js";
+import { backupBeforeMigrate } from "./migrate-backup.fork.js";
 
 export interface ResolveMigrationsFolderForModuleDirArgs {
   moduleDir: string;
@@ -1422,6 +1423,10 @@ function validateAppliedMigrationHistory(
 export function migrate(db: DbConnection, options: MigrateOptions = {}): void {
   const migrationsFolder = resolveMigrationsFolder();
   const forkMigrationsFolder = resolveForkMigrationsFolder();
+  const backup = backupBeforeMigrate(db, {
+    forkMigrationsFolder,
+    migrationsFolder,
+  });
   const expectedForkMigrations =
     readExpectedAppliedMigrations(forkMigrationsFolder);
   const forkInspection = inspectForkMigrations(
@@ -1494,4 +1499,5 @@ export function migrate(db: DbConnection, options: MigrateOptions = {}): void {
   warnAboutFutureAppliedMigrations(db, options);
   validateAppliedMigrationHistory(db, migrationsFolder);
   validatePendingInteractionsSchema(db);
+  backup.complete();
 }

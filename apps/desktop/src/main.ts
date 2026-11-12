@@ -91,6 +91,7 @@ import { readForeignRuntimeDetails } from "./foreign-runtime.js";
 import {
   createDesktopDbBackupWatcher,
   formatDesktopPortConflict,
+  refuseWhenAnotherServerUsesDataDir,
   refuseWhenDaemonPortHeldByOthers,
 } from "./desktop-startup.fork.js";
 import {
@@ -2721,6 +2722,18 @@ async function waitForOwnedRuntimeReady(
 async function startOwnedRuntime(
   args: StartOwnedRuntimeArgs,
 ): Promise<DesktopRuntime | null> {
+  const dataDirConflict = await refuseWhenAnotherServerUsesDataDir(
+    builtinDataDir,
+  );
+  if (dataDirConflict !== null) {
+    await loadStartupError({
+      details: dataDirConflict.details,
+      logs: "",
+      actions: [],
+      title: dataDirConflict.title,
+    });
+    return null;
+  }
   const daemonPortConflict = await refuseWhenDaemonPortHeldByOthers({
     daemonPort: builtinDaemonPort,
     dataDir: builtinDataDir,

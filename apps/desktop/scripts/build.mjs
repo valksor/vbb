@@ -3,6 +3,8 @@ import { readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { resolveDesktopLocalBuild } from "./desktop-local-build.fork.mjs";
+import { formatNoticeGaps } from "../../../scripts/prepare-vbb-publish.fork.mjs";
+import { writeDesktopRuntimeLicenseFiles } from "./desktop-license-files.fork.mjs";
 import { desktopSignedBuildFlag } from "./desktop-signing.fork.mjs";
 import { resolveDesktopReleaseChannel } from "./desktop-release-channel.mjs";
 
@@ -62,6 +64,10 @@ function readBuildDate(env) {
 }
 
 await rm(distDir, { force: true, recursive: true });
+const licenseFiles = await writeDesktopRuntimeLicenseFiles({
+  desktopRoot: packageRoot,
+});
+process.stdout.write(formatNoticeGaps(licenseFiles.gaps));
 
 const desktopVersion = readPackageVersion(
   await readFile(packageJsonPath, "utf8"),

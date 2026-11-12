@@ -183,6 +183,7 @@ function hostPackageJson(packageJson: BbAppPackageJson): object {
     name: ARTIFACT_PACKAGE_NAME,
     version: packageJson.version,
     description: "bb enrolled host runtime",
+    license: "MIT",
     type: "module",
     os: [...new Set([...packageJson.os, "win32"])],
     bin: { ...ARTIFACT_BIN },

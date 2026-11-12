@@ -183,6 +183,11 @@
       "types": "./src/desktop-runtime-ready.ts",
       "default": "./src/desktop-runtime-ready.ts"
     },
+    "./admin-socket-fork": {
+      "source": "./src/admin-socket.fork.ts",
+      "types": "./src/admin-socket.fork.ts",
+      "default": "./src/admin-socket.fork.ts"
+    },
     "./admin-socket": {
       "source": "./src/admin-socket.ts",
       "types": "./src/admin-socket.ts",

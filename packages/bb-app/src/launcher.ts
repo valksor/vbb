@@ -17,11 +17,13 @@ import {
   type MovedResponder,
   type StartMovedResponderArgs,
 } from "./moved-responder.js";
+import { findServerUsingDataDir } from "@bb/config/admin-socket-fork";
 import { mutateManagedJsonFile } from "@bb/config/managed-json-file";
 import {
   LAUNCHER_COMMAND_NAMES,
   LAUNCHER_PARSE_OPTIONS,
 } from "./launcher-commands.fork.js";
+import { createDbBackupDeadline } from "@bb/config/db-backup-progress";
 import {
   createLauncherDbBackupWatcher,
   describeForeignServerFailure,
@@ -29,6 +31,7 @@ import {
   refuseWhenPortsHeldByOthers,
   resolveBbCliOverride,
   runForkClientCommand,
+  trackSpawnedDaemon,
   type LauncherDbBackupOptions,
 } from "./launcher.fork.js";
 import { access, readFile, rm } from "node:fs/promises";
@@ -157,7 +160,10 @@ import {
   beginStep,
   endStep,
 } from "./launcher-output.js";
-import { BRAND_CLI } from "@bb/config/brand";
+import {
+  BRAND_CLI,
+  BRAND_DAEMON_LOCK_FILE_NAME,
+} from "@bb/config/brand";
 
 const HOST_AUTH_FILE_NAME = "auth.json";
 const HOST_ID_FILE_NAME = "host-id";
@@ -819,7 +825,7 @@ function warnExistingDaemonLock(lockDir: string): void {
 }
 
 function warnExistingRuntimeRecord(dataDir: string): void {
-  log(yellow("!"), "Another bb already runs on this data directory");
+  log(yellow("!"), `Another ${BRAND_CLI} already runs on this data directory`);
   log(" ", dim(`record: ${formatBbAppRuntimeFilePath(dataDir)}`));
   log(" ", dim(`Run \`${BRAND_CLI} stop\` to stop it.`));
   process.stdout.write("\n");
@@ -1385,8 +1391,8 @@ export function resolveBbAppStartContext(
     configFile: formatBbAppConfigPath(dataDir),
     daemonBundleDir,
     daemonEntry: resolve(daemonBundleDir, "daemon-bundle.mjs"),
-    daemonLockDir: `${join(dataDir, "daemon.lock")}.lock`,
-    daemonLockFile: join(dataDir, "daemon.lock"),
+    daemonLockDir: `${join(dataDir, BRAND_DAEMON_LOCK_FILE_NAME)}.lock`,
+    daemonLockFile: join(dataDir, BRAND_DAEMON_LOCK_FILE_NAME),
     daemonPort,
     dataDir,
     dbPath: resolveDataDirDatabasePath({ dataDir }),
@@ -2389,21 +2395,18 @@ export async function waitForServerHealth(
   args: WaitForServerHealthArgs,
 ): Promise<void> {
   const timeoutMs = args.timeoutMs ?? HEALTH_CHECK_TIMEOUT_MS;
-  let deadline = Date.now() + timeoutMs;
-  const backupWatcher = createLauncherDbBackupWatcher(args);
+  const deadlineExpired = createDbBackupDeadline({
+    timeoutMs,
+    watcher: createLauncherDbBackupWatcher(args),
+  });
   let foreignServerAnswered = false;
   const describeFailure = (reason: string): string =>
     foreignServerAnswered
       ? describeForeignServerFailure(reason, args.url)
       : reason;
   for (;;) {
-    if (Date.now() > deadline) {
-      const extension = backupWatcher?.() ?? null;
-      if (extension === null) {
-        break;
-      }
-      deadline =
-        Date.now() + (extension === "finished" ? timeoutMs : extension);
+    if (deadlineExpired()) {
+      break;
     }
     if (args.childProcess && hasProcessExited(args.childProcess)) {
       throw new Error(
@@ -2935,7 +2938,7 @@ async function runHostDaemonOnly(args: RunHostDaemonOnlyArgs): Promise<void> {
     env: daemonEnv,
   });
 
-  process.stdout.write(`\n  ${bold("bb host-daemon")}\n\n`);
+  process.stdout.write(`\n  ${bold(`${BRAND_CLI} host-daemon`)}\n\n`);
 
   if (existsSync(args.context.daemonLockDir)) {
     warnExistingDaemonLock(args.context.daemonLockDir);
@@ -2963,8 +2966,8 @@ async function runHostDaemonOnly(args: RunHostDaemonOnlyArgs): Promise<void> {
     enrollment.enrolled ? "Starting daemon" : "Enrolling and starting daemon",
   );
 
-  const startDaemon = (): ChildManagedProcessRun =>
-    spawnNamedManagedProcess({
+  const startDaemon = (): ChildManagedProcessRun => {
+    const run = spawnNamedManagedProcess({
       appScheduling: readAgentCpuPriority(args.context.dataDir),
       args: [...nodeNetworkArgs(daemonEnv), args.context.daemonEntry],
       command: process.execPath,
@@ -2972,6 +2975,9 @@ async function runHostDaemonOnly(args: RunHostDaemonOnlyArgs): Promise<void> {
       logDir: args.context.logDir,
       processName: "daemon",
     });
+    trackSpawnedDaemon(args.context, run.childProcess.pid);
+    return run;
+  };
   let shuttingDown = false;
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
@@ -3037,7 +3043,7 @@ async function runHostDaemonOnly(args: RunHostDaemonOnlyArgs): Promise<void> {
     endStep(green("✓"), "Host daemon running");
 
     process.stdout.write("\n");
-    log(green("●"), bold("bb host-daemon is ready"));
+    log(green("●"), bold(`${BRAND_CLI} host-daemon is ready`));
     process.stdout.write("\n");
     log(" ", formatReadyOutputRow("server", cyan(serverUrl)));
     log(" ", formatReadyOutputRow("daemon", String(args.context.daemonPort)));
@@ -3153,10 +3159,17 @@ Usage:
   in-app updates off and runs this package.
 
   ${BRAND_CLI} stop
+  ${BRAND_CLI} config list
   ${BRAND_CLI} config set <key> <value>
+  ${BRAND_CLI} config unset <key>
   ${BRAND_CLI} config refresh
+  ${BRAND_CLI} env list
   ${BRAND_CLI} env set <key> <value>
+  ${BRAND_CLI} env unset <key>
+  ${BRAND_CLI} client run-command <on|off>
+  ${BRAND_CLI} client ssh-target list [--json]
   ${BRAND_CLI} client ssh-target set <server-origin> <ssh-target> [--host-id <id>]
+  ${BRAND_CLI} client ssh-target remove <server-origin> [--host-id <id>]
   ${BRAND_CLI} host-daemon [--server-url <url>] [--host-daemon-port <port>] [--host-id <id>] [--enroll-key <key>] [--auto-update] [--supervise]
   ${BRAND_CLI} host-daemon join --server-url <url> [--host-daemon-port <port>] [--join-code <code> --host-id <id>] [--auto-update]
 
@@ -3468,6 +3481,22 @@ export async function superviseFullStackProcesses(
       return "stopped";
     }
 
+    const dataDirInUse = await findServerUsingDataDir(args.context.dataDir);
+    if (dataDirInUse !== null) {
+      log(
+        yellow("!"),
+        `server exited with ${formatProcessExitResult(
+          serverExitResult,
+        )} - ${dataDirInUse}`,
+      );
+      process.exitCode = 1;
+      await terminateManagedFullStackProcesses({
+        processes: args.processes,
+        signal: "SIGTERM",
+      });
+      return "stopped";
+    }
+
     log(
       yellow("!"),
       `server exited with ${formatProcessExitResult(
@@ -3556,7 +3585,7 @@ async function superviseMovedDaemonProcess(
 
 function printMovedModeReadyOutput(args: PrintMovedModeReadyOutputArgs): void {
   process.stdout.write("\n");
-  log(green("●"), bold("bb is running as a regular machine"));
+  log(green("●"), bold(`${BRAND_CLI} is running as a regular machine`));
   process.stdout.write("\n");
   log(" ", formatReadyOutputRow("server", cyan(args.movedFile.serverUrl)));
   log(" ", formatReadyOutputRow("daemon", String(args.context.daemonPort)));
@@ -3798,7 +3827,7 @@ export async function superviseBbAppStart(
     endStep(green("✓"), "Host daemon running");
 
     process.stdout.write("\n");
-    log(green("●"), bold("bb is ready"));
+    log(green("●"), bold(`${BRAND_CLI} is ready`));
     process.stdout.write("\n");
     log(" ", formatReadyOutputRow("app", cyan(args.serverListenerUrl)));
     log(" ", formatReadyOutputRow("daemon", String(args.context.daemonPort)));
@@ -4256,7 +4285,7 @@ export async function runBbApp(
     };
   };
 
-  process.stdout.write(`\n  ${bold("bb")}\n\n`);
+  process.stdout.write(`\n  ${bold(BRAND_CLI)}\n\n`);
 
   if (existsSync(runtime.context.daemonLockDir)) {
     warnExistingDaemonLock(runtime.context.daemonLockDir);
@@ -4281,7 +4310,7 @@ export async function runBbApp(
     if (await isHealthyServerAnswering(`${serverListenerUrl}/health`)) {
       log(
         red("✗"),
-        `bb already serves ${serverListenerUrl} from this data directory`,
+        `${BRAND_CLI} already serves ${serverListenerUrl} from this data directory`,
       );
       process.exitCode = 1;
       return;

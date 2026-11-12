@@ -25,6 +25,8 @@ out
 /apps/app/dist-profiling/
 /packages/bb-app/host-daemon/
 /packages/bb-app/host-package/
+/packages/bb-app/LICENSE
+/packages/bb-app/THIRD_PARTY_NOTICES
 /apps/desktop/release/
 /apps/desktop/.electron-builder.generated.json
 

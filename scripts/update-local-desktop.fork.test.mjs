@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -14,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, test as nodeTest } from "node:test";
 import { readLettlandSeedList } from "./lettland-seed-list.fork.mjs";
+import { withPluginTarget } from "./vbb-cli-environment.fork.test-support.mjs";
 const localUpdateEnvironment = [
   "BB_LOCAL_UPSTREAM_SLUG",
   "BB_LOCAL_UPSTREAM_BRANCH",
@@ -32,13 +34,16 @@ const {
   externalPluginCollections,
   externalPluginSyncAction,
   seededPluginNames,
-  installedBbLocalCli,
+  installedVbbLocalCli,
   interruptCheckpoint,
   interruptRequested,
   pauseWork,
   readUpdateState,
   runInstallUpdate,
+  localDaemonProcessPattern,
   localMainProcessPattern,
+  localProcessPattern,
+  prepareInstall,
   recoverLeftoverLease,
   recoverLocalApp,
   recoveryInstructions,
@@ -51,6 +56,9 @@ const {
   resolveExternalPlugins,
   run,
   runPausedUpdate,
+  createStoredDataReader,
+  parsePluginSettingsJson,
+  pluginHasStoredData,
   syncCollectionPlugin,
   syncPluginsOnly,
   throwIfInterrupted,
@@ -98,7 +106,7 @@ const fixtureTestNames = new Set([
   "a real SIGTERM sent only to the updater process still releases the pause",
   "after the update is applied a signal says so and carries no recovery text",
   "resetting the interruption state restores the pause release notice",
-  "gives up waiting for bb Local health after the deadline",
+  "gives up waiting for vbb Local health after the deadline",
   "waits for the target process before accepting local health",
   "an interrupted seal still releases the lease with checks disabled and reports recovery when that fails",
   "an interrupted acquire releases a lease the server may already hold",
@@ -114,28 +122,13 @@ const test = (name, fn) =>
   nodeTest(`${fixtureTestNames.has(name) ? "fixture" : "pure"}: ${name}`, fn);
 afterEach(() => resetInterruption());
 
-test("installs the local app before stopping bb and starts the replacement", async () => {
+test("installs the local app and then starts the replacement", async () => {
   const events = [];
   await installAndActivateLocalApp({
     install: async () => events.push("install"),
     startLocal: async () => events.push("start-local"),
-    stopOfficial: async () => events.push("stop-official"),
   });
-  assert.deepEqual(events, ["install", "stop-official", "start-local"]);
-
-  const migrated = [];
-  await installAndActivateLocalApp({
-    install: async () => migrated.push("install"),
-    migrateLegacy: async () => migrated.push("migrate-legacy"),
-    startLocal: async () => migrated.push("start-local"),
-    stopOfficial: async () => migrated.push("stop-official"),
-  });
-  assert.deepEqual(migrated, [
-    "install",
-    "stop-official",
-    "migrate-legacy",
-    "start-local",
-  ]);
+  assert.deepEqual(events, ["install", "start-local"]);
 
   await assert.rejects(
     installAndActivateLocalApp({
@@ -143,11 +136,10 @@ test("installs the local app before stopping bb and starts the replacement", asy
         throw new Error("install failed");
       },
       startLocal: async () => events.push("unexpected-start"),
-      stopOfficial: async () => events.push("unexpected-stop"),
     }),
     /install failed/u,
   );
-  assert.deepEqual(events, ["install", "stop-official", "start-local"]);
+  assert.deepEqual(events, ["install", "start-local"]);
 });
 
 test("starts vbb Local, not official bb, when plugin synchronization has no server", async () => {
@@ -178,6 +170,7 @@ test("syncs plugins only against a reachable server", async () => {
   const plugins = [{ id: "alpha", plugin: "alpha", source: "git:x@master" }];
   const synced = [];
   await syncPluginsOnly({
+    assertServer: async () => {},
     resolveCli: async () => "/fake/bb",
     readState: async () => null,
     readSource: (cli, id) => {
@@ -195,6 +188,7 @@ test("plugins-only updates other plugins after the sync, skipping only the seede
   t.mock.method(console, "log", () => {});
   const calls = [];
   await syncPluginsOnly({
+    assertServer: async () => {},
     resolveCli: async () => "/fake/bb",
     readState: async () => null,
     readSource: () => null,
@@ -216,6 +210,7 @@ test("plugins-only skips the other plugin pass when otherPlugins is false", asyn
   t.mock.method(console, "log", () => {});
   const calls = [];
   await syncPluginsOnly({
+    assertServer: async () => {},
     resolveCli: async () => "/fake/bb",
     readState: async () => null,
     readSource: () => null,
@@ -232,6 +227,7 @@ test("plugins-only skips the other plugin pass when the sync fails", async (t) =
   const calls = [];
   await assert.rejects(
     syncPluginsOnly({
+    assertServer: async () => {},
       resolveCli: async () => "/fake/bb",
       readState: async () => null,
       readSource: () => null,
@@ -672,6 +668,7 @@ test("plugins-only refuses to sync when no server answers", async () => {
   const calls = [];
   await assert.rejects(
     syncPluginsOnly({
+    assertServer: async () => {},
       resolveCli: async () => "/fake/bb",
       readState: async () => null,
       readSource: () => {
@@ -696,6 +693,7 @@ test("plugins-only checks state, resolves the CLI, probes, resolves the manifest
   t.mock.method(console, "log", () => {});
   const calls = [];
   await syncPluginsOnly({
+    assertServer: async () => {},
     resolveCli: async () => {
       calls.push("resolveCli");
       return "/fake/bb";
@@ -727,6 +725,7 @@ test("plugins-only refuses during or after a desktop update before touching the 
   const calls = [];
   await assert.rejects(
     syncPluginsOnly({
+    assertServer: async () => {},
       resolveCli: async () => calls.push("resolveCli"),
       readSource: () => calls.push("probe"),
       readState: async () => ({ operationId: "op-7" }),
@@ -760,12 +759,12 @@ test("plugins-only picks BB_CLI, then vbb Local's CLI, then the fallback", async
     resolved.push(environment.BB_CLI ?? null);
     return "/fallback/bb";
   };
-  const executable = async () => "/real/bb-local";
+  const executable = async () => "/real/vbb-local";
   const missing = async () => null;
   assert.equal(
     await resolvePluginsOnlyCli(
       { BB_CLI: "/custom/bb" },
-      { bbLocalCli: "/bb-local", resolve, isExecutable: executable },
+      { vbbLocalCli: "/vbb-local", resolve, isExecutable: executable },
     ),
     "/fallback/bb",
   );
@@ -773,22 +772,22 @@ test("plugins-only picks BB_CLI, then vbb Local's CLI, then the fallback", async
   assert.equal(
     await resolvePluginsOnlyCli(
       {},
-      { bbLocalCli: "/bb-local", resolve, isExecutable: executable },
+      { vbbLocalCli: "/vbb-local", resolve, isExecutable: executable },
     ),
-    "/bb-local",
+    "/vbb-local",
   );
   assert.equal(
     await resolvePluginsOnlyCli(
       { BB_CLI: "  " },
-      { bbLocalCli: "/bb-local", resolve, isExecutable: executable },
+      { vbbLocalCli: "/vbb-local", resolve, isExecutable: executable },
     ),
-    "/bb-local",
+    "/vbb-local",
   );
   assert.deepEqual(resolved, ["/custom/bb"]);
   assert.equal(
     await resolvePluginsOnlyCli(
       {},
-      { bbLocalCli: "/bb-local", resolve, isExecutable: missing },
+      { vbbLocalCli: "/vbb-local", resolve, isExecutable: missing },
     ),
     "/fallback/bb",
   );
@@ -799,6 +798,7 @@ test("plugins-only does not sync when the manifest cannot be resolved", async ()
   const calls = [];
   await assert.rejects(
     syncPluginsOnly({
+    assertServer: async () => {},
       resolveCli: async () => "/fake/bb",
       readState: async () => null,
       readSource: () => null,
@@ -1389,7 +1389,10 @@ const collectionTestPlugin = {
   source: PINNED_SOURCE,
 };
 
-function collectionSyncHarness(installedSource, { failInstall = false } = {}) {
+function collectionSyncHarness(
+  installedSource,
+  { failInstall = false, storedData = false } = {},
+) {
   const commands = [];
   const logs = [];
   let source = installedSource;
@@ -1406,6 +1409,7 @@ function collectionSyncHarness(installedSource, { failInstall = false } = {}) {
         }
       },
       enabled,
+      storedData: () => (storedData === true ? "stored" : storedData === false ? "none" : storedData),
       readSource: () => source,
       log: (line) => logs.push(line),
     }),
@@ -1487,6 +1491,138 @@ test("moves a disabled plugin to the pinned commit and keeps it disabled", () =>
   ]);
 });
 
+test("leaves a plugin with stored data on its old commit and names the reason", () => {
+  const harness = collectionSyncHarness(OLD_PIN_SOURCE, { storedData: true });
+  syncCollectionPlugin(
+    collectionTestPlugin,
+    OLD_PIN_SOURCE,
+    harness.options(true),
+  );
+  assert.deepEqual(harness.commands, []);
+  assert.deepEqual(harness.logs, [
+    "Plugin aislop has stored settings, secrets, or schedules; left on its current commit because updating removes them.",
+  ]);
+});
+
+const NOT_RUNNING_RESPONSE = {
+  status: 1,
+  stderr: "",
+  stdout: JSON.stringify({
+    ok: false,
+    error:
+      "unknown plugin, or plugin is not running — settings exist once its factory has run",
+  }),
+};
+
+test("skips a plugin that is not running and says the seed moves it at the next start", () => {
+  const harness = collectionSyncHarness(OLD_PIN_SOURCE, {
+    storedData: "not-running",
+  });
+  syncCollectionPlugin(
+    collectionTestPlugin,
+    OLD_PIN_SOURCE,
+    harness.options(false),
+  );
+  assert.deepEqual(harness.commands, []);
+  assert.deepEqual(harness.logs, [
+    "Plugin aislop is not running, so its stored data cannot be checked; the vbb server moves it to the pinned commit at its next start if it has none.",
+  ]);
+});
+
+test("reads the real answer of a plugin that is not running (exit 1 with the 404 body) as not running", () => {
+  const calls = [];
+  const read = createStoredDataReader({
+    execute: (args) => {
+      calls.push(args);
+      return NOT_RUNNING_RESPONSE;
+    },
+    installed: [{ id: "aislop", enabled: false }],
+  });
+  assert.equal(read("aislop"), "not-running");
+  assert.deepEqual(calls, [["plugin", "config", "aislop", "--json"]]);
+});
+
+test("reads a running plugin's settings, and aborts on any other failure", () => {
+  const settings = JSON.stringify({
+    ok: true,
+    schema: { mode: { type: "string", label: "Mode", default: "fast" } },
+    values: { mode: "slow" },
+  });
+  const reader = (response, installed = [{ id: "a" }]) =>
+    createStoredDataReader({ execute: () => response, installed })("a");
+  assert.equal(reader({ status: 0, stdout: settings, stderr: "" }), "stored");
+  assert.equal(
+    reader({
+      status: 0,
+      stdout: JSON.stringify({ ok: true, schema: {}, values: {} }),
+      stderr: "",
+    }),
+    "none",
+  );
+  assert.equal(
+    reader(
+      {
+        status: 0,
+        stdout: JSON.stringify({ ok: true, schema: {}, values: {} }),
+        stderr: "",
+      },
+      [{ id: "a", schedules: [{ name: "n" }] }],
+    ),
+    "stored",
+  );
+  for (const response of [
+    { status: 1, stdout: "", stderr: "/api/v1/plugins/a/settings failed: HTTP 500" },
+    { status: 1, stdout: JSON.stringify({ ok: false, error: "unknown plugin" }), stderr: "" },
+    { status: 2, stdout: NOT_RUNNING_RESPONSE.stdout, stderr: "" },
+    { status: 1, stdout: "not json", stderr: "fetch failed" },
+  ]) {
+    assert.throws(
+      () => reader(response),
+      /`vbb plugin config a --json` exited [12]/u,
+      JSON.stringify(response),
+    );
+  }
+});
+
+test("detects stored schedules, changed settings, and set secrets, and nothing else", () => {
+  const schema = {
+    mode: { type: "string", label: "Mode", default: "fast" },
+    token: { type: "string", label: "Token", secret: true },
+    limit: { type: "number", label: "Limit" },
+  };
+  const settings = (values) => ({ ok: true, schema, values });
+  assert.equal(
+    pluginHasStoredData({ id: "a", schedules: [] }, settings({ mode: "fast" })),
+    false,
+  );
+  assert.equal(pluginHasStoredData({ id: "a" }, settings({})), false);
+  assert.equal(
+    pluginHasStoredData({ id: "a", schedules: [{ name: "n" }] }, settings({})),
+    true,
+  );
+  assert.equal(
+    pluginHasStoredData({ id: "a" }, settings({ mode: "slow" })),
+    true,
+  );
+  assert.equal(pluginHasStoredData({ id: "a" }, settings({ limit: 3 })), true);
+  assert.equal(
+    pluginHasStoredData({ id: "a" }, settings({ token: { set: true } })),
+    true,
+  );
+  assert.equal(
+    pluginHasStoredData({ id: "a" }, settings({ token: { set: false } })),
+    false,
+  );
+  assert.equal(
+    pluginHasStoredData({ id: "a" }, { ok: false, error: "not loaded" }),
+    true,
+  );
+  assert.throws(
+    () => parsePluginSettingsJson("not json", "a"),
+    /cannot parse `vbb plugin config a --json` output/u,
+  );
+});
+
 test("a seed install that wins the race leaves one install and no error", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE, { failInstall: true });
   const options = harness.options(true);
@@ -1528,6 +1664,7 @@ test("accepts the object form of a plugin source when checking the race", () => 
         throw new Error("already installed");
       }
     },
+    storedData: () => "none",
     readSource: () => installed,
     log: () => {},
   });
@@ -1540,6 +1677,7 @@ test("an installed plugin that registers under another id fails the sync", () =>
     () =>
       syncCollectionPlugin(collectionTestPlugin, OLD_PIN_SOURCE, {
         command: (args) => commands.push(args[1]),
+        storedData: () => "none",
         readSource: () => null,
         log: () => {},
       }),
@@ -1577,7 +1715,6 @@ test("the updater never writes the server's lettland seed state file", async () 
     "update-local-desktop.fork.mjs",
     "update-local-vps.fork.mjs",
     "lettland-seed-list.fork.mjs",
-    "legacy-bb-local-migration.fork.mjs",
   ]) {
     const source = await readFile(path.join(here, file), "utf8");
     assert.doesNotMatch(source, /lettland-seed\.json/u, file);
@@ -2120,7 +2257,7 @@ test("removes inherited npm script policy from nested npm commands", () => {
   );
 });
 
-const lease = (phase, operationId = "desktop-update-x") => ({
+const lease = (phase, operationId = "vbb-desktop-update-x") => ({
   operationId,
   phase,
   reason: "desktop local update",
@@ -2128,7 +2265,7 @@ const lease = (phase, operationId = "desktop-update-x") => ({
 
 function fakeClient({
   phase = "sealed",
-  operationId = "desktop-update-x",
+  operationId = "vbb-desktop-update-x",
   connected = [["local", "ncdata"]],
   releaseFailures = 0,
   releaseError = "BB maintenance request failed with HTTP 503: did not release work admission",
@@ -2160,18 +2297,18 @@ function fakeClient({
 
 const fastTiming = { timeoutMs: 300, intervalMs: 5 };
 const cohort = {
-  operationId: "desktop-update-x",
+  operationId: "vbb-desktop-update-x",
   hostIds: ["local", "ncdata"],
 };
 
 test("refuses to run from inside bb", () => {
   assert.throws(
     () => assertNotInsideBb({ BB_THREAD_ID: "thr_1" }),
-    /not from inside vbb Local/u,
+    /not from inside any bb thread/u,
   );
   assert.throws(
     () => assertNotInsideBb({ BB_TERMINAL_SESSION_ID: "term_1" }),
-    /not from inside vbb Local/u,
+    /not from inside any bb thread/u,
   );
   assert.doesNotThrow(() => assertNotInsideBb({}));
 });
@@ -2191,12 +2328,12 @@ test("resolves the data directory like the bb CLI", () => {
 
 test("targets the installed vbb Local CLI with an explicit data dir and no inherited secret", () => {
   assert.equal(
-    installedBbLocalCli,
+    installedVbbLocalCli,
     "/Applications/vbb Local.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/vbb",
   );
   const invocations = [];
   const client = createMaintenanceClient(
-    installedBbLocalCli,
+    installedVbbLocalCli,
     "/data/bb",
     (command, args, options) => {
       invocations.push({ command, args, options });
@@ -2204,9 +2341,9 @@ test("targets the installed vbb Local CLI with an explicit data dir and no inher
     },
   );
   assert.deepEqual(client.status(), { lease: null });
-  client.seal("desktop-update-x", { candidate: "c1", previous: "p1" });
-  client.acquire("desktop-update-x");
-  assert.equal(invocations[0].command, installedBbLocalCli);
+  client.seal("vbb-desktop-update-x", { candidate: "c1", previous: "p1" });
+  client.acquire("vbb-desktop-update-x");
+  assert.equal(invocations[0].command, installedVbbLocalCli);
   assert.deepEqual(invocations[0].args.slice(0, 4), [
     "maintenance",
     "--data-dir",
@@ -2220,7 +2357,7 @@ test("targets the installed vbb Local CLI with an explicit data dir and no inher
   );
   assert.deepEqual(invocations[1].args.slice(4), [
     "seal",
-    "desktop-update-x",
+    "vbb-desktop-update-x",
     "--candidate",
     "c1",
     "--previous",
@@ -2232,7 +2369,7 @@ test("targets the installed vbb Local CLI with an explicit data dir and no inher
     "--reason",
     "desktop local update",
     "--operation-id",
-    "desktop-update-x",
+    "vbb-desktop-update-x",
   ]);
 });
 
@@ -2257,13 +2394,16 @@ test("a parent-only signal fails a child that exited cleanly, and cleanup is exe
       waitForProcessExit("^bb-updater-test-no-such-process$", 1_000),
       /interrupted by SIGTERM/u,
     );
-    await assert.rejects(
-      waitForLocalServerHealth(
-        "bb Local app",
-        "^bb-updater-test-no-such-process$",
-      ),
-      /interrupted by SIGTERM/u,
-    );
+    await withDataDir(async (dataDir) => {
+      await assert.rejects(
+        waitForLocalServerHealth(
+          "vbb Local app",
+          "^bb-updater-test-no-such-process$",
+          { dataDir },
+        ),
+        /interrupted by SIGTERM/u,
+      );
+    });
     beginCleanup();
     assert.equal(run("/usr/bin/true", []).status, 0);
     assert.doesNotThrow(throwIfInterrupted);
@@ -2280,14 +2420,14 @@ function pausedSteps(events, overrides = {}) {
       return result;
     };
   return {
-    pause: step("pause", { operationId: "desktop-update-x" }),
+    pause: step("pause", { operationId: "vbb-desktop-update-x" }),
     quit: step("quit"),
     build: step("build"),
     swap: step("swap"),
     syncPlugins: step("plugins"),
     recoverLocal: step("recover-local"),
     release: step("release"),
-    recoveryText: () => "RECOVERY desktop-update-x",
+    recoveryText: () => "RECOVERY vbb-desktop-update-x",
     throwIfInterrupted: () => {},
     beginCleanup: () => events.push("cleanup"),
     ...overrides,
@@ -2371,7 +2511,7 @@ test("reports recovery steps and skips release when the restored app also fails"
         },
       }),
     ),
-    /new app unhealthy[\s\S]*Also: restored app unhealthy[\s\S]*RECOVERY desktop-update-x/u,
+    /new app unhealthy[\s\S]*Also: restored app unhealthy[\s\S]*RECOVERY vbb-desktop-update-x/u,
   );
   assert.ok(!events.some((event) => event.startsWith("release")));
 });
@@ -2387,7 +2527,7 @@ test("reports recovery steps when the final release fails and never force-aborts
         },
       }),
     ),
-    /ncdata offline[\s\S]*RECOVERY desktop-update-x/u,
+    /ncdata offline[\s\S]*RECOVERY vbb-desktop-update-x/u,
   );
   assert.deepEqual(
     events.filter((event) => event.startsWith("release")),
@@ -2484,14 +2624,14 @@ test("aborts on a phase the updater does not own or a lease it does not hold", a
     const client = fakeClient({ phase });
     await assert.rejects(
       releaseLease(client, { ...cohort, resolution: "completed" }, fastTiming),
-      new RegExp(`desktop-update-x is in phase ${phase}`, "u"),
+      new RegExp(`vbb-desktop-update-x is in phase ${phase}`, "u"),
     );
     assert.deepEqual(client.calls, []);
   }
   const foreign = fakeClient({ operationId: "someone-else" });
   await assert.rejects(
     releaseLease(foreign, { ...cohort, resolution: "completed" }, fastTiming),
-    /someone-else, not desktop-update-x/u,
+    /someone-else, not vbb-desktop-update-x/u,
   );
   assert.deepEqual(foreign.calls, []);
   const none = fakeClient({ current: null });
@@ -2572,12 +2712,12 @@ async function writeOwnerFile(dataDir, operationId) {
 test("recovers a leftover desktop update lease and clears its state", async () => {
   await withDataDir(async (dataDir) => {
     await writeUpdateState(dataDir, {
-      operationId: "desktop-update-x",
+      operationId: "vbb-desktop-update-x",
       hostIds: ["local", "ncdata"],
       backupApp: null,
     });
     assert.equal((await stat(updateStatePath(dataDir))).mode & 0o777, 0o600);
-    await writeOwnerFile(dataDir, "desktop-update-x");
+    await writeOwnerFile(dataDir, "vbb-desktop-update-x");
     const client = fakeClient({ phase: "sealed" });
     const logs = [];
     assert.equal(
@@ -2596,7 +2736,7 @@ test("recovers a leftover desktop update lease and clears its state", async () =
       "transition sealed->releasing",
       "release force-aborted",
     ]);
-    assert.match(logs[0], /leftover desktop update pause desktop-update-x/u);
+    assert.match(logs[0], /leftover desktop update pause vbb-desktop-update-x/u);
     assert.equal(await readUpdateState(dataDir), null);
   });
 });
@@ -2618,10 +2758,10 @@ test("refuses a lease it does not own and clears stale state when none is held",
         options,
         fastTiming,
       ),
-      /operation desktop-update-x/u,
+      /operation vbb-desktop-update-x/u,
     );
     await writeUpdateState(dataDir, {
-      operationId: "desktop-update-x",
+      operationId: "vbb-desktop-update-x",
       hostIds: [],
       backupApp: null,
     });
@@ -2631,7 +2771,7 @@ test("refuses a lease it does not own and clears stale state when none is held",
         { dataDir, hasOwnerFile: async () => false },
         fastTiming,
       ),
-      /operation desktop-update-x/u,
+      /operation vbb-desktop-update-x/u,
     );
     assert.equal(
       await recoverLeftoverLease(
@@ -2829,7 +2969,7 @@ test("seals with a state file naming the cohort, and aborts cleanly when sealing
       now: new Date("2026-10-06T12:00:00.000Z"),
     });
     assert.deepEqual(paused, {
-      operationId: "desktop-update-2026-10-06T12-00-00-000Z",
+      operationId: "vbb-desktop-update-2026-10-06T12-00-00-000Z",
       hostIds: ["local", "ncdata"],
     });
     assert.deepEqual(await readUpdateState(dataDir), {
@@ -2840,7 +2980,7 @@ test("seals with a state file naming the cohort, and aborts cleanly when sealing
 
     const failing = fakeClient({
       phase: "draining",
-      operationId: "desktop-update-2026-10-06T12-00-00-000Z",
+      operationId: "vbb-desktop-update-2026-10-06T12-00-00-000Z",
     });
     failing.acquire = async () => ({ barrier: barrier("local") });
     failing.seal = async () => {
@@ -2868,7 +3008,7 @@ test("releases the acquired cohort when the first pause state write fails", asyn
   await withDataDir(async (dataDir) => {
     await writeFile(path.join(dataDir, "admin"), "blocked");
     const now = new Date("2026-10-06T12:00:00.000Z");
-    const operationId = "desktop-update-2026-10-06T12-00-00-000Z";
+    const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
     const calls = [];
     let identityCalls = 0;
     const client = {
@@ -2901,7 +3041,7 @@ test("releases the acquired cohort when the first pause state write fails", asyn
 test("releases the sealed cohort when the second pause state write fails", async () => {
   await withDataDir(async (dataDir) => {
     const now = new Date("2026-10-06T12:00:00.000Z");
-    const operationId = "desktop-update-2026-10-06T12-00-00-000Z";
+    const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
     const calls = [];
     let identityCalls = 0;
     const client = {
@@ -2939,7 +3079,7 @@ test("keeps the pause state write error and recovery guidance when cleanup fails
   await withDataDir(async (dataDir) => {
     await writeFile(path.join(dataDir, "admin"), "blocked");
     const now = new Date("2026-10-06T12:00:00.000Z");
-    const operationId = "desktop-update-2026-10-06T12-00-00-000Z";
+    const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
     const client = {
       acquire: async () => ({ barrier: [{ hostId: "local" }] }),
       status: async () => ({ lease: lease("draining", operationId) }),
@@ -2961,28 +3101,28 @@ test("keeps the pause state write error and recovery guidance when cleanup fails
 
 test("prints recovery commands with the absolute CLI path and operation id only", () => {
   const text = recoveryInstructions({
-    cli: installedBbLocalCli,
+    cli: installedVbbLocalCli,
     dataDir: "/data/bb",
-    operationId: "desktop-update-x",
+    operationId: "vbb-desktop-update-x",
     backupApp: "/Trash/backup.app",
   });
   assert.match(text, /pnpm desktop:local:update --recover/u);
   assert.ok(
     text.includes(
-      `"${installedBbLocalCli}" maintenance --data-dir "/data/bb" transition desktop-update-x sealed releasing`,
+      `"${installedVbbLocalCli}" maintenance --data-dir "/data/bb" transition vbb-desktop-update-x sealed releasing`,
     ),
   );
   assert.ok(
     text.includes(
-      `"${installedBbLocalCli}" maintenance --data-dir "/data/bb" release desktop-update-x --resolution force-aborted`,
+      `"${installedVbbLocalCli}" maintenance --data-dir "/data/bb" release vbb-desktop-update-x --resolution force-aborted`,
     ),
   );
   assert.match(text, /\/Trash\/backup\.app/u);
   assert.doesNotMatch(
     recoveryInstructions({
-      cli: installedBbLocalCli,
+      cli: installedVbbLocalCli,
       dataDir: "/data/bb",
-      operationId: "desktop-update-x",
+      operationId: "vbb-desktop-update-x",
       backupApp: null,
     }),
     /previous app/u,
@@ -2999,7 +3139,7 @@ const m = await import(${JSON.stringify(moduleUrl)});
 m.installSignalHandlers();
 const out = (line) => fs.writeSync(1, line + "\\n");
 const steps = {
-  pause: async () => ({ operationId: "desktop-update-x" }),
+  pause: async () => ({ operationId: "vbb-desktop-update-x" }),
   quit: async () => out("quit"),
   build: async () => {
     out("building");
@@ -3149,14 +3289,27 @@ test("matches only the vbb Local main process when checking whether it runs", ()
   );
 });
 
-test("gives up waiting for bb Local health after the deadline", async () => {
+test("gives up waiting for vbb Local health after the deadline", async () => {
+  await withDataDir(async (dataDir) => {
+    await assert.rejects(
+      waitForLocalServerHealth(
+        "vbb Local app",
+        "^bb-updater-test-no-such-process$",
+        { dataDir, timeoutMs: 0 },
+      ),
+      /vbb Local app did not become healthy at http:\/\/127\.0\.0\.1:\d+\/health within 0 seconds/u,
+    );
+  });
+});
+
+test("rejects with a TypeError when no data directory is given", async () => {
   await assert.rejects(
     waitForLocalServerHealth(
-      "bb Local app",
+      "vbb Local app",
       "^bb-updater-test-no-such-process$",
-      0,
+      { timeoutMs: 0 },
     ),
-    /bb Local app did not become healthy at http:\/\/127\.0\.0\.1:\d+\/health within 0 seconds/u,
+    TypeError,
   );
 });
 
@@ -3182,14 +3335,255 @@ test("waits for the target process before accepting local health", async (t) => 
     }
     return { ok: true, json: async () => ({ ok: true }) };
   });
-  await waitForLocalServerHealth("bb Local app", processPattern, 1_000);
+  await withDataDir(async (dataDir) => {
+    await waitForLocalServerHealth("vbb Local app", processPattern, {
+      dataDir,
+      timeoutMs: 1_000,
+    });
+  });
   assert.equal(healthyResponses, 2);
+});
+
+async function startLiveProcess(t) {
+  const processPattern = `bb-updater-backup-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const child = spawn(process.execPath, [
+    "-e",
+    "setInterval(() => {}, 1_000)",
+    processPattern,
+  ]);
+  t.after(() => child.kill());
+  await new Promise((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", reject);
+  });
+  return { pid: child.pid, processPattern };
+}
+
+async function writeBackupProgress(dataDir, content) {
+  await mkdir(path.join(dataDir, "vbb"), { recursive: true });
+  await writeFile(
+    path.join(dataDir, "vbb", "db-backup-progress.json"),
+    typeof content === "string" ? content : JSON.stringify(content),
+  );
+}
+
+function healthyAfter(t, delayMs) {
+  const startedAt = Date.now();
+  t.mock.method(globalThis, "fetch", async () => ({
+    ok: Date.now() - startedAt >= delayMs,
+    json: async () => ({ ok: true }),
+  }));
+}
+
+const didNotBecomeHealthy = /vbb Local app did not become healthy at/u;
+const stalledBackupError =
+  /vbb Local app did not become healthy at .*; the database backup before migrating stopped making progress$/u;
+
+test("keeps waiting for health while the database backup keeps growing", async (t) => {
+  const { pid, processPattern } = await startLiveProcess(t);
+  healthyAfter(t, 1_200);
+  await withDataDir(async (dataDir) => {
+    const partialPath = path.join(dataDir, "bb.db.partial");
+    await writeBackupProgress(dataDir, {
+      partialPath,
+      pid,
+      targetBytes: 5_000_000_000,
+    });
+    let size = 0;
+    let last = Promise.resolve();
+    const growth = setInterval(() => {
+      size += 1_000;
+      last = writeFile(partialPath, Buffer.alloc(size)).catch(() => {});
+    }, 50);
+    try {
+      await waitForLocalServerHealth("vbb Local app", processPattern, {
+        backupStallLimitMs: 400,
+        dataDir,
+        timeoutMs: 500,
+      });
+    } finally {
+      clearInterval(growth);
+      await last;
+    }
+  });
+});
+
+test("fails at the deadline when the database backup stalls", async (t) => {
+  const { pid, processPattern } = await startLiveProcess(t);
+  healthyAfter(t, 60_000);
+  await withDataDir(async (dataDir) => {
+    const partialPath = path.join(dataDir, "bb.db.partial");
+    await writeFile(partialPath, Buffer.alloc(1_000));
+    await writeBackupProgress(dataDir, {
+      partialPath,
+      phase: "copying",
+      pid,
+      targetBytes: 5_000_000_000,
+    });
+    await assert.rejects(
+      waitForLocalServerHealth("vbb Local app", processPattern, {
+        backupStallLimitMs: 200,
+        dataDir,
+        timeoutMs: 600,
+      }),
+      stalledBackupError,
+    );
+  });
+});
+
+void test("does not reset the deadline when a stalled backup's progress file is removed", async (t) => {
+  const { pid, processPattern } = await startLiveProcess(t);
+  healthyAfter(t, 900);
+  await withDataDir(async (dataDir) => {
+    const partialPath = path.join(dataDir, "bb.db.partial");
+    await writeFile(partialPath, Buffer.alloc(1_000));
+    await writeBackupProgress(dataDir, {
+      partialPath,
+      phase: "copying",
+      pid,
+      targetBytes: 5_000_000_000,
+    });
+    setTimeout(() => {
+      void rm(path.join(dataDir, "vbb", "db-backup-progress.json"), {
+        force: true,
+      });
+    }, 300);
+    await assert.rejects(
+      waitForLocalServerHealth("vbb Local app", processPattern, {
+        backupStallLimitMs: 100,
+        dataDir,
+        timeoutMs: 600,
+      }),
+      didNotBecomeHealthy,
+    );
+  });
+});
+
+test("stops waiting when the database backup process dies", async (t) => {
+  const { processPattern } = await startLiveProcess(t);
+  const backup = spawn(process.execPath, ["-e", "setInterval(() => {}, 1_000)"]);
+  t.after(() => backup.kill());
+  await new Promise((resolve, reject) => {
+    backup.once("spawn", resolve);
+    backup.once("error", reject);
+  });
+  healthyAfter(t, 60_000);
+  await withDataDir(async (dataDir) => {
+    await writeBackupProgress(dataDir, {
+      partialPath: path.join(dataDir, "bb.db.partial"),
+      phase: "verifying",
+      pid: backup.pid,
+      targetBytes: 5_000_000_000,
+    });
+    setTimeout(() => backup.kill("SIGKILL"), 200);
+    await assert.rejects(
+      waitForLocalServerHealth("vbb Local app", processPattern, {
+        backupStallLimitMs: 200,
+        dataDir,
+        timeoutMs: 400,
+      }),
+      stalledBackupError,
+    );
+  });
+});
+
+test("keeps the plain timeout error for a stale progress file whose process is dead", async (t) => {
+  const { processPattern } = await startLiveProcess(t);
+  const deadPid = spawnSync(process.execPath, ["-e", ""]).pid;
+  healthyAfter(t, 60_000);
+  await withDataDir(async (dataDir) => {
+    await writeBackupProgress(dataDir, {
+      partialPath: path.join(dataDir, "bb.db.partial"),
+      phase: "verifying",
+      pid: deadPid,
+      targetBytes: 5_000_000_000,
+    });
+    await assert.rejects(
+      waitForLocalServerHealth("vbb Local app", processPattern, {
+        backupStallLimitMs: 200,
+        dataDir,
+        timeoutMs: 400,
+      }),
+      (error) =>
+        didNotBecomeHealthy.test(error.message) &&
+        !error.message.includes("stopped making progress"),
+    );
+  });
+});
+
+test("keeps waiting while the database backup verifies without growth", async (t) => {
+  const { pid, processPattern } = await startLiveProcess(t);
+  healthyAfter(t, 800);
+  await withDataDir(async (dataDir) => {
+    await writeBackupProgress(dataDir, {
+      partialPath: path.join(dataDir, "bb.db.partial"),
+      phase: "verifying",
+      pid,
+      targetBytes: 5_000_000_000,
+    });
+    await waitForLocalServerHealth("vbb Local app", processPattern, {
+      backupStallLimitMs: 100,
+      dataDir,
+      timeoutMs: 300,
+    });
+  });
+});
+
+test("resets the deadline once the database backup finishes", async (t) => {
+  const { pid, processPattern } = await startLiveProcess(t);
+  healthyAfter(t, 700);
+  await withDataDir(async (dataDir) => {
+    await writeBackupProgress(dataDir, {
+      partialPath: path.join(dataDir, "bb.db.partial"),
+      phase: "verifying",
+      pid,
+      targetBytes: 5_000_000_000,
+    });
+    setTimeout(() => {
+      void rm(path.join(dataDir, "vbb", "db-backup-progress.json"), {
+        force: true,
+      });
+    }, 150);
+    await waitForLocalServerHealth("vbb Local app", processPattern, {
+      backupStallLimitMs: 100,
+      dataDir,
+      timeoutMs: 400,
+    });
+  });
+});
+
+test("treats malformed and unknown-key progress files as no backup", async (t) => {
+  const { pid, processPattern } = await startLiveProcess(t);
+  healthyAfter(t, 60_000);
+  const contents = [
+    "{not json",
+    {
+      partialPath: "/tmp/bb.db.partial",
+      phase: "verifying",
+      pid,
+      targetBytes: 1,
+      extra: true,
+    },
+  ];
+  for (const content of contents) {
+    await withDataDir(async (dataDir) => {
+      await writeBackupProgress(dataDir, content);
+      await assert.rejects(
+        waitForLocalServerHealth("vbb Local app", processPattern, {
+          backupStallLimitMs: 100,
+          dataDir,
+          timeoutMs: 300,
+        }),
+        didNotBecomeHealthy,
+      );
+    });
+  }
 });
 
 test("an interrupted seal still releases the lease with checks disabled and reports recovery when that fails", async () => {
   await withDataDir(async (dataDir) => {
     const now = new Date("2026-10-06T12:00:00.000Z");
-    const operationId = "desktop-update-2026-10-06T12-00-00-000Z";
+    const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
     const interruptedSeal = async () => {
       requestInterrupt("SIGTERM");
       throw new Error("interrupted by SIGTERM");
@@ -3236,7 +3630,7 @@ test("an interrupted seal still releases the lease with checks disabled and repo
 
 test("an interrupted acquire releases a lease the server may already hold", async () => {
   await withDataDir(async (dataDir) => {
-    const operationId = "desktop-update-2026-10-06T12-00-00-000Z";
+    const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
     const client = fakeClient({ phase: "draining", operationId });
     client.acquire = async () => {
       requestInterrupt("SIGHUP");
@@ -3292,7 +3686,7 @@ test("keeps recovery usable when the state file is unreadable or the lease is fo
         { dataDir, hasOwnerFile: async () => true, during: "recover" },
         fastTiming,
       ),
-      /operation desktop-update-x[\s\S]*missing or unreadable[\s\S]*maintenance --data-dir[\s\S]*transition desktop-update-x sealed releasing[\s\S]*release desktop-update-x/u,
+      /operation vbb-desktop-update-x[\s\S]*missing or unreadable[\s\S]*maintenance --data-dir[\s\S]*transition vbb-desktop-update-x sealed releasing[\s\S]*release vbb-desktop-update-x/u,
     );
     await assert.rejects(
       recoverLeftoverLease(
@@ -3373,7 +3767,6 @@ function installHarness(
       events.push(`restore:${state.backupApp === backup}`);
     },
     ensureLocalRunning: step("ensure-local-running"),
-    ensureOfficialStopped: step("ensure-official-stopped"),
   };
   return {
     events,
@@ -3399,13 +3792,10 @@ test("install flow records the backup before swapping and resumes after plugins"
       "seal",
       "stop-local",
       "build",
-      "ensure-official-stopped",
       "install",
       "state-backup:true",
-      "ensure-official-stopped",
       "start-local",
       "sync-plugins",
-      "ensure-official-stopped",
       "transition:sealed->releasing",
       "release:completed",
     ]);
@@ -3425,12 +3815,10 @@ test("install flow restores the backup and force-aborts when the new app is unhe
     assert.deepEqual(harness.events.slice(harness.events.indexOf("install")), [
       "install",
       "state-backup:true",
-      "ensure-official-stopped",
       "start-local",
       "stop-local",
       "restore:true",
       "ensure-local-running",
-      "ensure-official-stopped",
       "transition:sealed->releasing",
       "release:force-aborted",
     ]);
@@ -3450,7 +3838,6 @@ test("install flow does not restore when the install rolled itself back", async 
       "install",
       "state-backup:true",
       "ensure-local-running",
-      "ensure-official-stopped",
       "transition:sealed->releasing",
       "release:force-aborted",
     ]);
@@ -3467,7 +3854,7 @@ test("install flow keeps the lease and prints the backup when the restored app a
     });
     await assert.rejects(
       harness.run(),
-      /new app unhealthy[\s\S]*Also: restored app unhealthy[\s\S]*desktop-update-[\s\S]*bb-local-backup-/u,
+      /new app unhealthy[\s\S]*Also: restored app unhealthy[\s\S]*vbb-desktop-update-[\s\S]*bb-local-backup-/u,
     );
     assert.ok(!harness.events.some((event) => event.startsWith("release")));
     assert.notEqual(await readUpdateState(dataDir), null);
@@ -3486,4 +3873,266 @@ test("install flow force-aborts after a plugin sync failure without touching the
     assert.ok(!harness.events.some((event) => event.startsWith("restore")));
     assert.equal(harness.events.at(-1), "release:force-aborted");
   });
+});
+
+const vbbLocalProcesses = [
+  "/Applications/vbb Local.app/Contents/MacOS/vbb Local",
+  "/Applications/vbb Local.app/Contents/MacOS/vbb Local --type=renderer",
+  "/Applications/vbb Local.app/Contents/MacOS/vbb Local /Applications/vbb Local.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs",
+];
+const otherAppProcesses = [
+  "/Applications/bb Local.app/Contents/MacOS/bb Local",
+  "/Applications/bb Local.app/Contents/MacOS/bb Local --type=renderer",
+  "/Applications/bb Local.app/Contents/MacOS/bb",
+  "/Applications/bb Local.app/Contents/MacOS/bb Local /Applications/bb Local.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs",
+  "/Applications/bb.app/Contents/MacOS/bb",
+  "/Applications/bb.app/Contents/MacOS/bb --type=renderer",
+  "/Applications/bb.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs",
+];
+
+test("the updater's process patterns match vbb Local and never bb Local or bb.app", () => {
+  for (const source of [
+    localProcessPattern,
+    localMainProcessPattern,
+    localDaemonProcessPattern,
+  ]) {
+    const pattern = new RegExp(source, "u");
+    for (const command of otherAppProcesses) {
+      assert.ok(!pattern.test(command), `${source} matched ${command}`);
+    }
+  }
+  const everyVbbProcess = new RegExp(localProcessPattern, "u");
+  for (const command of vbbLocalProcesses) {
+    assert.ok(everyVbbProcess.test(command), command);
+  }
+  assert.ok(
+    new RegExp(localDaemonProcessPattern, "u").test(vbbLocalProcesses[2]),
+  );
+});
+
+test("a first install does not need /Applications/vbb Local.app to exist", async () => {
+  const missing = path.join(
+    await mkdtemp(path.join(os.tmpdir(), "vbb-first-install-")),
+    "vbb Local.app",
+  );
+  try {
+    const calls = [];
+    const client = await prepareInstall("/data/bb", {
+      appPath: missing,
+      installHandlers: () => calls.push("handlers"),
+      prepareServer: async () => {
+        calls.push("prepare-server");
+        return {};
+      },
+      recoverLease: async () => calls.push("recover-lease"),
+    });
+    assert.equal(client, null);
+    assert.deepEqual(calls, ["handlers"]);
+
+    const installed = await prepareInstall("/data/bb", {
+      appPath: path.dirname(missing),
+      installHandlers: () => calls.push("handlers"),
+      prepareServer: async () => {
+        calls.push("prepare-server");
+        return { id: "client" };
+      },
+      recoverLease: async (given) => calls.push(`recover-lease:${given.id}`),
+    });
+    assert.deepEqual(installed, { id: "client" });
+    assert.deepEqual(calls.slice(1), [
+      "handlers",
+      "prepare-server",
+      "recover-lease:client",
+    ]);
+
+  } finally {
+    await rm(path.dirname(missing), { recursive: true, force: true });
+  }
+});
+
+test("a first install installs and starts the app without pausing, quitting or releasing", async () => {
+  await withDataDir(async (dataDir) => {
+    const events = [];
+    await runInstallUpdate({
+      client: null,
+      dataDir,
+      upstreamRef: null,
+      options: { plugins: true },
+      build: async () => events.push("build"),
+      syncPlugins: async () => events.push("sync-plugins"),
+      actions: {
+        installApp: async () => events.push("install"),
+        startLocal: async () => events.push("start-local"),
+        stopLocal: async () => events.push("stop-local"),
+        restoreBackup: async () => events.push("restore"),
+        ensureLocalRunning: async () => events.push("ensure-local-running"),
+      },
+    });
+    assert.deepEqual(events, [
+      "build",
+      "install",
+      "start-local",
+      "sync-plugins",
+    ]);
+    assert.equal(await readUpdateState(dataDir), null);
+  });
+});
+
+test("the pause state file has a vbb name", () => {
+  assert.equal(
+    updateStatePath("/data/bb"),
+    path.join("/data/bb", "admin", "vbb-desktop-update-pause.json"),
+  );
+});
+
+test("a desktop-update lease and owner file from another product are left alone", async () => {
+  await withDataDir(async (dataDir) => {
+    const foreign = "desktop-update-2026-10-06T12-00-00-000Z";
+    await writeOwnerFile(dataDir, foreign);
+    await mkdir(path.join(dataDir, "admin"), { recursive: true });
+    const otherState = path.join(dataDir, "admin", "desktop-update.json");
+    await writeFile(
+      otherState,
+      JSON.stringify({ operationId: foreign, hostIds: ["local"] }),
+    );
+    const client = fakeClient({ operationId: foreign });
+    await assert.rejects(
+      recoverLeftoverLease(
+        client,
+        {
+          dataDir,
+          hasOwnerFile: async (operationId) =>
+            (
+              await stat(
+                path.join(dataDir, "admin", "operations", `${operationId}.json`),
+              ).catch(() => null)
+            ) !== null,
+        },
+        fastTiming,
+      ),
+      /held by something other than this updater/u,
+    );
+    assert.deepEqual(client.calls, []);
+    assert.equal(
+      await readFile(otherState, "utf8"),
+      JSON.stringify({ operationId: foreign, hostIds: ["local"] }),
+    );
+    await stat(path.join(dataDir, "admin", "operations", `${foreign}.json`));
+
+    const none = fakeClient({ current: null });
+    assert.equal(
+      await recoverLeftoverLease(
+        none,
+        { dataDir, hasOwnerFile: async () => false },
+        fastTiming,
+      ),
+      false,
+    );
+    await stat(otherState);
+  });
+});
+
+test("plugin commands reach vbb's own server, not the one a thread points at", async () => {
+  await withPluginTarget("vbb", async ({ cli, port, readLog }) => {
+    await syncPluginsOnly({
+      resolveCli: async () => cli,
+      readState: async () => null,
+      resolvePlugins: async () => [],
+      otherPlugins: false,
+    });
+    const calls = await readLog();
+    assert.ok(calls.length >= 2, "the CLI ran for the source check and the sync");
+    for (const call of calls) {
+      assert.deepEqual(call.env, {
+        BB_CLI: cli,
+        BB_SERVER_URL: `http://127.0.0.1:${port}`,
+        BB_HOST_DAEMON_PORT: null,
+        BB_THREAD_ID: null,
+        BB_PROJECT_ID: null,
+        BB_ENVIRONMENT_ID: null,
+      });
+    }
+  });
+});
+
+test("plugin commands default to vbb's port when no port is set", async () => {
+  await withPluginTarget("vbb", async ({ cli, readLog }) => {
+    delete process.env.BB_SERVER_PORT;
+    await assert.rejects(
+      syncPluginsOnly({
+        resolveCli: async () => cli,
+        readState: async () => null,
+        resolvePlugins: async () => [],
+        otherPlugins: false,
+      }),
+      /http:\/\/127\.0\.0\.1:38986/u,
+    );
+    assert.deepEqual(await readLog(), []);
+  });
+});
+
+test("a server that does not report vbb is refused before any plugin change", async () => {
+  for (const product of [null, "bb"]) {
+    await withPluginTarget(product, async ({ cli, port, readLog }) => {
+      await assert.rejects(
+        syncPluginsOnly({
+          resolveCli: async () => cli,
+          readState: async () => null,
+          resolvePlugins: async () => [],
+          otherPlugins: false,
+        }),
+        new RegExp(`127\\.0\\.0\\.1:${port} does not report product vbb`, "u"),
+      );
+      assert.deepEqual(await readLog(), []);
+    });
+  }
+});
+
+test("an inherited BB_CLI is ignored inside a thread and honoured outside one", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "vbb-cli-pick-"));
+  try {
+    const threadCli = path.join(root, "bb-local-cli");
+    const vbbDirectory = path.join(root, "bin");
+    const pathCli = path.join(vbbDirectory, "vbb");
+    await mkdir(vbbDirectory);
+    for (const file of [threadCli, pathCli]) {
+      await writeFile(file, "#!/bin/sh\n");
+      await chmod(file, 0o755);
+    }
+    const inThread = {
+      BB_CLI: threadCli,
+      BB_THREAD_ID: "thr_1",
+      PATH: vbbDirectory,
+    };
+    const options = { applicationsRoot: path.join(root, "Applications") };
+    assert.equal(
+      await resolveBbCli(inThread, options),
+      await realpath(pathCli),
+    );
+    assert.equal(
+      await resolveBbCli({ ...inThread, BB_THREAD_ID: undefined }, options),
+      await realpath(threadCli),
+    );
+    assert.equal(
+      await resolvePluginsOnlyCli(inThread, {
+        vbbLocalCli: "/vbb-local",
+        isExecutable: async () => "/vbb-local",
+      }),
+      "/vbb-local",
+    );
+    const failingResolve = async () => "from-resolve";
+    assert.equal(
+      await resolvePluginsOnlyCli(
+        { BB_CLI: threadCli },
+        {
+          vbbLocalCli: "/vbb-local",
+          isExecutable: async () => "/vbb-local",
+          resolve: failingResolve,
+        },
+      ),
+      "from-resolve",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

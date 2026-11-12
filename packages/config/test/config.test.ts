@@ -637,8 +637,8 @@ describe("consumer-specific config", () => {
       },
     });
 
-    expect(cliConfig.BB_SERVER_URL).toBe("http://127.0.0.1:38886");
-    expect(cliConfig.BB_HOST_DAEMON_PORT).toBe(38887);
+    expect(cliConfig.BB_SERVER_URL).toBe("http://127.0.0.1:38986");
+    expect(cliConfig.BB_HOST_DAEMON_PORT).toBe(38987);
   });
 
   it("lets explicit CLI env overrides win over NODE_ENV-selected defaults", () => {

@@ -3,6 +3,7 @@ import {
   BRAND_RUNTIME_FILE_NAME,
   BRAND_STATE_DIR_NAME,
 } from "@bb/config/brand";
+import { formatDbBackupsDir } from "@bb/config/db-backups";
 import { resolve, sep } from "node:path";
 import { writeServerMovedFile, type ServerMovedFile } from "./markers.js";
 
@@ -53,6 +54,7 @@ export async function deleteOldServerCopy(
     }
     deletedEntries.push(entry);
   }
+  await rm(formatDbBackupsDir(root), { recursive: true, force: true });
   await writeServerMovedFile(dataDir, { ...lock, oldCopyEntries: [] });
   return { dataDir, deleted: true, deletedEntries };
 }

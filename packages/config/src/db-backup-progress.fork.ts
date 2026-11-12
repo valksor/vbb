@@ -19,6 +19,7 @@ export const DB_BACKUP_STALL_LIMIT_MS = 60_000;
 const dbBackupProgressSchema = z
   .object({
     partialPath: z.string().min(1),
+    phase: z.enum(["copying", "verifying"]).default("copying"),
     pid: z.number().int().positive(),
     targetBytes: z.number().int().nonnegative(),
   })
@@ -62,6 +63,9 @@ function readPartialBytes(path: string): number {
   }
 }
 
+export const DB_BACKUP_VERIFYING_MESSAGE =
+  "Verifying the database backup before migrating…";
+
 export function formatDbBackupProgressMessage(
   partialBytes: number,
   targetBytes: number,
@@ -90,7 +94,15 @@ export function createDbBackupWatcher(
   const stallLimitMs = options.stallLimitMs ?? DB_BACKUP_STALL_LIMIT_MS;
   let lastBytes = -1;
   let lastGrowthAt = now();
+  let lastReportAt = Number.NEGATIVE_INFINITY;
   let observed = false;
+  const report = (message: string): void => {
+    const current = now();
+    if (current - lastReportAt >= intervalMs) {
+      lastReportAt = current;
+      options.onProgress?.(message);
+    }
+  };
   return () => {
     const progress = readDbBackupProgress(options.dataDir);
     if (progress === null) {
@@ -102,6 +114,10 @@ export function createDbBackupWatcher(
       return null;
     }
     observed = true;
+    if (progress.phase === "verifying") {
+      report(DB_BACKUP_VERIFYING_MESSAGE);
+      return intervalMs;
+    }
     const bytes = readPartialBytes(progress.partialPath);
     if (bytes > lastBytes) {
       lastBytes = bytes;
@@ -109,9 +125,40 @@ export function createDbBackupWatcher(
     } else if (now() - lastGrowthAt >= stallLimitMs) {
       return null;
     }
-    options.onProgress?.(
-      formatDbBackupProgressMessage(bytes, progress.targetBytes),
-    );
+    report(formatDbBackupProgressMessage(bytes, progress.targetBytes));
     return intervalMs;
+  };
+}
+
+export interface DbBackupDeadlineOptions {
+  now?: () => number;
+  timeoutMs: number;
+  watcher: (() => DbBackupWatchResult) | null | undefined;
+}
+
+export function createDbBackupDeadline(
+  options: DbBackupDeadlineOptions,
+): () => boolean {
+  const now = options.now ?? Date.now;
+  let deadline = now() + options.timeoutMs;
+  let finishedSeen = false;
+  return () => {
+    const sample = options.watcher?.() ?? null;
+    if (sample === "finished") {
+      finishedSeen = true;
+    }
+    if (now() <= deadline) {
+      return false;
+    }
+    if (finishedSeen) {
+      finishedSeen = false;
+      deadline = now() + options.timeoutMs;
+      return false;
+    }
+    if (typeof sample === "number") {
+      deadline = now() + sample;
+      return false;
+    }
+    return true;
   };
 }

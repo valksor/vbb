@@ -47,7 +47,7 @@
     "fork:footprint": "node scripts/fork-footprint.mjs",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "test:fork-pure": "node --test",
+    "test:fork-pure": "node --test \"scripts/*.fork.test.mjs\"",
     "test:integration": "turbo run test:integration",
     "qa:standalone:start": "node tests/qa/scripts/run-root-command.mjs standalone:start",
     "qa:standalone:stop": "node tests/qa/scripts/run-root-command.mjs standalone:stop",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BRAND_APP_COMMANDS,
   BRAND_CLI,
   BRAND_PRODUCT,
   brandCommand,
@@ -20,6 +21,26 @@ describe("pluginCliCall", () => {
       );
     },
   );
+
+  it.each(["start", "stop", "config", "env", "client", "host-daemon"])(
+    "routes the app command name %s through plugin run, not the app command",
+    (name) => {
+      expect(pluginCliCall("tasks-fork", name)).toBe(
+        "vbb plugin run tasks-fork",
+      );
+    },
+  );
+
+  it("lists exactly the six app commands", () => {
+    expect([...BRAND_APP_COMMANDS].sort()).toEqual([
+      "client",
+      "config",
+      "env",
+      "host-daemon",
+      "start",
+      "stop",
+    ]);
+  });
 
   it("never prints the official bb command name", () => {
     for (const name of ["tasks", "thread", "status"]) {

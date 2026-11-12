@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { BRAND_PRODUCT } from "@bb/config/brand";
-import type { DbBackupWatchResult } from "@bb/config/db-backup-progress";
+import {
+  createDbBackupDeadline,
+  type DbBackupWatchResult,
+} from "@bb/config/db-backup-progress";
 
 export const NOT_VBB_PROBE_REASON = `/health does not report product ${BRAND_PRODUCT}`;
 
@@ -238,7 +241,10 @@ export async function probeBbServer(
 export async function waitForCompatibleServer(
   args: WaitForCompatibleServerArgs,
 ): Promise<ServerProbeResult> {
-  let deadline = Date.now() + args.timeoutMs;
+  const deadlineExpired = createDbBackupDeadline({
+    timeoutMs: args.timeoutMs,
+    watcher: args.backupWatcher,
+  });
   let lastResult: ServerProbeResult = {
     kind: "unavailable",
     reason: "Probe has not started",
@@ -246,13 +252,8 @@ export async function waitForCompatibleServer(
   };
 
   for (;;) {
-    if (Date.now() > deadline) {
-      const extension = args.backupWatcher?.() ?? null;
-      if (extension === null) {
-        break;
-      }
-      deadline =
-        Date.now() + (extension === "finished" ? args.timeoutMs : extension);
+    if (deadlineExpired()) {
+      break;
     }
     lastResult = await probeBbServer({
       ...(args.fetchImpl === undefined ? {} : { fetchImpl: args.fetchImpl }),

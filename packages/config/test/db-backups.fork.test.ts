@@ -9,7 +9,10 @@ import {
   pruneDbBackups,
 } from "../src/db-backups.fork.js";
 import {
+  DB_BACKUP_VERIFYING_MESSAGE,
   clearDbBackupProgress,
+  createDbBackupDeadline,
+  formatDbBackupProgressPath,
   createDbBackupWatcher,
   formatDbBackupProgressMessage,
   writeDbBackupProgress,
@@ -103,6 +106,7 @@ describe("db backup progress watcher", () => {
     await writeFile(partialPath, "a");
     writeDbBackupProgress(dataDir, {
       partialPath,
+      phase: "copying",
       pid: process.pid,
       targetBytes: 5_000_000_000,
     });
@@ -133,6 +137,7 @@ describe("db backup progress watcher", () => {
     await writeFile(partialPath, "stuck");
     writeDbBackupProgress(dataDir, {
       partialPath,
+      phase: "copying",
       pid: process.pid,
       targetBytes: 100,
     });
@@ -157,6 +162,7 @@ describe("db backup progress watcher", () => {
     await writeFile(partialPath, "x");
     writeDbBackupProgress(dataDir, {
       partialPath,
+      phase: "copying",
       pid: process.pid,
       targetBytes: 1,
     });
@@ -174,6 +180,7 @@ describe("db backup progress watcher", () => {
     await writeFile(partialPath, "x");
     writeDbBackupProgress(dataDir, {
       partialPath,
+      phase: "copying",
       pid: 999_999,
       targetBytes: 1,
     });
@@ -183,5 +190,119 @@ describe("db backup progress watcher", () => {
     ).toBeNull();
     clearDbBackupProgress(dataDir);
     expect(createDbBackupWatcher({ dataDir })()).toBeNull();
+  });
+
+  it("does not apply the growth rule while the backup is verifying, only the pid check", async () => {
+    const dataDir = await tempDir();
+    const partialPath = join(dataDir, "bb.db.partial");
+    await writeFile(partialPath, "complete copy");
+    writeDbBackupProgress(dataDir, {
+      partialPath,
+      phase: "verifying",
+      pid: process.pid,
+      targetBytes: 100,
+    });
+    let now = 0;
+    let alive = true;
+    const messages: string[] = [];
+    const watcher = createDbBackupWatcher({
+      dataDir,
+      intervalMs: 10,
+      isRunning: () => alive,
+      now: () => now,
+      onProgress: (message) => messages.push(message),
+      stallLimitMs: 100,
+    });
+
+    expect(watcher()).toBe(10);
+    now = 10_000;
+    expect(watcher()).toBe(10);
+    expect(messages).toEqual([
+      DB_BACKUP_VERIFYING_MESSAGE,
+      DB_BACKUP_VERIFYING_MESSAGE,
+    ]);
+    alive = false;
+    expect(watcher()).toBeNull();
+  });
+
+  it("reads a progress file without a phase as copying", async () => {
+    const dataDir = await tempDir();
+    const partialPath = join(dataDir, "bb.db.partial");
+    await writeFile(partialPath, "stuck");
+    await mkdir(join(dataDir, "vbb"), { recursive: true });
+    await writeFile(
+      formatDbBackupProgressPath(dataDir),
+      `${JSON.stringify({ partialPath, pid: process.pid, targetBytes: 5 })}\n`,
+    );
+    let now = 0;
+    const watcher = createDbBackupWatcher({
+      dataDir,
+      now: () => now,
+      stallLimitMs: 100,
+    });
+
+    expect(watcher()).toBe(10_000);
+    now = 100;
+    expect(watcher()).toBeNull();
+  });
+});
+
+describe("db backup deadline", () => {
+  it("expires when no backup runs", () => {
+    let now = 0;
+    const expired = createDbBackupDeadline({
+      now: () => now,
+      timeoutMs: 50,
+      watcher: () => null,
+    });
+
+    expect(expired()).toBe(false);
+    now = 51;
+    expect(expired()).toBe(true);
+  });
+
+  it("extends by the watcher interval while a backup runs and expires when it stalls", () => {
+    let now = 0;
+    let result: number | "finished" | null = 20;
+    const expired = createDbBackupDeadline({
+      now: () => now,
+      timeoutMs: 50,
+      watcher: () => result,
+    });
+
+    now = 51;
+    expect(expired()).toBe(false);
+    now = 70;
+    expect(expired()).toBe(false);
+    now = 72;
+    result = null;
+    expect(expired()).toBe(true);
+  });
+
+  it("grants a full window after a backup that ended before the deadline", () => {
+    let now = 0;
+    const samples: (number | "finished" | null)[] = [
+      20,
+      "finished",
+      null,
+      null,
+    ];
+    const expired = createDbBackupDeadline({
+      now: () => now,
+      timeoutMs: 50,
+      watcher: () => samples.shift() ?? null,
+    });
+
+    expect(expired()).toBe(false);
+    now = 10;
+    expect(expired()).toBe(false);
+    now = 20;
+    expect(expired()).toBe(false);
+    now = 51;
+    expect(expired()).toBe(false);
+    now = 100;
+    expect(expired()).toBe(false);
+    now = 102;
+    expect(expired()).toBe(true);
   });
 });

@@ -28,6 +28,13 @@ export type LettlandSeedList = z.infer<typeof lettlandSeedListSchema>;
 const installedRecordSchema = z
   .object({ at: z.string().min(1), sha: commitShaSchema })
   .strict();
+const bumpingRecordSchema = z
+  .object({
+    at: z.string().min(1),
+    previousEnabled: z.boolean(),
+    previousSha: commitShaSchema,
+  })
+  .strict();
 const failedRecordSchema = z
   .object({
     at: z.string().min(1),
@@ -44,6 +51,7 @@ const transientFailureSchema = z
 
 export const lettlandSeedStateSchema = z
   .object({
+    bumping: z.record(pluginNameSchema, bumpingRecordSchema).default({}),
     failed: z.record(pluginNameSchema, failedRecordSchema),
     installed: z.record(pluginNameSchema, installedRecordSchema),
     schemaVersion: z.literal(LETTLAND_SEED_SCHEMA_VERSION),
@@ -53,6 +61,7 @@ export const lettlandSeedStateSchema = z
 export type LettlandSeedState = z.infer<typeof lettlandSeedStateSchema>;
 
 export const EMPTY_LETTLAND_SEED_STATE: LettlandSeedState = {
+  bumping: {},
   failed: {},
   installed: {},
   schemaVersion: LETTLAND_SEED_SCHEMA_VERSION,

@@ -3,6 +3,7 @@ import {
   parseClientConfig,
   type ClientConfig,
 } from "@bb/config/client-config";
+import { findServerUsingDataDir } from "@bb/config/admin-socket-fork";
 import { BRAND_CLI, isVbbCliPath } from "@bb/config/brand";
 import {
   createDbBackupWatcher,
@@ -85,6 +86,18 @@ export async function recordSpawnedDaemon(
   });
 }
 
+export function trackSpawnedDaemon(
+  context: Pick<BbAppStartContext, "daemonEntry" | "dataDir">,
+  pid: number | undefined,
+): void {
+  recordSpawnedDaemon(context, pid).catch((error: unknown) => {
+    log(
+      dim("●"),
+      `Could not record the host daemon this launcher started: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
+}
+
 export function resolveBbCliOverride(
   configured: string | undefined,
 ): string | null {
@@ -105,6 +118,12 @@ export async function refuseWhenPortsHeldByOthers(args: {
   }
   if (probe === "vbb") {
     return false;
+  }
+  const dataDirInUse = await findServerUsingDataDir(args.context.dataDir);
+  if (dataDirInUse !== null) {
+    process.stderr.write(`${dataDirInUse}\n`);
+    process.exitCode = 1;
+    return true;
   }
   const check = await ensureHostDaemonPortAvailable({
     dataDir: args.context.dataDir,

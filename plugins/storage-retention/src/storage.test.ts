@@ -1947,6 +1947,66 @@ it("recovers developer checkout paths from launch records, old runtime records, 
   }
 });
 
+it("reports an instance as running for either daemon lock name and keeps it", async () => {
+  const homeDir = await directory();
+  const rootPath = path.join(homeDir, ".bb-dev");
+  const checkout = path.join(homeDir, "checkout");
+  await fs.mkdir(checkout);
+  const locks = {
+    "idle": null,
+    "other-product": "daemon.lock.lock",
+    "vbb": "vbb-daemon.lock.lock",
+    "vbb-stale": "vbb-daemon.lock.lock",
+  } as const;
+  for (const [name, lock] of Object.entries(locks)) {
+    await fs.mkdir(path.join(rootPath, name), { recursive: true });
+    await fs.writeFile(
+      path.join(rootPath, name, "bb-dev-instance.json"),
+      JSON.stringify({ repoRoot: checkout }),
+    );
+    if (lock !== null) {
+      await fs.mkdir(path.join(rootPath, name, lock));
+    }
+  }
+  const staleLock = path.join(rootPath, "vbb-stale", "vbb-daemon.lock.lock");
+  await fs.utimes(staleLock, new Date(0), new Date(0));
+  const names = Object.keys(locks);
+  const worker = experimental_createHostEntryHarness(hostEntry);
+  try {
+    const inspected = await worker.experimental_call("inspectDeveloperEntries", {
+      rootPath,
+      names,
+      candidatePaths: [],
+    });
+    expect(
+      Object.fromEntries(
+        inspected.entries.map((entry) => [entry.name, entry.running]),
+      ),
+    ).toEqual({
+      "idle": false,
+      "other-product": true,
+      "vbb": true,
+      "vbb-stale": false,
+    });
+    const removal = await worker.experimental_call("removeDeveloperEntries", {
+      rootPath,
+      names,
+      candidatePaths: [],
+      mode: { condition: "any", stopRunning: false },
+    });
+    expect([...removal.removed].sort()).toEqual(["idle", "vbb-stale"]);
+    expect([...removal.running].sort()).toEqual(["other-product", "vbb"]);
+    await expect(
+      fs.stat(path.join(rootPath, "vbb", "vbb-daemon.lock.lock")),
+    ).resolves.toBeDefined();
+    await expect(
+      fs.stat(path.join(rootPath, "other-product", "daemon.lock.lock")),
+    ).resolves.toBeDefined();
+  } finally {
+    await worker.experimental_dispose();
+  }
+});
+
 it.skipIf(process.platform === "win32")(
   "does not signal a recorded launcher PID that now belongs to another process",
   async () => {

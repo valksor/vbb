@@ -14,6 +14,7 @@ import path from "node:path";
 import { createServer } from "node:http";
 import test from "node:test";
 import { externalPluginCollections } from "./update-local-desktop.fork.mjs";
+import { withPluginTarget } from "./vbb-cli-environment.fork.test-support.mjs";
 import {
   FLOCK_CONTENTION_STATUS,
   VPS_NODE_ENGINE,
@@ -1074,6 +1075,9 @@ function fakeVpsPluginCli(
     outdated: initialOutdated = [],
     failOutdated = false,
     disabled = [],
+    schedules = [],
+    secrets = [],
+    notRunning = [],
   } = {},
 ) {
   const pending = new Map(initialOutdated.map((entry) => [entry.id, entry]));
@@ -1090,7 +1094,7 @@ function fakeVpsPluginCli(
   );
   let removeFailed = false;
   const calls = [];
-  const execute = (_cli, args) => {
+  const execute = (_cli, args, options = {}) => {
     calls.push(args.join(" "));
     const [group, action] = args;
     assert.equal(group, "plugin");
@@ -1101,8 +1105,32 @@ function fakeVpsPluginCli(
           plugins: [...sources].map(([id, source]) => ({
             enabled: enabledState.get(id) ?? true,
             id,
+            schedules: schedules.includes(id) ? [{ name: "nightly" }] : [],
             source: source.requested,
           })),
+        }),
+      );
+    }
+    if (action === "config" && notRunning.includes(args[2])) {
+      if (options.allowFailure !== true) {
+        throw new Error(`bb ${args.join(" ")} exited 1`);
+      }
+      return {
+        status: 1,
+        stdout: JSON.stringify({
+          ok: false,
+          error:
+            "unknown plugin, or plugin is not running — settings exist once its factory has run",
+        }),
+        stderr: "",
+      };
+    }
+    if (action === "config") {
+      return ok(
+        JSON.stringify({
+          ok: true,
+          schema: { token: { type: "string", label: "Token", secret: true } },
+          values: { token: { set: secrets.includes(args[2]) } },
         }),
       );
     }
@@ -1277,6 +1305,72 @@ test("pure: VPS plugin synchronization moves old pins forward and leaves other s
   assert.equal(cli.requested().devkit, "path:/opt/devkit");
 });
 
+test("pure: VPS plugin synchronization skips a plugin with stored secrets or schedules and moves the rest", (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const cli = fakeVpsPluginCli(
+    {
+      "shared-runtime": vpsOldPin,
+      "dir-skills": vpsOldPin,
+      devkit: vpsOldPin,
+    },
+    { schedules: ["shared-runtime"], secrets: ["dir-skills"] },
+  );
+
+  syncVpsPlugins(
+    {
+      cli: "bb",
+      plugins: collectionPlugins("shared-runtime", "dir-skills", "devkit"),
+      collections: vpsCollections,
+    },
+    cli.execute,
+  );
+
+  assert.ok(!cli.calls.includes("plugin remove shared-runtime"));
+  assert.ok(!cli.calls.includes("plugin remove dir-skills"));
+  assert.ok(cli.calls.includes("plugin remove devkit"));
+  assert.equal(cli.requested()["shared-runtime"], vpsOldPin);
+  assert.equal(cli.requested()["dir-skills"], vpsOldPin);
+  assert.equal(cli.requested().devkit, vpsCollection);
+  const lines = log.mock.calls.map((call) => call.arguments[0]);
+  for (const id of ["shared-runtime", "dir-skills"]) {
+    assert.ok(
+      lines.includes(
+        `Plugin ${id} has stored settings, secrets, or schedules; left on its current commit because updating removes them.`,
+      ),
+      id,
+    );
+  }
+});
+
+test("pure: VPS plugin synchronization skips a plugin that is not running instead of aborting, and moves the others", (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const cli = fakeVpsPluginCli(
+    { "shared-runtime": vpsOldPin, "dir-skills": vpsOldPin },
+    { disabled: ["shared-runtime"], notRunning: ["shared-runtime"] },
+  );
+
+  syncVpsPlugins(
+    {
+      cli: "bb",
+      plugins: collectionPlugins("shared-runtime", "dir-skills"),
+      collections: vpsCollections,
+    },
+    cli.execute,
+  );
+
+  assert.ok(!cli.calls.includes("plugin remove shared-runtime"));
+  assert.equal(cli.requested()["shared-runtime"], vpsOldPin);
+  assert.ok(cli.calls.includes("plugin remove dir-skills"));
+  assert.equal(cli.requested()["dir-skills"], vpsCollection);
+  assert.ok(
+    log.mock.calls.some((call) =>
+      String(call.arguments[0]).startsWith(
+        "Plugin shared-runtime is not running, so its stored data cannot be checked;",
+      ),
+    ),
+  );
+});
+
 test("pure: VPS plugin synchronization keeps enabled plugins enabled and disabled ones disabled", () => {
   const cli = fakeVpsPluginCli(
     { "shared-runtime": vpsOldPin, "dir-skills": vpsOldPin },
@@ -1404,6 +1498,7 @@ function pluginsOnlyHarness(overrides = {}) {
       resolvePlugins: async () => collectionPlugins("devkit"),
       isExecutable: async () => true,
       env: {},
+      assertServer: async () => {},
       execute: () => {
         throw new Error("execute was not stubbed");
       },
@@ -1514,6 +1609,13 @@ test("pure: plugins-only keeps the rollback-failed exit code with re-run guidanc
       return {
         status: 0,
         stdout: JSON.stringify({ requested: vpsOldPin }),
+        stderr: "",
+      };
+    }
+    if (action === "config") {
+      return {
+        status: 0,
+        stdout: JSON.stringify({ ok: true, schema: {}, values: {} }),
         stderr: "",
       };
     }
@@ -2021,4 +2123,68 @@ test("pure: bootstrap rollback failure remains recoverable and is recorded", asy
     "restore:previous",
     "phase:candidate-failed:rollback failed",
   ]);
+});
+
+test("pure: plugins-only reaches vbb's own server, not the one a thread points at", async () => {
+  await withPluginTarget("vbb", async ({ cli, port, readLog }) => {
+    const harness = pluginsOnlyHarness();
+    await syncVpsPluginsOnly(
+      { ...pluginsOnlyPaths, otherPlugins: false },
+      {
+        ...harness.dependencies,
+        env: { BB_CLI: cli, BB_SERVER_PORT: String(port) },
+        resolvePlugins: async () => [],
+        execute: undefined,
+        assertServer: undefined,
+      },
+    );
+    const calls = await readLog();
+    assert.ok(calls.length >= 1);
+    for (const call of calls) {
+      assert.deepEqual(call.env, {
+        BB_CLI: cli,
+        BB_SERVER_URL: `http://127.0.0.1:${port}`,
+        BB_HOST_DAEMON_PORT: null,
+        BB_THREAD_ID: null,
+        BB_PROJECT_ID: null,
+        BB_ENVIRONMENT_ID: null,
+      });
+    }
+  });
+});
+
+test("pure: plugins-only refuses a server that does not report vbb before any plugin change", async () => {
+  for (const product of [null, "bb"]) {
+    await withPluginTarget(product, async ({ cli, port, readLog }) => {
+      const harness = pluginsOnlyHarness();
+      await assert.rejects(
+        syncVpsPluginsOnly(
+          { ...pluginsOnlyPaths, otherPlugins: false },
+          {
+            ...harness.dependencies,
+            env: { BB_CLI: cli, BB_SERVER_PORT: String(port) },
+            resolvePlugins: async () => [],
+            execute: undefined,
+            assertServer: undefined,
+          },
+        ),
+        /does not report product vbb/u,
+      );
+      assert.deepEqual(await readLog(), []);
+    });
+  }
+});
+
+test("pure: an inherited BB_CLI is ignored inside a thread", async () => {
+  assert.equal(
+    await resolveExplicitVpsCli({ BB_CLI: "/bb-local", BB_THREAD_ID: "thr_1" }),
+    null,
+  );
+  assert.equal(
+    await resolveExplicitVpsCli(
+      { BB_CLI: "/vbb-cli" },
+      async ({ BB_CLI }) => BB_CLI,
+    ),
+    "/vbb-cli",
+  );
 });

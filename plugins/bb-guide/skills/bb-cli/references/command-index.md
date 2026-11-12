@@ -8,6 +8,7 @@ This index lists every command path that the core CLI registers, including alias
 
 ## maintenance
 
+- `bb maintenance`
 - `bb maintenance identity`
 - `bb maintenance status`
 - `bb maintenance acquire`
@@ -16,6 +17,9 @@ This index lists every command path that the core CLI registers, including alias
 - `bb maintenance transition`
 - `bb maintenance release`
 - `bb maintenance recover`
+- `bb maintenance db-backups`
+- `bb maintenance db-backups list`
+- `bb maintenance db-backups prune`
 
 ## settings
 

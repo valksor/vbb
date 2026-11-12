@@ -28,6 +28,7 @@ import {
   listRunningThreads,
   setAppSettings,
 } from "@bb/db";
+import { findServerUsingDataDir } from "@bb/config/admin-socket-fork";
 import { initDb } from "./db.js";
 import { createApp } from "./server.js";
 import { PendingInteractionLifecycle } from "./services/interactions/pending-interactions.js";
@@ -130,6 +131,10 @@ export function startServerPlugins(
 }
 
 export async function runServer(serverConfig: ServerConfig): Promise<void> {
+  const dataDirInUse = await findServerUsingDataDir(serverConfig.BB_DATA_DIR);
+  if (dataDirInUse !== null) {
+    throw new Error(dataDirInUse);
+  }
   const logger = createLogger({
     component: "server",
     dataDir: serverConfig.BB_DATA_DIR,

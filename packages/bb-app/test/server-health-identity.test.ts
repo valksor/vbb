@@ -7,6 +7,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { formatServerRefusal } from "../src/host-daemon-ownership.fork.js";
 import type {
   BbAppStartContext,
   ManagedFullStackProcesses,
@@ -133,7 +134,7 @@ describe("waitForServerHealth", () => {
           url: `http://127.0.0.1:${server.port}/health`,
         }),
       ).rejects.toThrow(
-        `Timed out waiting for health at http://127.0.0.1:${server.port}/health: Another server (official bb or an older build) is running on port ${server.port}. Quit it first.`,
+        `Timed out waiting for health at http://127.0.0.1:${server.port}/health: ${formatServerRefusal(server.port)}`,
       );
     } finally {
       await server.close();
@@ -243,7 +244,7 @@ describe("startFullStackServerProcess", () => {
           processes,
         }),
       ).rejects.toThrow(
-        `Server failed to become healthy: Process exited before becoming healthy: Another server (official bb or an older build) is running on port ${context.serverPort}. Quit it first.`,
+        `Server failed to become healthy: Process exited before becoming healthy: ${formatServerRefusal(context.serverPort)}`,
       );
       expect(processes.serverRun).toBeNull();
     } finally {

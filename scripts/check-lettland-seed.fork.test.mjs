@@ -46,20 +46,25 @@ function git(cwd, ...args) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-function writePlugin(repo, dirName, packageJson) {
+function writePlugin(repo, dirName, packageJson, { lockfile = true } = {}) {
   const dir = join(repo, "plugins", dirName);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "package.json"), JSON.stringify(packageJson));
+  if (lockfile) {
+    writeFileSync(join(dir, "package-lock.json"), '{"lockfileVersion":3}\n');
+  }
 }
 
-function createRepo(plugins) {
+function createRepo(plugins, { withoutLockfile = [] } = {}) {
   const repo = join(tempDir(), "collection");
   mkdirSync(join(repo, ".bb"), { recursive: true });
   git(repo, "init", "-q", "-b", "main");
   git(repo, "config", "user.email", "test@example.com");
   git(repo, "config", "user.name", "Test");
   for (const [name, packageJson] of Object.entries(plugins)) {
-    writePlugin(repo, name, packageJson);
+    writePlugin(repo, name, packageJson, {
+      lockfile: !withoutLockfile.includes(name),
+    });
   }
   writeFileSync(
     join(repo, ".bb", "plugins.json"),
@@ -92,6 +97,10 @@ describe("license and id rules", () => {
       "ISC",
       "(MIT OR GPL-3.0-only)",
       "MIT AND BSD-3-Clause",
+      "(MIT AND ISC) OR GPL-3.0-only",
+      "GPL-3.0-only OR (MIT AND (ISC OR GPL-2.0-only))",
+      "((MIT))",
+      "MIT OR (GPL-3.0-only AND ISC) AND GPL-2.0-only",
     ]) {
       assert.equal(isMitCompatibleLicense(license), true, license);
     }
@@ -99,6 +108,16 @@ describe("license and id rules", () => {
       "GPL-3.0-only",
       "AGPL-3.0-or-later",
       "MIT AND GPL-3.0-only",
+      "(MIT OR GPL-3.0-only) AND GPL-3.0-only",
+      "GPL-3.0-only AND (MIT OR ISC)",
+      "(GPL-3.0-only AND ISC) OR GPL-2.0-only",
+      "(MIT",
+      "MIT)",
+      "MIT OR",
+      "AND MIT",
+      "MIT ISC",
+      "()",
+      "MIT WITH",
       "UNLICENSED",
       "SEE LICENSE IN LICENSE",
       "",
@@ -206,6 +225,57 @@ describe("checkLettlandSeed against a local repository", () => {
     );
     assert.equal(results[1].ok, false);
     assert.match(results[1].problem, /license "undefined"/u);
+  });
+
+  it("fails a plugin with no package-lock.json at the pinned commit and passes the one that has it", async () => {
+    const { repo, sha } = createRepo(
+      { alpha: good("alpha"), beta: good("beta") },
+      { withoutLockfile: ["beta"] },
+    );
+
+    const { results } = await checkLettlandSeed({
+      listPath: writeList(["alpha", "beta"], sha),
+      repository: repo,
+    });
+
+    assert.equal(results[0].ok, true);
+    assert.equal(results[1].ok, false);
+    assert.match(
+      results[1].problem,
+      /no package-lock\.json at \.\/plugins\/beta/u,
+    );
+  });
+
+  it("looks for the lockfile at the pinned commit, not in the working tree later", async () => {
+    const { repo, sha } = createRepo({ alpha: good("alpha") });
+    git(repo, "rm", "-q", "plugins/alpha/package-lock.json");
+    git(repo, "commit", "-qm", "drop the lockfile");
+
+    const pinned = await checkLettlandSeed({
+      listPath: writeList(["alpha"], sha),
+      repository: repo,
+    });
+    const head = await checkLettlandSeed({
+      listPath: writeList(["alpha"], git(repo, "rev-parse", "HEAD")),
+      repository: repo,
+    });
+
+    assert.equal(pinned.results[0].ok, true);
+    assert.equal(head.results[0].ok, false);
+  });
+
+  it("reports every problem of a plugin together", async () => {
+    const { repo, sha } = createRepo(
+      { alpha: good("alpha", "GPL-3.0-only") },
+      { withoutLockfile: ["alpha"] },
+    );
+
+    const { results } = await checkLettlandSeed({
+      listPath: writeList(["alpha"], sha),
+      repository: repo,
+    });
+
+    assert.match(results[0].problem, /no package-lock\.json.*; license "GPL-3\.0-only"/u);
   });
 
   it("fails a listed name the manifest does not contain", async () => {

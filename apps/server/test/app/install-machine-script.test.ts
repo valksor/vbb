@@ -456,6 +456,31 @@ exec '${process.execPath}' "$@"
     ]);
   });
 
+  it.each([38886, 38887, 38986, 38987])(
+    "refuses to start a daemon recorded on the default port %i",
+    (port) => {
+      const fixture = createFixture();
+      mkdirSync(join(fixture.homeDir, ".bb-machines", "owned"), {
+        recursive: true,
+      });
+      const dataDir = realpathSync(
+        join(fixture.homeDir, ".bb-machines", "owned"),
+      );
+      writeJoinedState({ ...fixture, dataDir });
+      writeFileSync(join(dataDir, "host-daemon-port"), `${port}\n`);
+
+      const refused = runScript(
+        ["--start", "--host-id", "host-test", "--data-dir", dataDir],
+        fixture,
+      );
+
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain(
+        "Refusing an invalid or default daemon port.",
+      );
+    },
+  );
+
   it("stops and uninstalls an owned Linux service through installer flags", () => {
     const fixture = createFixture();
     mkdirSync(join(fixture.homeDir, ".bb-machines", "owned"), {

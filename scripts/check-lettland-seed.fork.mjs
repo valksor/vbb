@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,7 @@ export const MIT_COMPATIBLE_LICENSES = new Set([
 const COMMIT_SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const PLUGIN_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/u;
 const COLLECTION_MANIFEST_PATH = ".bb/plugins.json";
+const LOCKFILE_NAME = "package-lock.json";
 
 export function deriveManifestId(packageName) {
   const base = packageName.includes("/")
@@ -39,19 +40,64 @@ export function deriveManifestId(packageName) {
     .replace(/^-+|-+$/gu, "");
 }
 
+function tokenizeLicenseExpression(expression) {
+  const tokens = expression.match(/\(|\)|[^\s()]+/gu);
+  return tokens ?? [];
+}
+
 export function isMitCompatibleLicense(expression) {
   if (typeof expression !== "string") return false;
-  const alternatives = expression
-    .replace(/[()]/gu, " ")
-    .split(/\s+OR\s+/u)
-    .map((alternative) => alternative.trim())
-    .filter((alternative) => alternative.length > 0);
-  if (alternatives.length === 0) return false;
-  return alternatives.some((alternative) =>
-    alternative
-      .split(/\s+AND\s+/u)
-      .every((term) => MIT_COMPATIBLE_LICENSES.has(term.trim())),
-  );
+  const tokens = tokenizeLicenseExpression(expression);
+  let position = 0;
+  const malformed = Symbol("malformed");
+
+  function parseTerm() {
+    const token = tokens[position];
+    if (token === undefined || token === ")" || token === "AND" || token === "OR" || token === "WITH") {
+      throw malformed;
+    }
+    position += 1;
+    if (token === "(") {
+      const value = parseOr();
+      if (tokens[position] !== ")") throw malformed;
+      position += 1;
+      return value;
+    }
+    if (tokens[position] === "WITH") {
+      position += 1;
+      if (tokens[position] === undefined) throw malformed;
+      position += 1;
+    }
+    return MIT_COMPATIBLE_LICENSES.has(token);
+  }
+
+  function parseAnd() {
+    let value = parseTerm();
+    while (tokens[position] === "AND") {
+      position += 1;
+      const next = parseTerm();
+      value = value && next;
+    }
+    return value;
+  }
+
+  function parseOr() {
+    let value = parseAnd();
+    while (tokens[position] === "OR") {
+      position += 1;
+      const next = parseAnd();
+      value = value || next;
+    }
+    return value;
+  }
+
+  try {
+    const value = parseOr();
+    return position === tokens.length && value;
+  } catch (error) {
+    if (error === malformed) return false;
+    throw error;
+  }
 }
 
 export function parseSeedList(raw) {
@@ -120,11 +166,17 @@ export function checkCheckout(checkout, list) {
       };
     }
     try {
+      const directory = pluginDirectory(checkout, entry);
       const pkg = readJson(
-        join(pluginDirectory(checkout, entry), "package.json"),
+        join(directory, "package.json"),
         `${entry.source}/package.json`,
       );
       const problems = [];
+      if (!existsSync(join(directory, LOCKFILE_NAME))) {
+        problems.push(
+          `no ${LOCKFILE_NAME} at ${entry.source} (the server runs npm install, so its dependencies would float past the pinned commit)`,
+        );
+      }
       const id =
         typeof pkg.name === "string" ? deriveManifestId(pkg.name) : null;
       if (id !== name) {

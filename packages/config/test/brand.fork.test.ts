@@ -82,6 +82,18 @@ describe("brand names", () => {
     for (const line of BRAND_APP_USAGE_LINES) {
       expect(help).toContain(`  ${line}\n`);
     }
+    for (const line of [
+      "vbb client run-command <on|off>",
+      "vbb client ssh-target list [--json]",
+      "vbb client ssh-target remove <server-origin> [--host-id <id>]",
+      "vbb config list",
+      "vbb config unset <key>",
+      "vbb env list",
+      "vbb env unset <key>",
+    ]) {
+      expect(help).toContain(`  ${line}\n`);
+    }
+    expect(help).toMatch(/^ {2}vbb \[--data-dir <path>\] .*$/mu);
     expect(BRAND_APP_COMMAND_NAMES).toEqual([
       "start",
       "stop",
@@ -144,6 +156,46 @@ describe("isVbbCliPath", () => {
     expect(isVbbCliPath(official)).toBe(false);
     expect(isVbbCliPath(ours)).toBe(true);
     expect(isVbbCliPath(join(dir, "missing", "bb"))).toBe(false);
+  });
+
+  it("rejects a launcher carrying official bb's marker even with a vbb file beside it", async () => {
+    const dir = await tempDir();
+    await mkdir(join(dir, "shared"), { recursive: true });
+    const official = join(dir, "shared", "bb");
+    await writeFile(
+      official,
+      `#!/bin/sh\n# Written by bb: runs the bb command of the bb installed on this computer.\nexec bb-real "$@"\n`,
+    );
+    await chmod(official, 0o755);
+    await writeFile(join(dir, "shared", "vbb"), "");
+    const ours = join(dir, "shared", "ours");
+    await writeFile(ours, `#!/bin/sh\n# ${BRAND_CLI_LAUNCHER_MARKER}\n`);
+
+    expect(isVbbCliPath(official)).toBe(false);
+    expect(isVbbCliPath(ours)).toBe(true);
+  });
+
+  it("rejects a link whose target carries official bb's marker", async () => {
+    const dir = await tempDir();
+    await mkdir(join(dir, "install"), { recursive: true });
+    await writeFile(
+      join(dir, "install", "bb"),
+      "# Written by bb: runs the bb command of the bb installed on this computer.\n",
+    );
+    await writeFile(join(dir, "install", "vbb"), "");
+    await mkdir(join(dir, "links"), { recursive: true });
+    await writeFile(join(dir, "links", "vbb"), "");
+    await symlink(join(dir, "install", "bb"), join(dir, "links", "bb"));
+
+    expect(isVbbCliPath(join(dir, "links", "bb"))).toBe(false);
+  });
+
+  it("ignores a path that names a directory, even with a vbb file beside it", async () => {
+    const dir = await tempDir();
+    await mkdir(join(dir, "shared", "bb-dir"), { recursive: true });
+    await writeFile(join(dir, "shared", "vbb"), "");
+
+    expect(isVbbCliPath(join(dir, "shared", "bb-dir"))).toBe(false);
   });
 
   it("follows a link to the real file", async () => {

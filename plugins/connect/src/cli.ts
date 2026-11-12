@@ -15,6 +15,8 @@ import {
 } from "bb-plugin-bb-account/src/client.js";
 import { accountErrorCode } from "bb-plugin-bb-account/src/schemas.js";
 import type { HostedConnectApi } from "./hosted.js";
+import { ACCOUNT_LOGIN_COMMAND, ACCOUNT_STATUS_COMMAND } from "./brand-cli.fork.js";
+import { CONNECT_HOSTED_NOTICE } from "./hosted-notice.fork.js";
 import type { ShareHostResolver } from "./hosts.js";
 import { MachineCodeError } from "./machine-code.js";
 import type { RemoteAccessSwitch } from "./rpc.js";
@@ -58,9 +60,9 @@ const PAIR_ERROR_TEXT: Record<string, string> = {
   unauthorized:
     "getbb.app rejected the new pairing — get a new code from the getbb.app dashboard and try again",
   profile_unavailable:
-    "this bb saved the pairing, but getbb.app didn't return your account yet — bb keeps retrying, and remote access starts once it does (see `bb account status`)",
+    `this bb saved the pairing, but getbb.app didn't return your account yet — bb keeps retrying, and remote access starts once it does (see \`${ACCOUNT_STATUS_COMMAND}\`)`,
   superseded:
-    "another sign-in or a sign-out replaced this one — run `bb account status` to see which account this bb uses",
+    `another sign-in or a sign-out replaced this one — run \`${ACCOUNT_STATUS_COMMAND}\` to see which account this bb uses`,
 };
 
 function shareLine(share: ShareListing): string {
@@ -73,7 +75,7 @@ function shareLine(share: ShareListing): string {
 
 function formatStatus(status: ConnectStatus): string {
   if (!status.paired) {
-    return "Not signed in to a bb account\nRun `bb account status` to see why, or `bb account login` to sign in; remote access starts once the account is ready.";
+    return `Not signed in to a bb account\nRun \`${ACCOUNT_STATUS_COMMAND}\` to see why, or \`${ACCOUNT_LOGIN_COMMAND}\` to sign in; remote access starts once the account is ready.`;
   }
   if (!status.enabled) {
     return `${status.handle}  ${status.url}  off\nRemote access is off. Run \`bb connect on\` to turn it back on.`;
@@ -225,7 +227,8 @@ export function registerConnectCli(args: {
             exitCode: 0,
             stdout:
               `Paired as ${status.handle} — reachable at ${status.url}\n` +
-              "This bb is signed in to your bb account (see `bb account status`); the server holds the tunnel while bb is running.\n",
+              `This bb is signed in to your bb account (see \`${ACCOUNT_STATUS_COMMAND}\`); the server holds the tunnel while bb is running.\n` +
+              `${CONNECT_HOSTED_NOTICE}\n`,
           };
         },
       }),

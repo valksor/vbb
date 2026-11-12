@@ -21,7 +21,7 @@ const program = new Command();
 
 program
   .name(BRAND_CLI)
-  .description("BB CLI - manage your AI coding agents")
+  .description(`${BRAND_CLI} CLI - manage your AI coding agents`)
   .enablePositionalOptions()
   .exitOverride()
   .showSuggestionAfterError(false)

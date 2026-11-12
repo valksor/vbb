@@ -2520,6 +2520,26 @@ describe("connect CLI", () => {
     });
   });
 
+  it("`bb connect --code` says who runs accounts and Connect, in text but not in JSON", async () => {
+    const { harness } = await loadCli();
+    account.redeem = () => TEST_ACCOUNT;
+
+    const text = await harness.runCli(["--code", "ABCD"]);
+    expect(text.exitCode).toBe(0);
+    expect(text.stdout).toContain(
+      "Accounts and Connect are run by the bb project at getbb.app.\n",
+    );
+    expect(text.stdout).toContain("(see `vbb account status`)");
+    expect(text.stdout).not.toContain("`bb account status`");
+
+    const json = await harness.runCli(["--code", "ABCD", "--json"]);
+    expect(JSON.parse(json.stdout ?? "")).toMatchObject({ paired: true });
+    expect(json.stdout).not.toContain("run by the bb project");
+
+    const help = await harness.runCli([]);
+    expect(help.stdout).not.toContain("run by the bb project");
+  });
+
   it("`bb connect --code` turns remote access back on", async () => {
     const { harness } = await loadCli();
     await harness.runCli(["off"]);
@@ -2565,6 +2585,8 @@ describe("connect CLI", () => {
       "saved the pairing, but getbb.app didn't return your account yet",
     );
     expect(result.stderr).not.toContain("profile_unavailable\n");
+    expect(result.stderr).toContain("(see `vbb account status`)");
+    expect(result.stderr).not.toContain("`bb account status`");
     const status = await harness.runCli(["status", "--json"]);
     expect(JSON.parse(status.stdout ?? "")).toMatchObject({ enabled: true });
   });
@@ -2583,6 +2605,10 @@ describe("connect CLI", () => {
     const before = await harness.runCli(["status"]);
     expect(before.exitCode).toBe(0);
     expect(before.stdout).toContain("Not signed in to a bb account");
+    expect(before.stdout).toContain(
+      "Run `vbb account status` to see why, or `vbb account login` to sign in",
+    );
+    expect(before.stdout).not.toContain("`bb account");
 
     await signIn(current);
     const off = await harness.runCli(["off"]);

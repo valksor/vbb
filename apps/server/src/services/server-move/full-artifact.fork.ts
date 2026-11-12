@@ -3,11 +3,25 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import {
+  ARTIFACT_LICENSE_FILES,
   ARTIFACT_PACKAGE_NAME,
   rewritePackageJsonForArtifact,
 } from "../install/bb-app-artifact.fork.js";
 
 const packageJsonRecordSchema = z.record(z.string(), z.unknown());
+const filesSchema = z.array(z.string());
+
+function filesWithLicenseFiles(files: unknown): string[] | null {
+  const parsed = filesSchema.safeParse(files);
+  if (!parsed.success) return null;
+  const missing = ARTIFACT_LICENSE_FILES.filter(
+    (name) => !parsed.data.includes(name),
+  );
+  if (missing.length === 0) return null;
+  const included = parsed.data.filter((entry) => !entry.startsWith("!"));
+  const excluded = parsed.data.filter((entry) => entry.startsWith("!"));
+  return [...included, ...missing, ...excluded];
+}
 
 export async function withArtifactNamedRoot<T>(args: {
   cacheDir: string;
@@ -17,7 +31,9 @@ export async function withArtifactNamedRoot<T>(args: {
   const packageJson = packageJsonRecordSchema.parse(
     JSON.parse(await readFile(join(args.root, "package.json"), "utf8")),
   );
-  if (packageJson.name === ARTIFACT_PACKAGE_NAME) {
+  const alreadyNamed = packageJson.name === ARTIFACT_PACKAGE_NAME;
+  const listed = filesWithLicenseFiles(packageJson.files);
+  if (alreadyNamed && listed === null) {
     return args.run(args.root);
   }
   const packRoot = await mkdtemp(join(args.cacheDir, "full-pack-"));
@@ -27,9 +43,12 @@ export async function withArtifactNamedRoot<T>(args: {
       mode: fsConstants.COPYFILE_FICLONE,
       recursive: true,
     });
+    const rewritten = alreadyNamed
+      ? packageJson
+      : rewritePackageJsonForArtifact(packageJson);
     await writeFile(
       join(packRoot, "package.json"),
-      `${JSON.stringify(rewritePackageJsonForArtifact(packageJson), null, 2)}\n`,
+      `${JSON.stringify(listed === null ? rewritten : { ...rewritten, files: listed }, null, 2)}\n`,
     );
     return await args.run(packRoot);
   } finally {

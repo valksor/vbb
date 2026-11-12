@@ -1185,3 +1185,28 @@ jobs:
 
       - name: Check the lettland seed list at its pinned commit
         run: node scripts/check-lettland-seed.fork.mjs
+
+  fork-scripts:
+    name: Fork script tests
+    runs-on: ${{ github.repository == 'valksor/vbb' && 'ubuntu-24.04' || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup workspace tools
+        uses: ./.github/actions/setup-workspace-tools
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          pnpm-version: ${{ env.PNPM_VERSION }}
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bash .github/actions/setup-workspace/install-dependencies.sh
+
+      - name: Run the fork script tests
+        run: pnpm exec turbo run //#test:fork-pure --output-logs=new-only

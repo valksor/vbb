@@ -86,7 +86,7 @@ export function setupCommandOutputTestEnvironment(): void {
     });
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
-        new Response(JSON.stringify({ ok: true }), {
+        new Response(JSON.stringify({ ok: true, product: "vbb" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),

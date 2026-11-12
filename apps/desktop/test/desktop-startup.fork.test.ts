@@ -1,10 +1,12 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDesktopDbBackupWatcher,
   formatDesktopPortConflict,
+  refuseWhenAnotherServerUsesDataDir,
   refuseWhenDaemonPortHeldByOthers,
 } from "../src/desktop-startup.fork.js";
 import { NOT_VBB_PROBE_REASON } from "../src/server-probe.js";
@@ -20,7 +22,9 @@ async function makeDataDir(): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(
-    directories.splice(0).map((dir) => rm(dir, { force: true, recursive: true })),
+    directories
+      .splice(0)
+      .map((dir) => rm(dir, { force: true, recursive: true })),
   );
 });
 
@@ -35,16 +39,13 @@ function depsFor(overrides: Partial<HostDaemonPortDeps>): HostDaemonPortDeps {
 }
 
 describe("formatDesktopPortConflict", () => {
-  it("tells the user to quit official bb first, with the port", () => {
+  it("names the port and how to find the process, not a product", () => {
     expect(
-      formatDesktopPortConflict(
-        "http://127.0.0.1:38886",
-        NOT_VBB_PROBE_REASON,
-      ),
+      formatDesktopPortConflict("http://127.0.0.1:38886", NOT_VBB_PROBE_REASON),
     ).toEqual({
       details:
-        "Another server (official bb or an older build) is running on port 38886. Quit it first. /health does not report product vbb.",
-      title: "Quit official bb first (port 38886)",
+        "Another process on port 38886 is not a vbb server (find it with `lsof -nP -iTCP:38886 -sTCP:LISTEN`). Stop it first. /health does not report product vbb.",
+      title: "Another process is using port 38886",
     });
   });
 });
@@ -91,7 +92,7 @@ describe("refuseWhenDaemonPortHeldByOthers", () => {
       }),
     });
 
-    expect(refusal?.title).toBe("Quit official bb first");
+    expect(refusal?.title).toBe("Host daemon port 38887 is in use");
     expect(refusal?.details).toContain("PID 4321");
     expect(refusal?.details).toContain("port 38887");
     expect(stopVerified).not.toHaveBeenCalled();
@@ -104,6 +105,7 @@ describe("refuseWhenDaemonPortHeldByOthers", () => {
       join(dataDir, "vbb", "host-daemon.json"),
       JSON.stringify({
         entryPath: "/opt/vbb/host-daemon/dist/index.js",
+        launcherPid: 888,
         pid: 777,
         startedAt: "2026-11-01T10:00:00.000Z",
       }),
@@ -117,6 +119,8 @@ describe("refuseWhenDaemonPortHeldByOthers", () => {
         deps: depsFor({
           findPortHolderPid: async () => 777,
           isPortHeld: async () => true,
+          isProcessRunning: () => false,
+          readRuntimeFile: async () => null,
           stopVerified,
         }),
       }),
@@ -127,6 +131,122 @@ describe("refuseWhenDaemonPortHeldByOthers", () => {
         verifyTokens: ["/opt/vbb/host-daemon/dist/index.js"],
       }),
     );
+  });
+
+  async function writeDaemonRecord(
+    dataDir: string,
+    launcherPid: number,
+  ): Promise<void> {
+    await mkdir(join(dataDir, "vbb"), { recursive: true });
+    await writeFile(
+      join(dataDir, "vbb", "host-daemon.json"),
+      JSON.stringify({
+        entryPath: "/opt/vbb/host-daemon/dist/index.js",
+        launcherPid,
+        pid: 777,
+        startedAt: "2026-11-01T10:00:00.000Z",
+      }),
+    );
+  }
+
+  const runtimeRecord = {
+    entryPath: "/opt/vbb/dist/vbb.js",
+    pid: 4242,
+    serverUrl: "http://127.0.0.1:38896",
+    startedAt: "2026-11-01T10:00:00.000Z",
+    surface: "web",
+    version: "1.0.0",
+  };
+
+  it("refuses to stop a recorded daemon whose launcher is still running, and stops it once the launcher is gone", async () => {
+    const dataDir = await makeDataDir();
+    await writeDaemonRecord(dataDir, 888);
+    const stopVerified = vi.fn().mockResolvedValue({ kind: "stopped" });
+    const deps = (launcherRunning: boolean): HostDaemonPortDeps =>
+      depsFor({
+        findPortHolderPid: async () => 777,
+        isPortHeld: async () => true,
+        isProcessRunning: (pid) => launcherRunning && pid === 888,
+        readRuntimeFile: async () => null,
+        stopVerified,
+      });
+
+    const refusal = await refuseWhenDaemonPortHeldByOthers({
+      daemonPort: 38_887,
+      dataDir,
+      deps: deps(true),
+    });
+    expect(refusal?.details).toContain("PID 888");
+    expect(stopVerified).not.toHaveBeenCalled();
+
+    await expect(
+      refuseWhenDaemonPortHeldByOthers({
+        daemonPort: 38_887,
+        dataDir,
+        deps: deps(false),
+      }),
+    ).resolves.toBeNull();
+    expect(stopVerified).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the daemon alone while a live launcher holds the runtime record, and stops it when that launcher is gone", async () => {
+    const dataDir = await makeDataDir();
+    await writeDaemonRecord(dataDir, 4242);
+    const stopVerified = vi.fn().mockResolvedValue({ kind: "stopped" });
+    const deps = (launcherRunning: boolean): HostDaemonPortDeps =>
+      depsFor({
+        findPortHolderPid: async () => 777,
+        isPortHeld: async () => true,
+        isProcessRunning: () => launcherRunning,
+        readRuntimeFile: async () => runtimeRecord,
+        stopVerified,
+      });
+
+    await expect(
+      refuseWhenDaemonPortHeldByOthers({
+        daemonPort: 38_887,
+        dataDir,
+        deps: deps(true),
+      }),
+    ).resolves.toBeNull();
+    expect(stopVerified).not.toHaveBeenCalled();
+
+    await expect(
+      refuseWhenDaemonPortHeldByOthers({
+        daemonPort: 38_887,
+        dataDir,
+        deps: deps(false),
+      }),
+    ).resolves.toBeNull();
+    expect(stopVerified).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refuse a held daemon port on a moved computer served by a machine service", async () => {
+    const dataDir = await makeDataDir();
+    const stopVerified = vi.fn();
+    const held = {
+      findPortHolderPid: async () => 4321,
+      isPortHeld: async () => true,
+      stopVerified,
+    };
+
+    await expect(
+      refuseWhenDaemonPortHeldByOthers({
+        daemonPort: 38_887,
+        dataDir,
+        deps: depsFor({ ...held, hasMovedMachineService: async () => true }),
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      refuseWhenDaemonPortHeldByOthers({
+        daemonPort: 38_887,
+        dataDir,
+        deps: depsFor({ ...held, hasMovedMachineService: async () => false }),
+      }),
+    ).resolves.toMatchObject({
+      title: "Host daemon port 38887 is in use",
+    });
+    expect(stopVerified).not.toHaveBeenCalled();
   });
 
   it("skips the check when the data dir or port is unknown", async () => {
@@ -187,5 +307,33 @@ describe("createDesktopDbBackupWatcher", () => {
     });
 
     expect(watcher?.()).toBeNull();
+  });
+});
+
+describe("refuseWhenAnotherServerUsesDataDir", () => {
+  it("shows a static error naming the data directory while a server holds it", async () => {
+    const dataDir = await makeDataDir();
+    await mkdir(join(dataDir, "admin"), { mode: 0o700, recursive: true });
+    const holder = createServer();
+    await new Promise<void>((resolve) =>
+      holder.listen(join(dataDir, "admin", "maintenance.sock"), resolve),
+    );
+    try {
+      expect(await refuseWhenAnotherServerUsesDataDir(dataDir)).toEqual({
+        details: `Another server is using this data directory (${dataDir}). Quit it first, then start vbb.`,
+        title: "Another server is using this data directory",
+      });
+    } finally {
+      await new Promise((resolve) => holder.close(resolve));
+    }
+  });
+
+  it("lets a missing, stale, or unknown data directory start", async () => {
+    const dataDir = await makeDataDir();
+    expect(await refuseWhenAnotherServerUsesDataDir(dataDir)).toBeNull();
+    await mkdir(join(dataDir, "admin"), { mode: 0o700, recursive: true });
+    await writeFile(join(dataDir, "admin", "maintenance.sock"), "");
+    expect(await refuseWhenAnotherServerUsesDataDir(dataDir)).toBeNull();
+    expect(await refuseWhenAnotherServerUsesDataDir(null)).toBeNull();
   });
 });

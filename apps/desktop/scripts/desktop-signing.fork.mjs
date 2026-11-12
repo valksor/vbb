@@ -11,6 +11,7 @@ const MAC_SIGNING_KEYS = [
   "APPLE_TEAM_ID",
 ];
 const WINDOWS_SIGNING_KEYS = ["WIN_CSC_LINK", "WIN_CSC_KEY_PASSWORD"];
+const DEVELOPER_ID_AUTHORITY = /^Authority=Developer ID Application:/mu;
 
 function keysPresent(env, keys) {
   return keys.every(
@@ -73,6 +74,18 @@ export async function verifyBuiltDesktopSignature({
         : run("signtool", ["verify", "/pa", artifact]);
     if (result.status !== 0) {
       failures.push(`${artifact}: ${result.output}`);
+      continue;
+    }
+    if (platform === "darwin") {
+      const details = run("codesign", ["-dv", "--verbose=4", artifact]);
+      if (
+        details.status !== 0 ||
+        !DEVELOPER_ID_AUTHORITY.test(details.output)
+      ) {
+        failures.push(
+          `${artifact}: the signature does not chain to a Developer ID Application certificate (an ad hoc or self-signed build verifies but cannot auto-update)\n${details.output}`,
+        );
+      }
     }
   }
   return failures;

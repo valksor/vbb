@@ -1,3 +1,4 @@
+import { resolveCliDefaultServerUrl } from "./cli-server-url.fork.js";
 import { resolveEnvLoader, type EnvLoaderArgs } from "./env.js";
 import { loadHostDaemonPortValue } from "./ports.js";
 import {
@@ -38,7 +39,10 @@ export function loadCliConfig(args: LoadCliConfigArgs = {}): CliConfig {
           env: loader.env,
           homeDir: loader.context.homeDir,
           mode: loader.mode,
-          serverUrl: DEFAULT_CLI_SERVER_URL,
+          serverUrl: resolveCliDefaultServerUrl(
+            { ...args, variables: loader.env },
+            DEFAULT_CLI_SERVER_URL,
+          ),
         });
 
   return {

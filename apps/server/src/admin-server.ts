@@ -1,3 +1,4 @@
+import { adminSocketAnswers } from "@bb/config/admin-socket-fork";
 import { createAdaptorServer, type ServerType } from "@hono/node-server";
 import {
   resolveAdminSocketPaths,
@@ -22,7 +23,6 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { connect } from "node:net";
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import type { WorkQuiesceService } from "./services/system/work-quiesce.js";
@@ -253,22 +253,9 @@ async function removeStaleSocket(socketPath: string): Promise<void> {
   ) {
     throw new Error("admin socket must be owned by the service user");
   }
-  await new Promise<void>((resolve, reject) => {
-    const socket = withUnixSocketAddress(socketPath, (address) =>
-      connect(address),
-    );
-    socket.once("connect", () => {
-      socket.destroy();
-      reject(new Error(`admin socket is already active at ${socketPath}`));
-    });
-    socket.once("error", (error: NodeJS.ErrnoException) => {
-      if (error.code === "ECONNREFUSED" || error.code === "ENOENT") {
-        resolve();
-        return;
-      }
-      reject(error);
-    });
-  });
+  if (await adminSocketAnswers(socketPath)) {
+    throw new Error(`admin socket is already active at ${socketPath}`);
+  }
   if (!existsSync(socketPath)) return;
   const current = lstatSync(socketPath);
   if (!sameFileIdentity(initial, current)) {

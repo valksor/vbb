@@ -3,9 +3,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import lockfile from "proper-lockfile";
+import { BRAND_DAEMON_LOCK_FILE_NAME } from "@bb/config/brand";
 import { isFsErrorWithCode } from "./fs-errors.js";
 
-export const DAEMON_LOCK_FILE_NAME = "daemon.lock";
+export const DAEMON_LOCK_FILE_NAME = BRAND_DAEMON_LOCK_FILE_NAME;
 
 const DAEMON_LOCK_STALE_MS = 10_000;
 const DAEMON_LOCK_RETRY_INTERVAL_MS = 1_000;

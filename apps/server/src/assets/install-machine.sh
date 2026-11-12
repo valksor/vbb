@@ -108,9 +108,47 @@ service_has_vbb_marker() {
   grep -F -e '<key>BB_PRODUCT</key><string>vbb</string>' -e 'Environment="BB_PRODUCT=vbb"' "$1" >/dev/null 2>&1
 }
 
+xml_escape() {
+  printf '%s' "$1" | sed \
+    -e 's/&/\&amp;/g' \
+    -e 's/</\&lt;/g' \
+    -e 's/>/\&gt;/g' \
+    -e 's/"/\&quot;/g' \
+    -e "s/'/\\\&apos;/g"
+}
+
+systemd_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g'
+}
+
 refuse_unmarked_service() {
   fail_step "A machine service vbb did not write (official bb or an older build) uses this data dir ($1). Remove it there first, or use a separate data dir."
+  case "${2:-}" in
+    '') ;;
+    *.plist) detail "Remove it with: launchctl bootout gui/$(id -u) '$2' && rm '$2'" >&2 ;;
+    *) detail "Remove it with: systemctl $systemd_scope disable --now '${2##*/}' && rm '$2'" >&2 ;;
+  esac
   exit 1
+}
+
+refuse_unmarked_service_before_write() {
+  preflight_escaped_data_dir=$(xml_escape "$data_dir")
+  if [ "$platform" = darwin ]; then
+    for preflight_file in "$HOME/Library/LaunchAgents"/app.getbb.host-daemon.*.plist; do
+      [ -e "$preflight_file" ] || continue
+      grep -F -- "<key>BB_DATA_DIR</key><string>$preflight_escaped_data_dir</string>" "$preflight_file" >/dev/null 2>&1 || continue
+      service_has_vbb_marker "$preflight_file" || refuse_unmarked_service "$data_dir" "$preflight_file"
+    done
+    return 0
+  fi
+  preflight_escaped_data_dir=$(systemd_escape "$data_dir")
+  preflight_dir="$HOME/.config/systemd/user"
+  if [ "$systemd_scope" = --system ]; then preflight_dir="$data_dir/systemd"; fi
+  for preflight_file in "$preflight_dir/bb-host-daemon-$service_slug.service" "$preflight_dir/bb-host-daemon-$legacy_service_slug.service"; do
+    [ -f "$preflight_file" ] || continue
+    grep -F -- "Environment=\"BB_DATA_DIR=$preflight_escaped_data_dir\"" "$preflight_file" >/dev/null 2>&1 || continue
+    service_has_vbb_marker "$preflight_file" || refuse_unmarked_service "$data_dir" "$preflight_file"
+  done
 }
 
 ready_row() {
@@ -168,7 +206,7 @@ run_lifecycle() {
   server_url=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).serverUrl)' "$installation")
   host_daemon_port=$(sed -n '1p' "$data_dir/host-daemon-port")
   case "$host_daemon_port" in *[!0-9]*|'') fail_step "Refusing an invalid daemon port."; exit 1 ;; esac
-  if [ "$host_daemon_port" -lt 1024 ] || [ "$host_daemon_port" -gt 65535 ] || [ "$host_daemon_port" -eq 38886 ] || [ "$host_daemon_port" -eq 38887 ]; then
+  if [ "$host_daemon_port" -lt 1024 ] || [ "$host_daemon_port" -gt 65535 ] || [ "$host_daemon_port" -eq 38886 ] || [ "$host_daemon_port" -eq 38887 ] || [ "$host_daemon_port" -eq 38986 ] || [ "$host_daemon_port" -eq 38987 ]; then
     fail_step "Refusing an invalid or default daemon port."
     exit 1
   fi
@@ -245,7 +283,7 @@ run_lifecycle() {
         process.exit(1);
       }
     ' "$service_file" || { fail_step "Machine service belongs to another installation."; exit 1; }
-    service_has_vbb_marker "$service_file" || refuse_unmarked_service "$data_dir"
+    service_has_vbb_marker "$service_file" || refuse_unmarked_service "$data_dir" "$service_file"
   fi
   daemon_matches() {
     node -e '
@@ -561,6 +599,7 @@ else
     exit 1
   fi
 fi
+refuse_unmarked_service_before_write
 mkdir -p "$HOME/.local/bin"
 if [ ! -e "$HOME/.local/bin/vbb" ] && [ ! -L "$HOME/.local/bin/vbb" ]; then
   shim_file=$(mktemp "$HOME/.local/bin/.vbb-machine.XXXXXX")
@@ -1055,19 +1094,6 @@ rm -f "$data_dir/install-daemon.pid"
 
 active_step "Installing the persistent bb host daemon service"
 
-xml_escape() {
-  printf '%s' "$1" | sed \
-    -e 's/&/\&amp;/g' \
-    -e 's/</\&lt;/g' \
-    -e 's/>/\&gt;/g' \
-    -e 's/"/\&quot;/g' \
-    -e "s/'/\\\&apos;/g"
-}
-
-systemd_escape() {
-  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g'
-}
-
 if [ "$platform" = darwin ]; then
   service_dir="$HOME/Library/LaunchAgents"
   service_label="app.getbb.host-daemon.$service_slug"
@@ -1092,7 +1118,7 @@ if [ "$platform" = darwin ]; then
         fail_step "Refusing to replace a bb launch agent with an unexpected label: $existing_service_file"
         exit 1
       fi
-      service_has_vbb_marker "$existing_service_file" || refuse_unmarked_service "$data_dir"
+      service_has_vbb_marker "$existing_service_file" || refuse_unmarked_service "$data_dir" "$existing_service_file"
       launchctl bootout "gui/$(id -u)" "$existing_service_file" >/dev/null 2>&1 || true
       if launchctl print "gui/$(id -u)/$existing_service_label" >/dev/null 2>&1; then
         fail_step "Could not stop the existing bb launch agent $existing_service_label."
@@ -1109,7 +1135,7 @@ if [ "$platform" = darwin ]; then
   if [ -e "$service_file" ] && \
      grep -F -- "<key>BB_DATA_DIR</key><string>$escaped_data_dir</string>" "$service_file" >/dev/null 2>&1 && \
      ! service_has_vbb_marker "$service_file"; then
-    refuse_unmarked_service "$data_dir"
+    refuse_unmarked_service "$data_dir" "$service_file"
   fi
   cat >"$service_file" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -1149,7 +1175,7 @@ EOF
   fi
   if ! wait_for_daemon_connection "the launch agent"; then
     fail_step "The bb host-daemon launch agent started but did not connect to $server_url."
-    if [ -d "$data_dir/daemon.lock.lock" ]; then
+    if [ -d "$data_dir/daemon.lock.lock" ] || [ -d "$data_dir/vbb-daemon.lock.lock" ]; then
       detail "Another daemon may be using $data_dir. Check for another bb launch agent using this data directory." >&2
     fi
     detail "See $data_dir/logs/host-daemon-stdio.log for the startup error and $data_dir/logs/launchd.log for launch agent output." >&2
@@ -1191,14 +1217,14 @@ else
   if [ -f "$legacy_service_file" ] && \
      grep -F -- "--host-daemon-port \"$host_daemon_port\"" "$legacy_service_file" >/dev/null 2>&1 && \
      grep -F -- "Environment=\"BB_DATA_DIR=$escaped_data_dir\"" "$legacy_service_file" >/dev/null 2>&1; then
-    service_has_vbb_marker "$legacy_service_file" || refuse_unmarked_service "$data_dir"
+    service_has_vbb_marker "$legacy_service_file" || refuse_unmarked_service "$data_dir" "$legacy_service_file"
     systemctl "$systemd_scope" disable --now "$legacy_service_name.service" >/dev/null 2>&1 || true
     rm -f "$legacy_service_file"
   fi
   if [ -e "$service_file" ] && \
      grep -F -- "Environment=\"BB_DATA_DIR=$escaped_data_dir\"" "$service_file" >/dev/null 2>&1 && \
      ! service_has_vbb_marker "$service_file"; then
-    refuse_unmarked_service "$data_dir"
+    refuse_unmarked_service "$data_dir" "$service_file"
   fi
   cat >"$service_file" <<EOF
 [Unit]

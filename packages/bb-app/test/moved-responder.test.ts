@@ -128,7 +128,12 @@ describe("moved responder", () => {
       expect(response.headers["content-type"]).toBe(
         "application/json; charset=utf-8",
       );
-      expect(movedErrorBodySchema.parse(JSON.parse(response.body))).toEqual({
+      const { product, ...errorBody } = JSON.parse(response.body) as Record<
+        string,
+        unknown
+      >;
+      expect(product).toBe(path === "/health" ? "vbb" : undefined);
+      expect(movedErrorBodySchema.parse(errorBody)).toEqual({
         code: "server_moved",
         details: {
           movedAt: 1_757_000_000_000,

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   formatLettlandSeedStatePath,
   readLettlandSeedState,
+  writeLettlandSeedState,
   type LettlandSeedList,
 } from "@bb/config/lettland-seed";
 import {
@@ -368,6 +369,181 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
       const install = vi.spyOn(service, "install");
       await seed(list(second, ["alpha"]));
       expect(install).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("an interrupted or unreachable bump", () => {
+    const UNFETCHABLE_SHA = "0".repeat(40);
+
+    it("leaves the plugin and its enabled state unchanged when the new commit cannot be fetched", async () => {
+      const first = await commitCollection({ alpha: { version: "1.0.0" } });
+      await seed(list(first, ["alpha"]));
+      await service.setEnabled("alpha", true);
+      const remove = vi.spyOn(service, "remove");
+      const install = vi.spyOn(service, "install");
+
+      await seed(list(UNFETCHABLE_SHA, ["alpha"]));
+
+      expect(remove).not.toHaveBeenCalled();
+      expect(install).not.toHaveBeenCalled();
+      const alpha = getInstalledPlugin(db, "alpha");
+      expect(alpha?.source).toBe(sourceAt(first));
+      expect(alpha?.enabled).toBe(true);
+      const state = await readLettlandSeedState(dataDir);
+      expect(state.installed.alpha?.sha).toBe(first);
+      expect(state.bumping).toEqual({});
+      expect(state.transientFailures.alpha?.count).toBe(1);
+      expect(
+        messages.warn.filter((line) => line.includes("could not be fetched")),
+      ).toHaveLength(1);
+    });
+
+    it("bumps once the new commit can be fetched again", async () => {
+      const first = await commitCollection({ alpha: { version: "1.0.0" } });
+      await seed(list(first, ["alpha"]));
+      await service.setEnabled("alpha", true);
+      const second = await commitCollection({ alpha: { version: "2.0.0" } });
+      const offline = async () => {
+        throw new Error("network is unreachable");
+      };
+
+      await seedLettlandPlugins({
+        dataDir,
+        db,
+        fetchCommit: offline,
+        list: list(second, ["alpha"]),
+        logger: seedLogger,
+        now: () => clock,
+        plugins: service,
+        repositoryUrl: repoDir,
+        vbbVersion: "1.0.0",
+      });
+      expect(getInstalledPlugin(db, "alpha")?.source).toBe(sourceAt(first));
+
+      await seed(list(second, ["alpha"]));
+
+      const alpha = getInstalledPlugin(db, "alpha");
+      expect(alpha?.source).toBe(sourceAt(second));
+      expect(alpha?.enabled).toBe(true);
+      const state = await readLettlandSeedState(dataDir);
+      expect(state.transientFailures).toEqual({});
+      expect(state.bumping).toEqual({});
+    });
+
+    it("writes the bumping entry before it removes the plugin", async () => {
+      const first = await commitCollection({ alpha: { version: "1.0.0" } });
+      await seed(list(first, ["alpha"]));
+      await service.setEnabled("alpha", true);
+      const second = await commitCollection({ alpha: { version: "2.0.0" } });
+      let seenDuringRemove: unknown;
+      const originalRemove = service.remove.bind(service);
+      vi.spyOn(service, "remove").mockImplementation(async (id) => {
+        seenDuringRemove = (await readLettlandSeedState(dataDir)).bumping[id];
+        return originalRemove(id);
+      });
+
+      await seed(list(second, ["alpha"]));
+
+      expect(seenDuringRemove).toMatchObject({
+        previousEnabled: true,
+        previousSha: first,
+      });
+      expect((await readLettlandSeedState(dataDir)).bumping).toEqual({});
+    });
+
+    it("reinstalls with the recorded enabled state after a crash between remove and install", async () => {
+      const first = await commitCollection({ alpha: { version: "1.0.0" } });
+      await seed(list(first, ["alpha"]));
+      await service.setEnabled("alpha", true);
+      const second = await commitCollection({ alpha: { version: "2.0.0" } });
+      const state = await readLettlandSeedState(dataDir);
+      await writeLettlandSeedState(dataDir, {
+        ...state,
+        bumping: {
+          alpha: {
+            at: "2026-01-01T00:00:00.000Z",
+            previousEnabled: true,
+            previousSha: first,
+          },
+        },
+      });
+      await service.remove("alpha");
+      expect(getInstalledPlugin(db, "alpha")).toBeUndefined();
+
+      await seed(list(second, ["alpha"]));
+
+      const alpha = getInstalledPlugin(db, "alpha");
+      expect(alpha?.source).toBe(sourceAt(second));
+      expect(alpha?.enabled).toBe(true);
+      const after = await readLettlandSeedState(dataDir);
+      expect(after.bumping).toEqual({});
+      expect(after.installed.alpha?.sha).toBe(second);
+    });
+
+    it("retries an interrupted bump on every start, whatever the failed record says for this version", async () => {
+      const first = await commitCollection({ alpha: { version: "1.0.0" } });
+      await seed(list(first, ["alpha"]));
+      await service.setEnabled("alpha", true);
+      const second = await commitCollection({ alpha: { version: "2.0.0" } });
+      const state = await readLettlandSeedState(dataDir);
+      await writeLettlandSeedState(dataDir, {
+        ...state,
+        bumping: {
+          alpha: {
+            at: "2026-01-01T00:00:00.000Z",
+            previousEnabled: true,
+            previousSha: first,
+          },
+        },
+        failed: {
+          alpha: {
+            at: "2026-01-01T00:00:00.000Z",
+            reason: "could not be fetched",
+            vbbVersion: "1.0.0",
+          },
+        },
+      });
+      await service.remove("alpha");
+
+      await seed(list(second, ["alpha"]), { vbbVersion: "1.0.0" });
+
+      const alpha = getInstalledPlugin(db, "alpha");
+      expect(alpha?.source).toBe(sourceAt(second));
+      expect(alpha?.enabled).toBe(true);
+      const after = await readLettlandSeedState(dataDir);
+      expect(after.bumping).toEqual({});
+      expect(after.failed).toEqual({});
+    });
+
+    it("keeps a user removal removed after a completed bump", async () => {
+      const first = await commitCollection({ alpha: { version: "1.0.0" } });
+      await seed(list(first, ["alpha"]));
+      const second = await commitCollection({ alpha: { version: "2.0.0" } });
+      await seed(list(second, ["alpha"]));
+      expect((await readLettlandSeedState(dataDir)).bumping).toEqual({});
+      await service.remove("alpha");
+      const install = vi.spyOn(service, "install");
+
+      await seed(list(second, ["alpha"]));
+
+      expect(install).not.toHaveBeenCalled();
+      expect(getInstalledPlugin(db, "alpha")).toBeUndefined();
+    });
+
+    it("reads a state file written before the bumping field existed", async () => {
+      const first = await commitCollection({ alpha: { version: "1.0.0" } });
+      await seed(list(first, ["alpha"]));
+      const legacy = JSON.parse(await readFile(statePath(), "utf8")) as Record<
+        string,
+        unknown
+      >;
+      delete legacy.bumping;
+      await writeFile(statePath(), JSON.stringify(legacy));
+
+      const state = await readLettlandSeedState(dataDir);
+
+      expect(state.bumping).toEqual({});
+      expect(state.installed.alpha?.sha).toBe(first);
     });
   });
 

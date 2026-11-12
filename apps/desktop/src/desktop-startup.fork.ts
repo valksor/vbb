@@ -1,3 +1,4 @@
+import { findServerUsingDataDir } from "@bb/config/admin-socket-fork";
 import {
   createDbBackupWatcher,
   type DbBackupWatcherOptions,
@@ -38,7 +39,7 @@ export function formatDesktopPortConflict(
   }
   return {
     details: `${formatServerRefusal(port)} ${reason}.`,
-    title: `Quit official bb first (port ${String(port)})`,
+    title: `Another process is using port ${String(port)}`,
   };
 }
 
@@ -54,8 +55,23 @@ export async function refuseWhenDaemonPortHeldByOthers(
     ...(args.deps === undefined ? {} : { deps: args.deps }),
   });
   return check.kind === "refused"
-    ? { details: check.message, title: "Quit official bb first" }
+    ? {
+        details: check.message,
+        title: `Host daemon port ${String(args.daemonPort)} is in use`,
+      }
     : null;
+}
+
+export async function refuseWhenAnotherServerUsesDataDir(
+  dataDir: string | null,
+): Promise<PortConflictMessage | null> {
+  if (dataDir === null) {
+    return null;
+  }
+  const details = await findServerUsingDataDir(dataDir);
+  return details === null
+    ? null
+    : { details, title: "Another server is using this data directory" };
 }
 
 export function createDesktopDbBackupWatcher(

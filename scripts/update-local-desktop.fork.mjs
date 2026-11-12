@@ -16,9 +16,17 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { readLettlandSeedList } from "./lettland-seed-list.fork.mjs";
 import {
-  LEGACY_BB_LOCAL_BUNDLE_ID,
-  migrateLegacyBbLocal,
-} from "./legacy-bb-local-migration.fork.mjs";
+  BRAND_STATE_DIR_NAME,
+  DB_BACKUP_PROGRESS_FILE_NAME,
+  DEFAULT_SERVER_PORT,
+  UPDATE_PAUSE_OPERATION_PREFIX,
+  UPDATE_PAUSE_STATE_FILE_NAME,
+} from "./vbb-brand.fork.mjs";
+import {
+  assertVbbServer,
+  explicitBbCli,
+  vbbCliEnvironment,
+} from "./vbb-cli-environment.fork.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -38,9 +46,8 @@ const packagedApp = path.join(
   "vbb Local.app",
 );
 const installedApp = "/Applications/vbb Local.app";
-const legacyApp = "/Applications/bb Local.app";
 const localBundleId = "dev.vbb.desktop.local";
-export const installedBbLocalCli = path.join(
+export const installedVbbLocalCli = path.join(
   installedApp,
   "Contents",
   "Resources",
@@ -51,17 +58,12 @@ export const installedBbLocalCli = path.join(
   "dist",
   "vbb",
 );
-const officialProcessPattern = "^/Applications/bb\\.app/Contents/MacOS/bb( |$)";
-const localProcessPattern =
+export const localProcessPattern =
   "^/Applications/vbb Local\\.app/Contents/MacOS/vbb( |$)";
 export const localMainProcessPattern =
   "^/Applications/vbb Local\\.app/Contents/MacOS/vbb Local$";
-const localDaemonProcessPattern =
+export const localDaemonProcessPattern =
   "^/Applications/vbb Local\\.app/Contents/MacOS/vbb Local /Applications/vbb Local\\.app/Contents/Resources/app\\.asar\\.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle\\.mjs";
-const legacyMainProcessPattern =
-  "^/Applications/bb Local\\.app/Contents/MacOS/bb Local$";
-const legacyProcessPattern =
-  "^/Applications/bb Local\\.app/Contents/MacOS/bb( |$)";
 const lettlandSeed = await readLettlandSeedList(repoRoot);
 export const seededPluginNames = new Set(lettlandSeed.names);
 export const externalPluginCollections = [{ source: lettlandSeed.source }];
@@ -382,8 +384,8 @@ export async function resolveBbCli(
   environment = process.env,
   { applicationsRoot = "/Applications" } = {},
 ) {
-  const explicit = environment.BB_CLI?.trim();
-  if (explicit !== undefined && explicit !== "") {
+  const explicit = explicitBbCli(environment);
+  if (explicit !== undefined) {
     if (!path.isAbsolute(explicit)) {
       throw new Error(`BB_CLI is not an absolute path: ${explicit}`);
     }
@@ -504,6 +506,9 @@ export function installSignalHandlers() {
 export function run(command, args, options = {}) {
   const capture = options.capture === true;
   const environment = { ...process.env, ...options.env };
+  for (const key of Object.keys(environment)) {
+    if (environment[key] === undefined) delete environment[key];
+  }
   const result = spawnSync(command, args, {
     cwd: repoRoot,
     encoding: "utf8",
@@ -557,14 +562,138 @@ export async function waitForProcessExit(pattern, timeoutMs) {
   return false;
 }
 
+const DB_BACKUP_CHECK_INTERVAL_MS = 10_000;
+const BACKUP_STALLED_NOTE =
+  "the database backup before migrating stopped making progress";
+const DB_BACKUP_PROGRESS_KEYS = new Set([
+  "partialPath",
+  "phase",
+  "pid",
+  "targetBytes",
+]);
+
+async function readDbBackupProgress(dataDir) {
+  const progressPath = path.join(
+    dataDir,
+    BRAND_STATE_DIR_NAME,
+    DB_BACKUP_PROGRESS_FILE_NAME,
+  );
+  try {
+    const parsed = JSON.parse(await readFile(progressPath, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return null;
+    if (Array.isArray(parsed)) return null;
+    if (!Object.keys(parsed).every((key) => DB_BACKUP_PROGRESS_KEYS.has(key))) {
+      return null;
+    }
+    const { partialPath, pid, targetBytes } = parsed;
+    const phase = parsed.phase ?? "copying";
+    if (typeof partialPath !== "string" || partialPath === "") return null;
+    if (!Number.isInteger(pid) || pid <= 0) return null;
+    if (!Number.isInteger(targetBytes) || targetBytes < 0) return null;
+    if (phase !== "copying" && phase !== "verifying") return null;
+    return { partialPath, phase, pid, targetBytes };
+  } catch {
+    return null;
+  }
+}
+
+function isBackupProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readPartialBytes(partialPath) {
+  try {
+    return (await stat(partialPath)).size;
+  } catch {
+    return 0;
+  }
+}
+
+function createDbBackupWatcher(dataDir, stallLimitMs) {
+  let lastBytes = -1;
+  let lastGrowthAt = Date.now();
+  let observed = false;
+  let seenAlive = false;
+  return async () => {
+    const progress = await readDbBackupProgress(dataDir);
+    if (progress === null) {
+      const finished = observed;
+      observed = false;
+      return {
+        sample: finished ? "finished" : null,
+        message: null,
+        stalled: false,
+      };
+    }
+    if (!isBackupProcessAlive(progress.pid)) {
+      observed = false;
+      return { sample: null, message: null, stalled: seenAlive };
+    }
+    observed = true;
+    seenAlive = true;
+    if (progress.phase === "verifying") {
+      return {
+        sample: DB_BACKUP_CHECK_INTERVAL_MS,
+        message: "Verifying the database backup before migrating…",
+        stalled: false,
+      };
+    }
+    const bytes = await readPartialBytes(progress.partialPath);
+    if (bytes > lastBytes) {
+      lastBytes = bytes;
+      lastGrowthAt = Date.now();
+    } else if (Date.now() - lastGrowthAt >= stallLimitMs) {
+      observed = false;
+      return { sample: null, message: null, stalled: true };
+    }
+    const gigabytes = (value) => (value / 1e9).toFixed(1);
+    return {
+      sample: DB_BACKUP_CHECK_INTERVAL_MS,
+      message: `Backing up the database before migrating (${gigabytes(bytes)}/${gigabytes(progress.targetBytes)} GB)…`,
+      stalled: false,
+    };
+  };
+}
+
+function createDbBackupDeadline(timeoutMs, watcher) {
+  let deadline = Date.now() + timeoutMs;
+  let finishedSeen = false;
+  return async () => {
+    const { sample, message, stalled } = await watcher();
+    if (sample === "finished") finishedSeen = true;
+    if (Date.now() < deadline) return { expired: false, message, stalled };
+    if (finishedSeen) {
+      finishedSeen = false;
+      deadline = Date.now() + timeoutMs;
+      return { expired: false, message, stalled };
+    }
+    if (typeof sample === "number") {
+      deadline = Date.now() + sample;
+      return { expired: false, message, stalled };
+    }
+    return { expired: true, message, stalled };
+  };
+}
+
 export async function waitForLocalServerHealth(
   label,
   processPattern,
-  timeoutMs = 300_000,
+  { dataDir, timeoutMs = 300_000, backupStallLimitMs = 60_000 },
 ) {
-  const port = process.env.BB_SERVER_PORT ?? "38886";
+  const port = process.env.BB_SERVER_PORT ?? DEFAULT_SERVER_PORT;
   const url = `http://127.0.0.1:${port}/health`;
-  const deadline = Date.now() + timeoutMs;
+  const startedAt = Date.now();
+  const checkDeadline = createDbBackupDeadline(
+    timeoutMs,
+    createDbBackupWatcher(dataDir, backupStallLimitMs),
+  );
+  let backupMessage = null;
+  let backupStalled = false;
   let processObserved = false;
   let processChecks = 0;
   let nextProgressAt = Date.now() + 10_000;
@@ -579,9 +708,13 @@ export async function waitForLocalServerHealth(
     if (!processObserved && processChecks >= 100) {
       throw new Error(`${label} did not launch`);
     }
-    if (Date.now() >= deadline) {
+    const deadlineCheck = await checkDeadline();
+    backupMessage = deadlineCheck.message;
+    backupStalled = deadlineCheck.stalled;
+    if (deadlineCheck.expired) {
+      const stalledNote = backupStalled ? `; ${BACKUP_STALLED_NOTE}` : "";
       throw new Error(
-        `${label} did not become healthy at ${url} within ${Math.round(timeoutMs / 1000)} seconds`,
+        `${label} did not become healthy at ${url} within ${Math.round((Date.now() - startedAt) / 1000)} seconds${stalledNote}`,
       );
     }
     try {
@@ -604,7 +737,12 @@ export async function waitForLocalServerHealth(
     }
     if (Date.now() >= nextProgressAt) {
       console.log(
-        `Waiting for ${label} to become healthy; complete any macOS keychain prompt`,
+        backupMessage ??
+          `Waiting for ${label} to become healthy; ${
+            backupStalled
+              ? BACKUP_STALLED_NOTE
+              : "complete any macOS keychain prompt"
+          }`,
       );
       nextProgressAt = Date.now() + 10_000;
     }
@@ -612,31 +750,11 @@ export async function waitForLocalServerHealth(
   }
 }
 
-async function stopOfficialApp() {
-  if (matchingProcessIds(officialProcessPattern).length === 0) return;
-  run(
-    "/usr/bin/osascript",
-    ["-e", 'tell application id "dev.bb.desktop" to quit'],
-    { allowFailure: true, capture: true },
-  );
-  if (await waitForProcessExit(officialProcessPattern, 10_000)) return;
-  run("/usr/bin/pkill", ["-TERM", "-f", officialProcessPattern], {
-    allowFailure: true,
-  });
-  if (!(await waitForProcessExit(officialProcessPattern, 5_000))) {
-    throw new Error("official BB app did not stop");
-  }
-}
-
-async function ensureOfficialStopped(reason) {
-  if (matchingProcessIds(officialProcessPattern).length === 0) return;
-  console.warn(`Official bb.app is running; stopping it (${reason})`);
-  await stopOfficialApp();
-}
-
 async function startLocalApp() {
   run("/usr/bin/open", ["-na", installedApp]);
-  await waitForLocalServerHealth("vbb Local app", localMainProcessPattern);
+  await waitForLocalServerHealth("vbb Local app", localMainProcessPattern, {
+    dataDir: resolveDataDir(),
+  });
 }
 
 async function ensureLocalAppRunning() {
@@ -644,7 +762,9 @@ async function ensureLocalAppRunning() {
     await startLocalApp();
     return;
   }
-  await waitForLocalServerHealth("vbb Local app", localMainProcessPattern);
+  await waitForLocalServerHealth("vbb Local app", localMainProcessPattern, {
+    dataDir: resolveDataDir(),
+  });
 }
 
 async function terminateProcesses(pattern, label) {
@@ -665,28 +785,6 @@ async function stopLocalApp() {
   }
   await terminateProcesses(localProcessPattern, "vbb Local");
   await terminateProcesses(localDaemonProcessPattern, "vbb Local host daemon");
-}
-
-async function stopLegacyBbLocal() {
-  if (matchingProcessIds(legacyMainProcessPattern).length > 0) {
-    run(
-      "/usr/bin/osascript",
-      ["-e", `tell application id "${LEGACY_BB_LOCAL_BUNDLE_ID}" to quit`],
-      { allowFailure: true, capture: true },
-    );
-  }
-  await terminateProcesses(legacyProcessPattern, "bb Local");
-}
-
-async function migrateLegacyBbLocalApp(dataDir) {
-  return migrateLegacyBbLocal({
-    appBundle: legacyApp,
-    appSupportDir: path.join(os.homedir(), "Library", "Application Support"),
-    dataDir,
-    homeDir: os.homedir(),
-    quit: stopLegacyBbLocal,
-    toName: "vbb Local",
-  });
 }
 
 async function restoreBackupApp(backup) {
@@ -771,7 +869,7 @@ function countCommits(range) {
 
 function readPluginSource(cli, id) {
   const result = run(cli, ["plugin", "source", id, "--json"], {
-    env: { BB_CLI: cli },
+    env: vbbCliEnvironment(cli),
     allowFailure: true,
     capture: true,
   });
@@ -807,10 +905,67 @@ export async function ensurePluginServerAvailable({
   }
 }
 
+export function pluginHasStoredData(listed, settings) {
+  if ((listed?.schedules ?? []).length > 0) return true;
+  if (settings?.ok !== true) return true;
+  const schema = settings.schema ?? {};
+  return Object.entries(settings.values ?? {}).some(([key, value]) => {
+    const descriptor = schema[key];
+    if (descriptor?.secret === true) return value?.set === true;
+    return value !== descriptor?.default;
+  });
+}
+
+export function parsePluginSettingsJson(stdout, id) {
+  try {
+    return JSON.parse(stdout);
+  } catch (error) {
+    throw new Error(
+      `cannot parse \`vbb plugin config ${id} --json\` output: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+}
+
+const PLUGIN_NOT_RUNNING_PATTERN = /plugin is not running/u;
+
+export function createStoredDataReader({ execute, installed }) {
+  return (id) => {
+    const result = execute(["plugin", "config", id, "--json"]);
+    if (result.status === 0) {
+      return pluginHasStoredData(
+        installed.find((entry) => entry.id === id),
+        parsePluginSettingsJson(result.stdout, id),
+      )
+        ? "stored"
+        : "none";
+    }
+    let body = null;
+    try {
+      body = JSON.parse(result.stdout);
+    } catch {}
+    if (
+      result.status === 1 &&
+      body?.ok === false &&
+      typeof body.error === "string" &&
+      PLUGIN_NOT_RUNNING_PATTERN.test(body.error)
+    ) {
+      return "not-running";
+    }
+    const detail = [result.stdout, result.stderr]
+      .filter((value) => typeof value === "string" && value.trim() !== "")
+      .join("\n")
+      .trim();
+    throw new Error(
+      `\`vbb plugin config ${id} --json\` exited ${result.status}${detail === "" ? "" : `\n${detail}`}`,
+    );
+  };
+}
+
 export function syncCollectionPlugin(
   plugin,
   requested,
-  { command, readSource, enabled = true, log = console.log },
+  { command, readSource, storedData, enabled = true, log = console.log },
 ) {
   if (!seededPluginNames.has(plugin.plugin)) {
     log(`Plugin ${plugin.id} is not in the vbb seed list; left alone.`);
@@ -827,6 +982,19 @@ export function syncCollectionPlugin(
   }
   if (action === "current") {
     log(`Plugin ${plugin.id} is up to date.`);
+    return;
+  }
+  const stored = storedData(plugin.id);
+  if (stored === "not-running") {
+    log(
+      `Plugin ${plugin.id} is not running, so its stored data cannot be checked; the vbb server moves it to the pinned commit at its next start if it has none.`,
+    );
+    return;
+  }
+  if (stored === "stored") {
+    log(
+      `Plugin ${plugin.id} has stored settings, secrets, or schedules; left on its current commit because updating removes them.`,
+    );
     return;
   }
   command(["plugin", "remove", plugin.id]);
@@ -853,11 +1021,20 @@ export function syncCollectionPlugin(
   }
 }
 
-function syncExternalPlugin(cli, plugin, enabledById) {
+function syncExternalPlugin(cli, plugin, installed) {
   const readSource = (id) => readPluginSource(cli, id);
   syncCollectionPlugin(plugin, readSource(plugin.id), {
-    command: (args) => run(cli, args, { env: { BB_CLI: cli } }),
-    enabled: enabledById.get(plugin.id) ?? true,
+    command: (args) => run(cli, args, { env: vbbCliEnvironment(cli) }),
+    enabled: installed.find((entry) => entry.id === plugin.id)?.enabled ?? true,
+    storedData: createStoredDataReader({
+      execute: (args) =>
+        run(cli, args, {
+          allowFailure: true,
+          capture: true,
+          env: vbbCliEnvironment(cli),
+        }),
+      installed,
+    }),
     readSource,
   });
 }
@@ -878,7 +1055,7 @@ export function parseInstalledPlugins(stdout) {
 function readInstalledPlugins(cli) {
   return parseInstalledPlugins(
     run(cli, ["plugin", "list", "--json"], {
-      env: { BB_CLI: cli },
+      env: vbbCliEnvironment(cli),
       capture: true,
     }).stdout,
   );
@@ -895,7 +1072,7 @@ async function removeUnlistedCollectionPlugins(cli, collections, desired) {
     `Removing ${ids.length} external plugin(s) no longer in the collection manifest; their settings, secrets, and schedules are dropped: ${ids.join(", ")}`,
   );
   for (const id of ids) {
-    run(cli, ["plugin", "remove", id], { env: { BB_CLI: cli } });
+    run(cli, ["plugin", "remove", id], { env: vbbCliEnvironment(cli) });
     await checkpoint();
   }
 }
@@ -937,20 +1114,16 @@ async function installPackagedApp(backup = backupAppPath()) {
 
 export async function installAndActivateLocalApp({
   install = installPackagedApp,
-  migrateLegacy = async () => {},
   startLocal = startLocalApp,
-  stopOfficial = stopOfficialApp,
 } = {}) {
   await install();
-  await stopOfficial();
-  await migrateLegacy();
   await startLocal();
 }
 
 export function assertNotInsideBb(environment = process.env) {
   if (environment.BB_THREAD_ID || environment.BB_TERMINAL_SESSION_ID) {
     throw new Error(
-      "run the local desktop updater from Terminal or iTerm, not from inside vbb Local: it quits vbb Local, which would kill the updater while work is paused",
+      "run the local desktop updater from Terminal or iTerm, not from inside any bb thread: it quits vbb Local, and a thread's environment points at the server that runs the thread",
     );
   }
 }
@@ -980,7 +1153,7 @@ export function createMaintenanceClient(cli, dataDir, execute = run) {
       ["maintenance", "--data-dir", dataDir, "--json", ...args],
       {
         capture: true,
-        env: { BB_CLI: cli, BB_MAINTENANCE_OWNER_SECRET: undefined },
+        env: { ...vbbCliEnvironment(cli), BB_MAINTENANCE_OWNER_SECRET: undefined },
       },
     );
     try {
@@ -1020,7 +1193,7 @@ export function createMaintenanceClient(cli, dataDir, execute = run) {
 }
 
 export function updateStatePath(dataDir) {
-  return path.join(dataDir, "admin", "desktop-update.json");
+  return path.join(dataDir, "admin", UPDATE_PAUSE_STATE_FILE_NAME);
 }
 
 export async function writeUpdateState(dataDir, state) {
@@ -1058,7 +1231,7 @@ export async function removeUpdateState(dataDir) {
 export function recoveryInstructions({ cli, dataDir, operationId, backupApp }) {
   const lines = [
     `If this update is interrupted, operation ${operationId} keeps vbb Local work paused until it is released.`,
-    "Recover with: pnpm desktop:local:update --recover (from Terminal or from inside vbb Local; it stops the official bb.app, so never run it from inside that app)",
+    "Recover with: pnpm desktop:local:update --recover (from Terminal or from inside vbb Local)",
     "Or by hand, once a fork vbb Local is running (skip the transition if the phase is already releasing):",
     `  "${cli}" maintenance --data-dir "${dataDir}" transition ${operationId} sealed releasing`,
     `  "${cli}" maintenance --data-dir "${dataDir}" release ${operationId} --resolution force-aborted`,
@@ -1283,7 +1456,7 @@ export async function pauseWork(
   { dataDir, previous, candidate, now = new Date() },
   timing = {},
 ) {
-  const operationId = `desktop-update-${now.toISOString().replace(/[:.]/gu, "-")}`;
+  const operationId = `${UPDATE_PAUSE_OPERATION_PREFIX}${now.toISOString().replace(/[:.]/gu, "-")}`;
   const abortPause = async (error, hostIds) => {
     beginCleanup();
     try {
@@ -1299,7 +1472,7 @@ export async function pauseWork(
           errorMessage(error),
           `Also could not release the pause: ${errorMessage(releaseError)}`,
           recoveryInstructions({
-            cli: installedBbLocalCli,
+            cli: installedVbbLocalCli,
             dataDir,
             operationId,
             backupApp: null,
@@ -1387,11 +1560,11 @@ export async function recoverLeftoverLease(
   }
   const operationId = lease.operationId;
   const owned =
-    operationId.startsWith("desktop-update-") &&
+    operationId.startsWith(UPDATE_PAUSE_OPERATION_PREFIX) &&
     (await hasOwnerFile(operationId));
   if (!owned) {
     throw new Error(
-      `vbb Local is in maintenance (operation ${operationId}, phase ${lease.phase}: ${lease.reason}) held by something other than this updater. Inspect it with "${installedBbLocalCli}" maintenance --data-dir "${dataDir}" status (see docs/linux-arm64-vps.md), resolve it, then ${during === "recover" ? "run --recover again if it was a desktop update pause" : "run the update again"}.`,
+      `vbb Local is in maintenance (operation ${operationId}, phase ${lease.phase}: ${lease.reason}) held by something other than this updater. Inspect it with "${installedVbbLocalCli}" maintenance --data-dir "${dataDir}" status (see docs/linux-arm64-vps.md), resolve it, then ${during === "recover" ? "run --recover again if it was a desktop update pause" : "run the update again"}.`,
     );
   }
   const state = await readUpdateStateOrNull(dataDir);
@@ -1400,7 +1573,7 @@ export async function recoverLeftoverLease(
       [
         `vbb Local is paused by operation ${operationId} (phase ${lease.phase}), but the update state file is missing or unreadable, so the paused hosts are unknown.`,
         recoveryInstructions({
-          cli: installedBbLocalCli,
+          cli: installedVbbLocalCli,
           dataDir,
           operationId,
           backupApp: null,
@@ -1524,13 +1697,12 @@ async function pathExists(target) {
   }
 }
 
-async function prepareBbLocalServer(dataDir) {
-  await ensureOfficialStopped("vbb Local must own the server port");
+async function prepareVbbLocalServer(dataDir) {
   await ensureLocalAppRunning();
-  if ((await executableRealPath(installedBbLocalCli)) === null) {
-    throw new Error(`vbb Local CLI is not executable: ${installedBbLocalCli}`);
+  if ((await executableRealPath(installedVbbLocalCli)) === null) {
+    throw new Error(`vbb Local CLI is not executable: ${installedVbbLocalCli}`);
   }
-  const client = createMaintenanceClient(installedBbLocalCli, dataDir);
+  const client = createMaintenanceClient(installedVbbLocalCli, dataDir);
   try {
     await client.identity();
   } catch (error) {
@@ -1564,7 +1736,7 @@ async function recoverDesktopUpdate() {
   }
   let client;
   try {
-    client = await prepareBbLocalServer(dataDir);
+    client = await prepareVbbLocalServer(dataDir);
   } catch (error) {
     if (state?.backupApp) {
       console.error(
@@ -1608,7 +1780,6 @@ async function buildLocalApp(upstreamRef) {
     "--test",
     "--test-concurrency=1",
     "scripts/update-local-desktop.fork.test.mjs",
-    "scripts/legacy-bb-local-migration.fork.test.mjs",
   ]);
   await runStep("pnpm", ["desktop:local:package"]);
   await runStep("pnpm", ["--filter", "@bb/desktop", "smoke:packaged"], {
@@ -1651,11 +1822,9 @@ async function syncResolvedPlugins(cli, externalPlugins) {
       externalPlugins,
     ).join(", ")}`,
   );
-  const enabledById = new Map(
-    readInstalledPlugins(cli).map((plugin) => [plugin.id, plugin.enabled]),
-  );
+  const installed = readInstalledPlugins(cli);
   for (const plugin of externalPlugins) {
-    syncExternalPlugin(cli, plugin, enabledById);
+    syncExternalPlugin(cli, plugin, installed);
     await checkpoint();
   }
   await removeUnlistedCollectionPlugins(
@@ -1668,7 +1837,7 @@ async function syncResolvedPlugins(cli, externalPlugins) {
 function desktopPluginCommand(cli) {
   return (args, options = {}) =>
     run(cli, args, {
-      env: { BB_CLI: cli },
+      env: vbbCliEnvironment(cli),
       capture: options.capture,
       timeoutMs: options.timeoutMs,
     });
@@ -1830,17 +1999,16 @@ export async function updateOtherPlugins(
 export async function resolvePluginsOnlyCli(
   environment = process.env,
   {
-    bbLocalCli = installedBbLocalCli,
+    vbbLocalCli = installedVbbLocalCli,
     resolve = resolveBbCli,
     isExecutable = executableRealPath,
   } = {},
 ) {
-  const explicit = environment.BB_CLI?.trim();
   if (
-    (explicit === undefined || explicit === "") &&
-    (await isExecutable(bbLocalCli)) !== null
+    explicitBbCli(environment) === undefined &&
+    (await isExecutable(vbbLocalCli)) !== null
   ) {
-    return bbLocalCli;
+    return vbbLocalCli;
   }
   return resolve(environment);
 }
@@ -1857,6 +2025,7 @@ export async function readPluginsOnlyUpdateState(dataDir = resolveDataDir()) {
 export async function syncPluginsOnly({
   resolveCli = resolvePluginsOnlyCli,
   readSource = readPluginSource,
+  assertServer = assertVbbServer,
   readState = readPluginsOnlyUpdateState,
   resolvePlugins = resolveExternalPlugins,
   sync = syncResolvedPlugins,
@@ -1876,6 +2045,7 @@ export async function syncPluginsOnly({
   }
   const cli = await resolveCli();
   console.log(`Using bb CLI: ${cli}`);
+  await assertServer();
   try {
     readSource(cli, "shared-runtime");
   } catch (error) {
@@ -1897,16 +2067,24 @@ export async function syncPluginsOnly({
   }
 }
 
-async function prepareInstall(dataDir) {
-  installSignalHandlers();
-  if (!(await pathExists(installedApp))) {
+export async function prepareInstall(
+  dataDir,
+  {
+    appPath = installedApp,
+    installHandlers = installSignalHandlers,
+    prepareServer = prepareVbbLocalServer,
+    recoverLease = recoverLeftoverLease,
+  } = {},
+) {
+  installHandlers();
+  if (!(await pathExists(appPath))) {
     console.log(
-      `${installedApp} is not installed; installing without pausing threads`,
+      `${appPath} is not installed; installing without pausing threads`,
     );
     return null;
   }
-  const client = await prepareBbLocalServer(dataDir);
-  await recoverLeftoverLease(client, leftoverLeaseOptions(dataDir));
+  const client = await prepareServer(dataDir);
+  await recoverLease(client, leftoverLeaseOptions(dataDir));
   return client;
 }
 
@@ -1925,8 +2103,6 @@ const defaultInstallActions = {
   stopLocal: stopLocalApp,
   restoreBackup: restoreBackupApp,
   ensureLocalRunning: ensureLocalAppRunning,
-  ensureOfficialStopped,
-  migrateLegacy: migrateLegacyBbLocalApp,
 };
 
 const fallbackRecoveryText =
@@ -1945,11 +2121,9 @@ export async function runInstallUpdate({
   let swapped = false;
   let activated = false;
   let backupApp = null;
-  const stopOfficial = () =>
-    actions.ensureOfficialStopped("official bb ignores the update pause");
   const recoveryText = () =>
     recoveryInstructions({
-      cli: installedBbLocalCli,
+      cli: installedVbbLocalCli,
       dataDir,
       operationId: lease.operationId,
       backupApp,
@@ -1967,7 +2141,7 @@ export async function runInstallUpdate({
         lease = await pauseWork(client, { dataDir, previous, candidate });
         setInterruptRecoveryText(recoveryText());
         console.log(
-          `Paused vbb Local threads: running local turns are interrupted and retried where provider-retry applies; turns already running on remote hosts continue. Paused hosts (keep these machines awake until the pause is released): ${lease.hostIds.join(", ")}. Don't open bb.app until the update finishes.`,
+          `Paused vbb Local threads: running local turns are interrupted and retried where provider-retry applies; turns already running on remote hosts continue. Paused hosts (keep these machines awake until the pause is released): ${lease.hostIds.join(", ")}.`,
         );
         console.log(recoveryText());
         return lease;
@@ -1978,7 +2152,6 @@ export async function runInstallUpdate({
       },
       build: async () => {
         await build();
-        await stopOfficial();
       },
       swap: async () => {
         if (lease !== null) {
@@ -1991,9 +2164,6 @@ export async function runInstallUpdate({
           setInterruptRecoveryText(recoveryText());
         }
         await installAndActivateLocalApp({
-          migrateLegacy: async () => {
-            await actions.migrateLegacy?.(dataDir);
-          },
           install: async () => {
             await actions.installApp(backupApp ?? backupAppPath());
             swapped = true;
@@ -2002,7 +2172,6 @@ export async function runInstallUpdate({
             await actions.startLocal();
             activated = true;
           },
-          stopOfficial,
         });
       },
       syncPlugins: async () => {
@@ -2024,11 +2193,6 @@ export async function runInstallUpdate({
           startLocal: actions.ensureLocalRunning,
         }),
       release: async (resolution) => {
-        try {
-          await stopOfficial();
-        } catch (error) {
-          console.warn(errorMessage(error));
-        }
         await releaseLease(client, {
           operationId: lease.operationId,
           hostIds: lease.hostIds,
@@ -2131,7 +2295,7 @@ export async function updateLocalDesktop(argv) {
   const cli = !options.plugins
     ? null
     : options.install
-      ? installedBbLocalCli
+      ? installedVbbLocalCli
       : await resolveBbCli();
   let externalPlugins = [];
   if (options.plugins) {
@@ -2148,7 +2312,10 @@ export async function updateLocalDesktop(argv) {
   const build = async () => {
     patches = await buildLocalApp(upstreamRef);
   };
-  const syncPlugins = () => syncResolvedPlugins(cli, externalPlugins);
+  const syncPlugins = async () => {
+    await assertVbbServer();
+    await syncResolvedPlugins(cli, externalPlugins);
+  };
   if (options.install) {
     await runInstallUpdate({
       client,
@@ -2173,6 +2340,7 @@ export async function updateLocalDesktop(argv) {
       : `vbb Local updated from ${upstreamRef} and ${patches} local patch commit(s)`,
   );
   if (options.plugins && options.otherPlugins) {
+    await assertVbbServer();
     await updateOtherPlugins(
       seededPluginIds(externalPlugins),
       {

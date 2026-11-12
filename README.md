@@ -2,12 +2,12 @@
 
 > **vbb is an unofficial fork of [bb](https://github.com/get-bb/bb).** It is not affiliated with or endorsed by the bb project or its authors. vbb follows bb's `main` and adds its own features. bb's MIT license and copyright notice apply unchanged, and vbb's own changes are released under the same MIT license; see [LICENSE](LICENSE).
 
-vbb is an agentic IDE built from bb's source with a few additions of its own: plugins can be installed disabled, and a set of reviewed plugins from [`lettland/bb-plugins`](https://github.com/lettland/bb-plugins) comes with it. It runs beside official bb. It has its own `vbb` command, npm package, desktop app, update state, and database backups, and it does not replace, stop, or remove an official bb install.
+vbb is an agentic IDE built from bb's source with a few additions of its own: plugins can be installed disabled, and a set of reviewed plugins from [`lettland/bb-plugins`](https://github.com/lettland/bb-plugins) comes with it. It is a separate app that is installed beside official bb and bb Local. It has its own `vbb` command, npm package, desktop app, ports, update state, and database backups, and it does not replace, stop, move, or remove an official bb or bb Local install.
 
 The sections below are about vbb. The section from [`# bb`](#bb) down is bb's own README, unchanged, and its commands are for official bb.
 
 - [Install](#install-vbb)
-- [Running beside official bb](#running-beside-official-bb)
+- [Running beside official bb and bb Local](#running-beside-official-bb-and-bb-local)
 - [Lettland plugins](#lettland-plugins)
 - [Hosted services](#hosted-services)
 - [Security](#reporting-security-issues)
@@ -25,40 +25,54 @@ The npm name `vbb` belongs to someone else. Use `@valksor/vbb`.
 
 macOS desktop builds are published only once they are signed. Linux and Windows builds are unsigned until signing certificates exist. Unsigned desktop builds, and every Linux AppImage, do not update themselves: the app shows a link to download the new version instead.
 
-## Running beside official bb
+## Running beside official bb and bb Local
 
-**When both are installed, give vbb its own data directory and ports.** Sharing `~/.bb` is for people who run only one of the two at a time. This starts vbb apart from official bb:
+vbb is a separate app. Official bb and bb Local stay installed; vbb never quits, signals, moves, or edits them, or their links and launchers.
+
+vbb listens on its own ports: **38986** for the server and **38987** for the host daemon. Official bb and bb Local keep 38886 and 38887. `BB_SERVER_PORT`, `BB_HOST_DAEMON_PORT`, and `BB_SERVER_URL` still override these defaults. When `BB_SERVER_URL` is unset, `vbb` builds the server address from `BB_SERVER_PORT`.
+
+By default vbb uses the same data directory, `~/.bb`, as official bb and bb Local, so all of them open one database. **Two live servers on one database are not a supported upstream setup.** vbb's migrations move the shared database ahead of bb and bb Local, so they can refuse to start on it afterward. Read [Database backups and restoring official bb](#database-backups-and-restoring-official-bb) before the first start.
+
+**On a shared `~/.bb`, run one product at a time.**
+
+- vbb and bb Local: the second one to start refuses. Both hold the admin socket `~/.bb/admin/maintenance.sock`, and vbb stops before it touches the database with "Another server is using this data directory (<data dir>). Quit it first, then start vbb."
+- Official bb: it has no such socket, so vbb can start beside it, but do not. Both host daemons then use one host identity (`~/.bb/host-id` and `~/.bb/auth.json`). Each daemon that connects replaces the other's session in the shared database, and the replaced session's running threads are interrupted. Quit one before you start the other.
+
+**A separate data directory and its own ports are the way to run them together.** vbb then shares no database, host identity, admin socket, or lock files with the other two:
 
 ```sh
-BB_DATA_DIR="$HOME/.vbb" BB_SERVER_PORT=38896 BB_HOST_DAEMON_PORT=38897 vbb start
+BB_DATA_DIR="$HOME/.vbb" vbb start
 ```
 
-Set the same three variables in every shell, service, and launcher that should reach that vbb, for example when you run `vbb stop` or `vbb client …`. When `BB_SERVER_URL` is unset, `vbb` builds the server address from `BB_SERVER_PORT`.
+Set `BB_DATA_DIR` in every shell, service, and launcher that should reach that vbb, for example when you run `vbb stop` or `vbb client …`.
 
-`vbb status` warns when the server does not report vbb, and `vbb updates app apply` refuses such a server. Every other `vbb` command, for example `vbb thread spawn` or `vbb plugin install`, acts on whatever server answers on the configured address, and that can be official bb. When you run both, keep `BB_SERVER_PORT` or `BB_SERVER_URL` set.
+`vbb status` warns when the server does not report vbb, and `vbb updates app apply` refuses such a server. Every other `vbb` command, for example `vbb thread spawn` or `vbb plugin install`, acts on whatever server answers on the configured address. Outside a thread that is vbb on port 38986 unless you set `BB_SERVER_URL` or `BB_SERVER_PORT`.
 
-If you keep one shared `~/.bb`:
+Inside a bb or bb Local thread, `bb` is that product's command line and an inherited `BB_SERVER_URL` points at its server, so `vbb` commands there act on that product, not on vbb. Run `vbb` from a terminal outside those threads, or set `BB_SERVER_URL` to vbb's address.
 
-- Run one server at a time. vbb refuses to start while another server or host daemon holds its ports. Official bb does not check: it can attach to a running vbb server, or stop it with its "start fresh" option.
-- Inside a thread, `bb` is vbb's own command line. Outside a thread, `bb` is official bb. Machines that you enroll in a vbb server get `vbb` at `~/.local/bin/vbb`. If one computer is both an enrolled machine and a local vbb install, whichever writes `~/.local/bin/vbb` first wins, so use that machine's `~/.bb-machines/<host>/npm/bin/vbb` to run vbb there. Official bb's machine command can also run a vbb machine's command line.
+vbb refuses to start while another server or host daemon that vbb did not start holds its own ports, 38986 and 38987.
+
+On one computer:
+
+- Inside a vbb thread, `bb` is vbb's own command line. Outside a thread, `bb` is official bb. Machines that you enroll in a vbb server get `vbb` at `~/.local/bin/vbb`. If one computer is both an enrolled machine and a local vbb install, whichever writes `~/.local/bin/vbb` first wins, so use that machine's `~/.bb-machines/<host>/npm/bin/vbb` to run vbb there. Official bb's machine command can also run a vbb machine's command line.
 
 A machine enrolled before this rebrand has a machine service that vbb did not write. The installer refuses it and prints the commands that remove it. Run those commands, then run the install command again.
 
 ### Database backups and restoring official bb
 
-vbb's database migrations can move a shared database ahead of official bb. The fork carries public-sequence migrations 0155–0158 and its own `drizzle-fork` track that upstream bb does not have, so official bb may then refuse to start on it.
+vbb's database migrations move a shared database ahead of official bb and bb Local. The fork carries public-sequence migrations 0155–0158 and its own `drizzle-fork` track that upstream bb does not have, so official bb or bb Local may then refuse to start on it.
 
-Before every start that has migrations to apply, vbb copies the whole database to `~/.bb/vbb/db-backups/`. If the backup fails, vbb does not migrate. The first backup of a database that official bb can still open is kept as `bb-pre-vbb-<time>.db` and is never replaced. Other backups are named `bb-<time>-<last migration>.db` and are replaced on the next migrating upgrade.
+Before every start that has migrations to apply, vbb copies the whole database to `~/.bb/vbb/db-backups/`. If the backup fails, vbb does not migrate. The first backup vbb takes in a data directory is kept as `bb-pre-vbb-<time>.db` and is never replaced. vbb decides "first" only by whether a `bb-pre-vbb-*` file exists. Other backups are named `bb-<time>-<last migration>.db` and are replaced on the next migrating upgrade. A start whose only pending change is the missing work-quiesce ledger row (migration 0158, which bb Local deletes when it starts on a vbb-migrated database) takes no backup, because vbb only writes that one row back.
 
 To return a shared database to official bb:
 
 1. List the backups: `vbb maintenance db-backups list`.
-2. Quit vbb and official bb.
+2. Quit vbb, official bb, and bb Local.
 3. Copy `~/.bb/vbb/db-backups/bb-pre-vbb-<time>.db` over `~/.bb/bb.db`.
 4. Delete `~/.bb/bb.db-wal` and `~/.bb/bb.db-shm`.
-5. Start official bb.
+5. Start official bb or bb Local.
 
-Anything written after that backup is lost. If no `bb-pre-vbb-*` file exists, the database already had fork migrations before vbb first ran (for example from bb Local), and no backup that official bb can open exists.
+Anything written after that backup is lost. The `bb-pre-vbb-*` copy opens in official bb or bb Local only if vbb took it before vbb migrated that database. A database that was already past the state those apps accept when the pinned copy was taken (for example one that vbb migrated before this rule, or one that bb Local had migrated beyond official bb) still gets its pinned copy once, and that copy does not open there. If no `bb-pre-vbb-*` file exists, vbb has not needed a backup in this data directory since the last `vbb maintenance db-backups prune --include-pinned`, so there is nothing to restore from vbb.
 
 Backups cost disk and start time. Up to three copies of the database exist while a backup runs, and the first start of an upgrade that migrates can take minutes on a large database. Backups hold everything in the database, including threads you later deleted. The `bb-pre-vbb-*` copy is kept until you delete it, so it can hold threads you deleted long after it was taken. `vbb server delete-old-copy` also deletes `vbb/db-backups/` on the old computer. Delete backups you no longer need: `vbb maintenance db-backups prune` removes the rolling copies, and `vbb maintenance db-backups prune --include-pinned` also removes the `bb-pre-vbb-*` copy.
 
@@ -105,7 +119,7 @@ Do not follow getbb.app/uninstall. It removes official bb.
 7. Remove the app: `vbb Local.app` or `vbb.app`.
 8. Remove the `vbb` command links: `~/.local/bin/vbb`, `<data dir>/bin/vbb`, and `vbb` in `/opt/homebrew/bin` or `/usr/local/bin` if present.
 9. Remove the desktop app data. On macOS: `~/Library/Application Support/vbb`, `~/Library/Application Support/vbb Nightly`, and `~/Library/Application Support/vbb Local`. On Linux: `~/.config/vbb`, `~/.config/vbb Nightly`, and `~/.config/vbb Local`. On Windows: `%APPDATA%\vbb`, `%APPDATA%\vbb Nightly`, and `%APPDATA%\vbb Local`.
-10. Remove vbb's files in the data directory (`~/.bb`, or your `BB_DATA_DIR`): `vbb-versions/`, `vbb-*update*.json`, and `vbb-runtime.json`. Then remove everything inside `vbb/` except `vbb/db-backups/`. Keep `vbb/db-backups/` so official bb can still be restored. Remove the whole `vbb/` directory only if you deleted the backups in step 3 and no longer need them.
+10. Remove vbb's files in the data directory (`~/.bb`, or your `BB_DATA_DIR`): `vbb-versions/`, `vbb-*update*.json`, `vbb-runtime.json`, `vbb-daemon.lock`, `vbb-daemon.lock.lock`, and `admin/vbb-desktop-update-pause.json`. Then remove everything inside `vbb/` except `vbb/db-backups/`. Keep `vbb/db-backups/` so official bb can still be restored. Remove the whole `vbb/` directory only if you deleted the backups in step 3 and no longer need them.
 
 Your threads, projects, and settings stay in `bb.db` and the rest of the data directory. Official bb can open that database only if you restored the pinned backup first or no vbb migration ran on it. See "Database backups and restoring official bb".
 

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -114,6 +114,57 @@ describe("ci.yml on valksor/vbb", () => {
         (step) => step.run === "node scripts/check-lettland-seed.fork.mjs",
       ),
     ).toBe(true);
+  });
+
+  it("runs the root fork script tests through turbo", () => {
+    const tests = job("ci.yml", "fork-scripts");
+    expect(tests.permissions).toEqual({ contents: "read" });
+    expect(tests.needs).toBeUndefined();
+    expect(
+      tests.steps?.some(
+        (step) => step.run?.startsWith("pnpm exec turbo run //#test:fork-pure") === true,
+      ),
+    ).toBe(true);
+    const install = stepIndex(tests, "Install dependencies");
+    const run = stepIndex(tests, "Run the fork script tests");
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(run).toBeGreaterThan(install);
+  });
+
+  it("limits the root fork test task to the fork script tests, which do not import vitest", () => {
+    const rootPackage = JSON.parse(
+      readFileSync(resolve(workflowsDir, "..", "..", "package.json"), "utf8"),
+    ) as { scripts: Record<string, string> };
+    expect(rootPackage.scripts["test:fork-pure"]).toBe(
+      'node --test "scripts/*.fork.test.mjs"',
+    );
+    const scriptsDir = resolve(workflowsDir, "..", "..", "scripts");
+    for (const file of readdirSync(scriptsDir).filter((name) =>
+      /\.fork\.test\.mjs$/u.test(name),
+    )) {
+      expect(
+        readFileSync(resolve(scriptsDir, file), "utf8"),
+        file,
+      ).not.toMatch(/from ["']vitest["']/u);
+    }
+  });
+
+  it("lists every fork script and test file as an input of the root fork test task", () => {
+    const turbo = JSON.parse(
+      readFileSync(
+        resolve(workflowsDir, "..", "..", "turbo.json"),
+        "utf8",
+      ).replace(/^\s*\/\/.*$/gmu, ""),
+    ) as { tasks: Record<string, { inputs?: string[] }> };
+    const inputs = turbo.tasks["//#test:fork-pure"]?.inputs ?? [];
+    const scriptsDir = resolve(workflowsDir, "..", "..", "scripts");
+    const files = readdirSync(scriptsDir).filter((name) =>
+      /\.fork\.(?:test\.)?mjs$/u.test(name),
+    );
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      expect(inputs, file).toContain(`$TURBO_ROOT$/scripts/${file}`);
+    }
   });
 
   it("never uses pull_request_target and never grants the OIDC token to the gate", () => {

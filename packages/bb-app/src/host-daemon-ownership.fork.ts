@@ -1,5 +1,6 @@
 import { execHostFile, readProcessIdentity } from "@bb/process-utils";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
@@ -9,7 +10,17 @@ import {
   BRAND_PRODUCT,
   formatBrandStateDir,
 } from "@bb/config/brand";
-import { stopVerifiedProcess } from "@bb/config/verified-process-stop";
+import {
+  readBbAppRuntimeFile,
+  type BbAppRuntimeFile,
+} from "@bb/config/app-runtime-file";
+import { findMachineServiceFile } from "@bb/config/machine-service";
+import { hasMachineServiceProductMarker } from "@bb/config/machine-service-fork";
+import {
+  isProcessRunning,
+  stopVerifiedProcess,
+} from "@bb/config/verified-process-stop";
+import { readServerMovedFile } from "@bb/server-archive";
 
 const PORT_CONNECT_TIMEOUT_MS = 1_000;
 const HEALTH_PROBE_TIMEOUT_MS = 1_000;
@@ -19,6 +30,7 @@ const STOP_KILL_TIMEOUT_MS = 3_000;
 const hostDaemonRecordSchema = z
   .object({
     entryPath: z.string().min(1),
+    launcherPid: z.number().int().positive(),
     pid: z.number().int().positive(),
     startedAt: z.string().min(1),
   })
@@ -29,18 +41,30 @@ export type ServerProbeResult = "incompatible" | "none" | "vbb";
 
 export type HostDaemonPortCheck =
   | { kind: "free" }
+  | { kind: "live-launcher"; pid: number }
   | { kind: "refused"; message: string; pid: number | null }
   | { kind: "stopped-own" };
 
 export interface HostDaemonPortDeps {
   findPortHolderPid: (port: number) => Promise<number | null>;
+  hasMovedMachineService?: (dataDir: string) => Promise<boolean>;
   isPortHeld: (port: number) => Promise<boolean>;
+  isProcessRunning?: (pid: number) => boolean;
   platform: NodeJS.Platform;
+  readRuntimeFile?: (dataDir: string) => Promise<BbAppRuntimeFile | null>;
   stopVerified: typeof stopVerifiedProcess;
 }
 
-export function formatServerRefusal(serverPort: number): string {
-  return `Another server (official bb or an older build) is running on port ${String(serverPort)}. Quit it first.`;
+export function formatServerRefusal(
+  serverPort: number,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const port = String(serverPort);
+  const lookup =
+    platform === "win32"
+      ? `Get-NetTCPConnection -LocalPort ${port}`
+      : `lsof -nP -iTCP:${port} -sTCP:LISTEN`;
+  return `Another process on port ${port} is not a ${BRAND_CLI} server (find it with \`${lookup}\`). Stop it first.`;
 }
 
 export function formatHostDaemonRecordPath(dataDir: string): string {
@@ -66,6 +90,7 @@ export async function clearHostDaemonRecord(dataDir: string): Promise<void> {
 export async function recordSpawnedHostDaemon(args: {
   dataDir: string;
   entryPath: string;
+  launcherPid?: number;
   pid: number | undefined;
   readIdentity?: typeof readProcessIdentity;
 }): Promise<void> {
@@ -79,6 +104,7 @@ export async function recordSpawnedHostDaemon(args: {
   }
   const record: HostDaemonRecord = {
     entryPath: args.entryPath,
+    launcherPid: args.launcherPid ?? process.pid,
     pid: args.pid,
     startedAt: new Date(identity.startedAt).toISOString(),
   };
@@ -168,7 +194,7 @@ export function formatHostDaemonRefusal(args: {
   port: number;
 }): string {
   const port = String(args.port);
-  const tail = "Quit official bb, or stop that process, then start vbb again.";
+  const tail = `Stop that process, then start ${BRAND_CLI} again.`;
   const prefix = `A host daemon that ${BRAND_CLI} did not start is running on port ${port}`;
   if (args.platform === "win32") {
     const lookup = `Get-NetTCPConnection -LocalPort ${port}`;
@@ -180,6 +206,32 @@ export function formatHostDaemonRefusal(args: {
   return args.pid === null
     ? `${prefix} (see \`${lookup}\`). ${tail}`
     : `${prefix} (PID ${String(args.pid)}; see \`${lookup}\`). ${tail}`;
+}
+
+export async function hasMovedMachineService(
+  dataDir: string,
+  platform: NodeJS.Platform = process.platform,
+  homeDir: string = homedir(),
+): Promise<boolean> {
+  if ((await readServerMovedFile(dataDir)) === null) {
+    return false;
+  }
+  const serviceFile = await findMachineServiceFile({
+    dataDir,
+    homeDir,
+    platform,
+  });
+  if (serviceFile === null) {
+    return false;
+  }
+  return hasMachineServiceProductMarker(await readFile(serviceFile, "utf8"));
+}
+
+export function formatHostDaemonLauncherRefusal(args: {
+  launcherPid: number;
+  port: number;
+}): string {
+  return `The host daemon on port ${String(args.port)} belongs to a ${BRAND_CLI} process that is still running (PID ${String(args.launcherPid)}). Stop that ${BRAND_CLI} first, then start ${BRAND_CLI} again.`;
 }
 
 export function defaultHostDaemonPortDeps(): HostDaemonPortDeps {
@@ -200,6 +252,11 @@ export async function ensureHostDaemonPortAvailable(args: {
   if (!(await deps.isPortHeld(args.port))) {
     return { kind: "free" };
   }
+  if (
+    await (deps.hasMovedMachineService ?? hasMovedMachineService)(args.dataDir)
+  ) {
+    return { kind: "free" };
+  }
   const holderPid = await deps.findPortHolderPid(args.port);
   const refuse = (): HostDaemonPortCheck => ({
     kind: "refused",
@@ -210,9 +267,30 @@ export async function ensureHostDaemonPortAvailable(args: {
     }),
     pid: holderPid,
   });
+  const isRunning = deps.isProcessRunning ?? isProcessRunning;
+  const runtime = await (deps.readRuntimeFile ?? readBbAppRuntimeFile)(
+    args.dataDir,
+  );
+  if (
+    runtime !== null &&
+    runtime.pid !== process.pid &&
+    isRunning(runtime.pid)
+  ) {
+    return { kind: "live-launcher", pid: runtime.pid };
+  }
   const record = await readHostDaemonRecord(args.dataDir);
   if (record === null || holderPid === null || holderPid !== record.pid) {
     return refuse();
+  }
+  if (record.launcherPid !== process.pid && isRunning(record.launcherPid)) {
+    return {
+      kind: "refused",
+      message: formatHostDaemonLauncherRefusal({
+        launcherPid: record.launcherPid,
+        port: args.port,
+      }),
+      pid: holderPid,
+    };
   }
   const result = await deps.stopVerified({
     killTimeoutMs: STOP_KILL_TIMEOUT_MS,

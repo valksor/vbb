@@ -31,6 +31,7 @@ const NATIVE_MODULES = "better-sqlite3,node-pty,@parcel/watcher";
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const INSTALLER_FILE_NAME = "install-machine-windows.mjs";
 const SERVICE_FILE_NAME = "machine-service.json";
+const SERVICE_PRODUCT = "vbb";
 const PID_FILE_NAME = "install-daemon.pid";
 const USAGE = [
   "Usage:",
@@ -673,6 +674,19 @@ function readService(dataDir) {
   return null;
 }
 
+export function refuseUnmarkedService(dataDir) {
+  const service = readService(dataDir);
+  if (service === null || service.product === SERVICE_PRODUCT) return;
+  throw new InstallError(
+    `A machine service vbb did not write (official bb or an older build) uses this data dir (${dataDir}). Remove it there first, or use a separate data dir.`,
+    [
+      `Delete its startup entry: reg.exe delete "${RUN_KEY}" /v ${serviceName(service.serverUrl, service.hostId)} /f`,
+      `Stop its running daemon: powershell.exe -NoProfile -Command "Stop-Process -Id (Get-Content '${join(dataDir, PID_FILE_NAME)}') -Force"`,
+      `Delete its service record: cmd.exe /c del "${join(dataDir, SERVICE_FILE_NAME)}"`,
+    ],
+  );
+}
+
 function removeRetiredPackages(npmPrefix) {
   const modulesDir = join(npmPrefix, "node_modules");
   let names = [];
@@ -888,6 +902,7 @@ async function runLifecycle(options) {
     options.hostId,
     options.dataDir,
   );
+  if (options.action !== "run") refuseUnmarkedService(dataDir);
   if (options.action === "run") {
     runDaemon(dataDir, service);
     return;
@@ -909,7 +924,7 @@ async function runLifecycle(options) {
   }
 }
 
-async function runInstall(options) {
+export async function runInstall(options) {
   const rawBootstrap = process.env[options.bootstrapEnv];
   delete process.env[options.bootstrapEnv];
   if (rawBootstrap === undefined) {
@@ -957,6 +972,7 @@ async function runInstall(options) {
     );
   }
 
+  refuseUnmarkedService(dataDir);
   mkdirSync(join(dataDir, "logs"), { recursive: true });
   writeFileSync(join(dataDir, "vbb-machine"), "");
   rmSync(join(dataDir, "machine-suspended"), { force: true });
@@ -1017,6 +1033,7 @@ async function runInstall(options) {
     hostDaemonPort: port,
     hostId: bootstrap.hostId,
     npmPrefix,
+    product: SERVICE_PRODUCT,
     serverUrl: bootstrap.serverUrl,
   };
   writeFileAtomic(

@@ -56,6 +56,8 @@ describe("run-dev", () => {
     expect(Object.values(config.ports)).not.toContain(3002);
     expect(Object.values(config.ports)).not.toContain(38886);
     expect(Object.values(config.ports)).not.toContain(38887);
+    expect(Object.values(config.ports)).not.toContain(38986);
+    expect(Object.values(config.ports)).not.toContain(38987);
   });
 
   it("keeps Cloud gateway ports out of the worker band and packaged ports", () => {
@@ -64,6 +66,8 @@ describe("run-dev", () => {
       [1, "/repo/port-3079"],
       [3886, "/repo/port-3186"],
       [3887, "/repo/port-6427"],
+      [3986, "/repo/port-9938"],
+      [3987, "/repo/port-4698"],
       [7998, "/repo/port-57923"],
       [7999, "/repo/port-7517"],
     ]);
@@ -76,6 +80,8 @@ describe("run-dev", () => {
 
     expect(portsByOffset.get(3886)?.cloudPort).toBe(59000);
     expect(portsByOffset.get(3887)?.cloudPort).toBe(59001);
+    expect(portsByOffset.get(3986)?.cloudPort).toBe(59002);
+    expect(portsByOffset.get(3987)?.cloudPort).toBe(59003);
     expect(portsByOffset.get(7998)?.cloudPort).toBe(42998);
     expect(portsByOffset.get(7999)?.cloudPort).toBe(42999);
     expect(portsByOffset.get(0)?.cloudWorkerPort).toBe(43000);

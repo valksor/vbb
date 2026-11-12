@@ -91,6 +91,19 @@ it.each([
     },
   },
   {
+    localBuild: "0",
+    signed: "0",
+    releaseChannel: "latest",
+    runtimeEnv: { BB_DESKTOP_SIGNED: "1" },
+    expected: {
+      appId: "dev.vbb.desktop",
+      applicationName: "vbb",
+      channel: "latest",
+      releaseTag: "desktop-latest",
+      updateSupport: { autoUpdate: false, versionCheck: true },
+    },
+  },
+  {
     localBuild: "1",
     signed: "1",
     releaseChannel: "latest",
@@ -204,14 +217,28 @@ describe("signed build gate", () => {
     },
   );
 
-  it("keeps auto-update off for a flag value other than 1", () => {
+  it("keeps auto-update off when the build was not baked signed, whatever the runtime environment says", () => {
+    for (const env of [{ BB_DESKTOP_SIGNED: "0" }, { BB_DESKTOP_SIGNED: "1" }]) {
+      expect(
+        resolveDesktopUpdateSupport({
+          canReplaceAppImage: alwaysReplaceable,
+          env,
+          platform: "macos",
+          signedBuild: false,
+        }),
+      ).toEqual({ autoUpdate: false, versionCheck: true });
+    }
+  });
+
+  it("turns auto-update on only for a build baked signed", () => {
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: { BB_DESKTOP_SIGNED: "0" },
+        env: {},
         platform: "macos",
+        signedBuild: true,
       }),
-    ).toEqual({ autoUpdate: false, versionCheck: true });
+    ).toEqual({ autoUpdate: true, versionCheck: true });
   });
 });
 
@@ -260,12 +287,12 @@ it.each([
         canReplaceAppImage: alwaysReplaceable,
         env: {
           APPIMAGE: APP_IMAGE_PATH,
-          BB_DESKTOP_SIGNED: "1",
           ...(localBuild === undefined
             ? {}
             : { BB_DESKTOP_LOCAL_BUILD: localBuild }),
         },
         platform,
+        signedBuild: true,
       }),
     ).toEqual(expected);
   },

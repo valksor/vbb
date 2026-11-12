@@ -23,6 +23,7 @@ import {
   resolveMachineId,
   selectMachines,
 } from "./machine.js";
+import { assertServerIsVbb } from "../server-product.fork.js";
 
 const APP_UPDATE_POLL_INTERVAL_MS = 1_000;
 const APP_UPDATE_WAIT_TIMEOUT_MS = 15 * 60 * 1000;
@@ -376,7 +377,9 @@ function printAppUpdateStatus(status: SystemAppUpdateStatus): void {
   } else if (isWaitingForThreads(status)) {
     printScheduledUpdate(status);
   } else if (target !== null && status.activity.phase === "idle") {
-    console.log(`Run ${BRAND_CLI} updates app apply to update and restart bb.`);
+    console.log(
+      `Run ${BRAND_CLI} updates app apply to update and restart ${BRAND_CLI}.`,
+    );
   }
   if (status.lastResult !== null && !status.lastResult.acknowledged) {
     console.log(describeAppUpdateResult(status.lastResult));
@@ -446,7 +449,9 @@ function registerAppUpdateCommands(
 
   app
     .command("apply")
-    .description("Download the available bb update and restart bb into it")
+    .description(
+      `Download the available ${BRAND_CLI} update and restart ${BRAND_CLI} into it`,
+    )
     .option("--yes", "Update without asking about running threads")
     .option(
       "--when-idle",
@@ -466,6 +471,7 @@ function registerAppUpdateCommands(
             message: "Use either --when-idle or --yes, not both.",
           });
         }
+        await assertServerIsVbb(getUrl());
         const sdk = createCliBbSdk(getUrl());
         const status = await sdk.system.appUpdate({ force: true });
         if (

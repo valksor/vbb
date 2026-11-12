@@ -417,7 +417,7 @@ describe("vbb updates app command output", () => {
 
       expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
         "bb-app 0.0.32 -> 0.0.33",
-        "Run vbb updates app apply to update and restart bb.",
+        "Run vbb updates app apply to update and restart vbb.",
       ]);
       expect(getStatus).toHaveBeenCalledWith({ query: { force: "true" } });
     },
@@ -570,6 +570,78 @@ describe("vbb updates app command output", () => {
     expect(vi.mocked(console.error)).toHaveBeenCalledWith(
       "Error: Update to 0.0.33 failed: npm install failed",
     );
+  });
+
+  it.each([
+    ["without a product", { ok: true }],
+    ["with another product", { ok: true, product: "bb" }],
+  ])(
+    "vbb updates app apply refuses a server that reports %s and changes nothing",
+    async (_name, health) => {
+      vi.mocked(fetch).mockImplementation(
+        async () =>
+          new Response(JSON.stringify(health), {
+            headers: { "Content-Type": "application/json" },
+          }),
+      );
+      const getStatus = vi.fn(async () => appUpdateStatus());
+      const apply = vi.fn(async () => appUpdateStatus());
+      stubServerApi({
+        "v1.system.app-update.$get": getStatus,
+        "v1.system.app-update.apply.$post": apply,
+      });
+
+      await expect(
+        runCommand(["updates", "app", "apply", "--yes"], register),
+      ).rejects.toThrow("process.exit:1");
+
+      expect(getStatus).not.toHaveBeenCalled();
+      expect(apply).not.toHaveBeenCalled();
+      expect(vi.mocked(console.error)).toHaveBeenCalledWith(
+        "Error: This server is not vbb (http://server). vbb did not change it.",
+      );
+    },
+  );
+
+  it.each([
+    ["a body that is not JSON", () => new Response("<html>oops</html>")],
+    ["an error status", () => new Response("{}", { status: 503 })],
+  ])(
+    "vbb updates app apply refuses without calling the server not vbb when /health answers with %s",
+    async (_name, answer) => {
+      vi.mocked(fetch).mockImplementation(async () => answer());
+      const getStatus = vi.fn(async () => appUpdateStatus());
+      stubServerApi({ "v1.system.app-update.$get": getStatus });
+
+      await expect(
+        runCommand(["updates", "app", "apply", "--yes"], register),
+      ).rejects.toThrow("process.exit:1");
+
+      expect(getStatus).not.toHaveBeenCalled();
+      expect(vi.mocked(console.error)).toHaveBeenCalledWith(
+        "Error: vbb could not confirm which server answered at http://server. vbb did not change it.",
+      );
+    },
+  );
+
+  it("vbb updates app apply goes on when /health reports vbb or nothing answers", async () => {
+    for (const probe of [
+      async () =>
+        new Response(JSON.stringify({ ok: true, product: "vbb" }), {
+          headers: { "Content-Type": "application/json" },
+        }),
+      async (): Promise<Response> => {
+        throw new Error("ECONNREFUSED");
+      },
+    ]) {
+      vi.mocked(fetch).mockImplementation(probe);
+      const getStatus = vi.fn(async () => appUpdateStatus({ available: null }));
+      stubServerApi({ "v1.system.app-update.$get": getStatus });
+
+      await runCommand(["updates", "app", "apply"], register);
+
+      expect(getStatus).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("vbb updates app apply refuses to interrupt threads without a terminal or --yes", async () => {

@@ -697,7 +697,7 @@ describe("bb-app start after the server moved", () => {
     expect(output).toContain(
       "The server lock was removed - starting the bb server on this computer",
     );
-    expect(output).toContain("bb is ready");
+    expect(output).toContain("vbb is ready");
   });
 
   it("treats only a move import as a pending move to this computer", async () => {

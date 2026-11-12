@@ -27,8 +27,9 @@ describe("desktop update support", () => {
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: neverReplaceable,
-        env: { BB_DESKTOP_SIGNED: "1" },
+        env: {},
         platform: "macos",
+        signedBuild: true,
       }),
     ).toEqual({ autoUpdate: true, versionCheck: true });
   });
@@ -37,8 +38,9 @@ describe("desktop update support", () => {
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: { APPIMAGE: APP_IMAGE_PATH, BB_DESKTOP_SIGNED: "1" },
+        env: { APPIMAGE: APP_IMAGE_PATH },
         platform: "windows",
+        signedBuild: true,
       }),
     ).toEqual({ autoUpdate: true, versionCheck: true });
   });
@@ -47,22 +49,25 @@ describe("desktop update support", () => {
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: { APPIMAGE: APP_IMAGE_PATH, BB_DESKTOP_SIGNED: "1" },
+        env: { APPIMAGE: APP_IMAGE_PATH },
         platform: "linux",
+        signedBuild: true,
       }),
     ).toEqual({ autoUpdate: true, versionCheck: true });
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: { BB_DESKTOP_SIGNED: "1" },
+        env: {},
         platform: "linux",
+        signedBuild: true,
       }),
     ).toEqual({ autoUpdate: false, versionCheck: true });
     expect(
       resolveDesktopUpdateSupport({
         canReplaceAppImage: alwaysReplaceable,
-        env: { APPIMAGE: "  ", BB_DESKTOP_SIGNED: "1" },
+        env: { APPIMAGE: "  " },
         platform: "linux",
+        signedBuild: true,
       }),
     ).toEqual({ autoUpdate: false, versionCheck: true });
   });
@@ -76,8 +81,9 @@ describe("desktop update support", () => {
           checked.push(path);
           return false;
         },
-        env: { APPIMAGE: APP_IMAGE_PATH, BB_DESKTOP_SIGNED: "1" },
+        env: { APPIMAGE: APP_IMAGE_PATH },
         platform: "linux",
+        signedBuild: true,
       }),
     ).toEqual({ autoUpdate: false, versionCheck: true });
     expect(checked).toEqual([APP_IMAGE_PATH]);

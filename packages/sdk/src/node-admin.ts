@@ -19,6 +19,8 @@ import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect, type Socket } from "node:net";
 
+export * from "./node-admin.fork.js";
+
 export interface CreateNodeAdminClientOptions {
   dataDir?: string;
   socketPath?: string;

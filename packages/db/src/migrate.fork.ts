@@ -22,6 +22,32 @@ interface SchemaSqlRow {
 }
 
 const forkMigrationsTable = "__bb_fork_migrations";
+export const FORK_ONLY_PUBLIC_MIGRATIONS: readonly {
+  createdAt: number;
+  hash: string;
+  tag: string;
+}[] = [
+  {
+    createdAt: 1794006169285,
+    hash: "eebb396f25b009b47f3db65c5a5f9cac9eb48d4230780fc4b88a983ee06fb457",
+    tag: "0155_chubby_sauron",
+  },
+  {
+    createdAt: 1794006171015,
+    hash: "f472fa37032b8c0389a1e55ae8b776fec4a4ca98da5513439907c1ce0938a283",
+    tag: "0156_broken_lockheed",
+  },
+  {
+    createdAt: 1794006447712,
+    hash: "42ccc694713071695eac964d213148c582e6a59934e1465cbb781f4243fb1882",
+    tag: "0157_thread_checkout_promotion",
+  },
+  {
+    createdAt: 1794006631485,
+    hash: "f162a056f845a9e712b63f50351f0651858c5659c6c2fc05cd063f49c15ca87f",
+    tag: "0158_sudden_goliath",
+  },
+];
 const legacyWorkQuiesceMigrationHash =
   "f162a056f845a9e712b63f50351f0651858c5659c6c2fc05cd063f49c15ca87f";
 const legacyWorktreePromotionMigrationHash =
@@ -479,6 +505,16 @@ function validateForkMigrationHistory(
   }
 }
 
+export function isMarkerOnlyPublicMigration(
+  db: DbConnection,
+  migration: ExpectedAppliedMigration,
+): boolean {
+  return (
+    migration.hash === legacyWorkQuiesceMigrationHash &&
+    readForkMigrationRows(db).length >= 1
+  );
+}
+
 export interface ForkMigrationState {
   migrations: ExpectedAppliedMigration[];
   hasLegacyPromotion: boolean;
@@ -695,7 +731,9 @@ function hasAppliedBaseMigration(
       appliedCreatedAts,
     ) !== null
   ) {
-    throw new Error(`Fork public migration history is invalid: ${migration.tag}`);
+    throw new Error(
+      `Fork public migration history is invalid: ${migration.tag}`,
+    );
   }
   return true;
 }

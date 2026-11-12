@@ -9,6 +9,7 @@ import type {
   ServerMovedErrorDetails,
 } from "@bb/host-daemon-contract";
 import type { ServerMovedFile } from "@bb/server-archive";
+import { withHealthProduct } from "./moved-responder.fork.js";
 
 const MOVED_ERROR_CODE: typeof SERVER_MOVED_ERROR_CODE = "server_moved";
 const MOVED_STATUS = 410;
@@ -122,10 +123,7 @@ function renderMovedPage(movedFile: ServerMovedFile, serverUrl: URL): string {
   ].join("\n");
 }
 
-function writeMovedError(
-  response: ServerResponse,
-  body: ServerMovedErrorBody,
-): void {
+function writeMovedError(response: ServerResponse, body: object): void {
   const text = JSON.stringify(body);
   response.writeHead(MOVED_STATUS, {
     "cache-control": "no-store",
@@ -160,7 +158,10 @@ function createMovedRequestHandler(
       isApiPath(requestUrl.pathname) ||
       !isPageRequest(request)
     ) {
-      writeMovedError(response, errorBody);
+      writeMovedError(
+        response,
+        withHealthProduct(requestUrl?.pathname, errorBody),
+      );
       return;
     }
     if (movedFile.mode === "direct") {

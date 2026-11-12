@@ -22,6 +22,8 @@ journalctl --user -u bb-local.service -n 200 --no-pager
 
 The installer reports `sudo loginctl enable-linger <user>` when lingering is disabled. That optional remediation needs administrator access and allows the user service to run without an active login session.
 
+The server listens on port 38986 by default (host daemon 38987). A service installed before this default changed listens on 38886: add `BB_SERVER_PORT=38886` to `~/.config/bb-local/environment`, or update its reverse proxy, Tailscale Serve configuration, and enrolled machines to 38986. The updater health-checks `BB_SERVER_PORT` when it is set and 38986 otherwise.
+
 The service binds the server to `127.0.0.1`. Do not publish it directly. Use BB Connect or a private Tailscale Serve endpoint for remote access.
 
 The service uses `ProtectSystem=full` to keep system directories read-only, while intentionally leaving the user's home directory writable. Server-launched host daemons and coding providers can therefore edit normal checkouts such as `~/projects/app`; the commit-addressed runtime releases remain explicitly read-only.

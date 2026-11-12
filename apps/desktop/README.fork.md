@@ -25,7 +25,14 @@ alongside a stable `vbb` because they keep a distinct on-disk identity:
 
 The local build keeps the `vbb Local` name in the packaged app and at runtime.
 Its Electron user data is separate from the stable app; the embedded vbb runtime
-uses the normal `~/.bb` data (or `BB_DATA_DIR`) and getbb.app services.
+uses the vbb default ports 38986 (server) and 38987 (host daemon), the normal
+`~/.bb` data (or `BB_DATA_DIR`), and getbb.app services. Official bb and bb Local
+keep 38886 and 38887. On the shared `~/.bb`, run one product at a time: vbb and
+bb Local both hold the admin socket, so the second refuses to start, and a vbb
+daemon beside official bb's daemon shares one host identity and replaces its
+sessions. Two live servers on one database are not a supported upstream setup,
+and vbb's migrations move the shared database ahead of bb and bb Local. A separate
+`BB_DATA_DIR` is the way to run them together.
 
 ## Auto-update needs a signed build
 

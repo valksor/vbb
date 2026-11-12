@@ -15,6 +15,7 @@ import {
 } from "../../../scripts/build-utils.mjs";
 import {
   buildLicenseText,
+  formatNoticeGaps,
   generateThirdPartyNotices,
 } from "../../../scripts/prepare-vbb-publish.fork.mjs";
 
@@ -128,10 +129,9 @@ await writeFile(
   resolve(hostPackageRoot, "LICENSE"),
   buildLicenseText(await readFile(resolve(workspaceRoot, "LICENSE"), "utf8")),
 );
-await writeFile(
-  resolve(hostPackageRoot, "THIRD_PARTY_NOTICES"),
-  await generateThirdPartyNotices({ repoRoot: workspaceRoot }),
-);
+const notices = await generateThirdPartyNotices({ repoRoot: workspaceRoot });
+await writeFile(resolve(hostPackageRoot, "THIRD_PARTY_NOTICES"), notices.text);
+process.stdout.write(formatNoticeGaps(notices.gaps));
 await writeFile(
   resolve(hostPackageRoot, "package.json"),
   `${JSON.stringify(
@@ -139,6 +139,7 @@ await writeFile(
       name: "bb-app",
       version: sourcePackageJson.version,
       description: "bb enrolled host runtime",
+      license: "MIT",
       type: "module",
       os: [...new Set([...sourcePackageJson.os, "win32"])],
       bin: {
