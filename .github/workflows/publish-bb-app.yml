@@ -29,7 +29,7 @@ on:
         type: boolean
         default: true
 
-run-name: ${{ github.event_name == 'schedule' && 'Publish bb-app + desktop nightly' || format('Publish bb-app ({0}{1})', inputs.npm_tag, inputs.dry_run && ', dry run' || '') }}
+run-name: ${{ github.event_name == 'schedule' && format('Publish {0} + desktop nightly', github.repository == 'valksor/vbb' && '@valksor/vbb' || 'bb-app') || format('Publish {0} ({1}{2})', github.repository == 'valksor/vbb' && '@valksor/vbb' || 'bb-app', inputs.npm_tag, inputs.dry_run && ', dry run' || '') }}
 
 # Only the npm publish job gets id-token: write, for npm trusted publishing.
 # The desktop build jobs must not inherit an OIDC token they never use.
@@ -46,16 +46,18 @@ env:
   RELEASE_ALLOW_PRERELEASE_LATEST: ${{ github.event_name == 'schedule' && 'false' || inputs.allow_prerelease_latest }}
   RELEASE_DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
   RELEASE_NPM_TAG: ${{ github.event_name == 'schedule' && 'nightly' || inputs.npm_tag }}
+  NPM_PACKAGE_NAME: ${{ github.repository == 'valksor/vbb' && '@valksor/vbb' || 'bb-app' }}
+  RELEASE_BRANCH: ${{ github.repository == 'valksor/vbb' && 'master' || 'main' }}
 
 jobs:
   publish:
-    name: Publish bb-app
+    name: Publish ${{ github.repository == 'valksor/vbb' && '@valksor/vbb' || 'bb-app' }}
     # Scheduled (nightly) runs are restricted to the canonical repository so
     # that forks, on which GitHub happily runs cron workflows, do not execute
     # release jobs that publish to npm, reset the desktop-nightly release and
     # need signing or notarization secrets they will never have. Manual
     # workflow_dispatch runs keep working in forks.
-    if: ${{ github.event_name != 'schedule' || github.repository == 'get-bb/bb' }}
+    if: ${{ github.event_name != 'schedule' || github.repository == 'get-bb/bb' || github.repository == 'valksor/vbb' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: npm-release
@@ -74,9 +76,9 @@ jobs:
 
     steps:
       - name: Require main branch
-        if: ${{ github.ref != 'refs/heads/main' }}
+        if: ${{ github.ref != format('refs/heads/{0}', env.RELEASE_BRANCH) }}
         run: |
-          echo "::error::Publish bb-app must run from the main branch, got ${GITHUB_REF}."
+          echo "::error::Publish bb-app must run from the ${RELEASE_BRANCH} branch, got ${GITHUB_REF}."
           exit 1
 
       - name: Checkout repository
@@ -144,18 +146,24 @@ jobs:
           const isAlpha = /-alpha\.\d+$/u.test(version);
           const isBeta = /-beta\.\d+$/u.test(version);
           const isNightly = /-nightly\.\d+\.\d+$/u.test(version);
-          const versionsRaw = execFileSync(
-            "npm",
-            ["view", "bb-app", "versions", "--json"],
-            { encoding: "utf8" },
-          );
+          const packageName = process.env.NPM_PACKAGE_NAME;
+          let versionsRaw = "[]";
+          try {
+            versionsRaw = execFileSync(
+              "npm",
+              ["view", packageName, "versions", "--json"],
+              { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+            );
+          } catch (error) {
+            if (!/E404/u.test(String(error.stderr))) throw error;
+          }
           const parsedVersions = JSON.parse(versionsRaw);
           const publishedVersions = Array.isArray(parsedVersions)
             ? parsedVersions
             : [parsedVersions];
 
           if (publishedVersions.includes(version)) {
-            fail(`bb-app@${version} already exists on npm.`);
+            fail(`${packageName}@${version} already exists on npm.`);
           }
           if (npmTag === "alpha" && !isAlpha) {
             fail(`npm_tag=alpha requires an alpha prerelease, got ${version}.`);
@@ -176,7 +184,7 @@ jobs:
 
           appendFileSync(process.env.GITHUB_ENV, `PACKAGE_VERSION=${version}\n`);
           appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
-          console.log(`Preparing bb-app@${version} with npm tag ${npmTag}.`);
+          console.log(`Preparing ${packageName}@${version} with npm tag ${npmTag}.`);
           NODE
 
       - name: Build, typecheck, and test focused packages
@@ -187,6 +195,10 @@ jobs:
 
       - name: Check whitespace
         run: git diff --check
+
+      - name: Prepare the vbb package
+        if: ${{ github.repository == 'valksor/vbb' }}
+        run: node scripts/prepare-vbb-publish.fork.mjs
 
       - name: Preview npm package
         working-directory: packages/bb-app
@@ -225,7 +237,7 @@ jobs:
   # release it was cut from. It runs only for a real `latest` publish, and a
   # failure here cannot roll back the stable release that already shipped.
   publish-nightly:
-    name: Publish bb-app nightly after the release
+    name: Publish ${{ github.repository == 'valksor/vbb' && '@valksor/vbb' || 'bb-app' }} nightly after the release
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.npm_tag == 'latest' && inputs.dry_run == false }}
     needs:
       - publish
@@ -297,6 +309,10 @@ jobs:
       - name: Smoke bb-app tarball
         run: pnpm exec turbo run smoke:tarball --filter=bb-app --force --output-logs=new-only
 
+      - name: Prepare the vbb package
+        if: ${{ github.repository == 'valksor/vbb' }}
+        run: node scripts/prepare-vbb-publish.fork.mjs
+
       - name: Preview npm package
         working-directory: packages/bb-app
         run: npm pack --dry-run
@@ -321,7 +337,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   verify-publish:
-    name: Verify bb-app on npm
+    name: Verify ${{ github.repository == 'valksor/vbb' && '@valksor/vbb' || 'bb-app' }} on npm
     if: ${{ github.event_name == 'schedule' || inputs.dry_run == false }}
     needs: publish
     runs-on: ubuntu-latest
@@ -334,26 +350,26 @@ jobs:
           PACKAGE_VERSION: ${{ needs.publish.outputs.version }}
         run: |
           for attempt in $(seq 1 240); do
-            package_version="$(npm view "bb-app@$PACKAGE_VERSION" version --json 2>/tmp/bb-app-version.err || true)"
-            tag_version="$(npm view "bb-app@$NPM_TAG" version --json 2>/tmp/bb-app-tag.err || true)"
+            package_version="$(npm view "$NPM_PACKAGE_NAME@$PACKAGE_VERSION" version --json 2>/tmp/bb-app-version.err || true)"
+            tag_version="$(npm view "$NPM_PACKAGE_NAME@$NPM_TAG" version --json 2>/tmp/bb-app-tag.err || true)"
 
             if [ "$package_version" = "\"$PACKAGE_VERSION\"" ] && [ "$tag_version" = "\"$PACKAGE_VERSION\"" ]; then
               echo "$package_version"
-              npm view bb-app version dist-tags --json
+              npm view "$NPM_PACKAGE_NAME" version dist-tags --json
               exit 0
             fi
 
-            echo "Registry has not exposed bb-app@$PACKAGE_VERSION on tag $NPM_TAG yet; retrying ($attempt/240)."
+            echo "Registry has not exposed $NPM_PACKAGE_NAME@$PACKAGE_VERSION on tag $NPM_TAG yet; retrying ($attempt/240)."
             cat /tmp/bb-app-version.err || true
             cat /tmp/bb-app-tag.err || true
             sleep 10
           done
 
-          echo "::error::Timed out waiting for bb-app@$PACKAGE_VERSION to appear on npm tag $NPM_TAG."
+          echo "::error::Timed out waiting for $NPM_PACKAGE_NAME@$PACKAGE_VERSION to appear on npm tag $NPM_TAG."
           exit 1
 
   verify-publish-nightly:
-    name: Verify bb-app nightly on npm
+    name: Verify ${{ github.repository == 'valksor/vbb' && '@valksor/vbb' || 'bb-app' }} nightly on npm
     needs: publish-nightly
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -364,22 +380,22 @@ jobs:
           PACKAGE_VERSION: ${{ needs.publish-nightly.outputs.version }}
         run: |
           for attempt in $(seq 1 240); do
-            package_version="$(npm view "bb-app@$PACKAGE_VERSION" version --json 2>/tmp/bb-app-version.err || true)"
-            tag_version="$(npm view "bb-app@nightly" version --json 2>/tmp/bb-app-tag.err || true)"
+            package_version="$(npm view "$NPM_PACKAGE_NAME@$PACKAGE_VERSION" version --json 2>/tmp/bb-app-version.err || true)"
+            tag_version="$(npm view "$NPM_PACKAGE_NAME@nightly" version --json 2>/tmp/bb-app-tag.err || true)"
 
             if [ "$package_version" = "\"$PACKAGE_VERSION\"" ] && [ "$tag_version" = "\"$PACKAGE_VERSION\"" ]; then
               echo "$package_version"
-              npm view bb-app version dist-tags --json
+              npm view "$NPM_PACKAGE_NAME" version dist-tags --json
               exit 0
             fi
 
-            echo "Registry has not exposed bb-app@$PACKAGE_VERSION on tag nightly yet; retrying ($attempt/240)."
+            echo "Registry has not exposed $NPM_PACKAGE_NAME@$PACKAGE_VERSION on tag nightly yet; retrying ($attempt/240)."
             cat /tmp/bb-app-version.err || true
             cat /tmp/bb-app-tag.err || true
             sleep 10
           done
 
-          echo "::error::Timed out waiting for bb-app@$PACKAGE_VERSION to appear on npm tag nightly."
+          echo "::error::Timed out waiting for $NPM_PACKAGE_NAME@$PACKAGE_VERSION to appear on npm tag nightly."
           exit 1
 
   # Rides the same release train as bb-app but stays independent of it: the SDK
@@ -400,7 +416,7 @@ jobs:
     # Same fork guard as the publish job: this job also runs on the schedule
     # trigger, while the nightly desktop, iOS and release-publish jobs stay
     # behind `needs` chains rooted at it.
-    if: ${{ github.event_name != 'schedule' || github.repository == 'get-bb/bb' }}
+    if: ${{ github.repository != 'valksor/vbb' && (github.event_name != 'schedule' || github.repository == 'get-bb/bb') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: npm-release
@@ -419,9 +435,9 @@ jobs:
 
     steps:
       - name: Require main branch
-        if: ${{ github.ref != 'refs/heads/main' }}
+        if: ${{ github.ref != format('refs/heads/{0}', env.RELEASE_BRANCH) }}
         run: |
-          echo "::error::Publish @get-bb/plugin-sdk must run from the main branch, got ${GITHUB_REF}."
+          echo "::error::Publish @get-bb/plugin-sdk must run from the ${RELEASE_BRANCH} branch, got ${GITHUB_REF}."
           exit 1
 
       - name: Checkout repository
@@ -566,6 +582,7 @@ jobs:
     name: Build and publish bb Nightly Android APK (EAS)
     if: >-
       ${{ !cancelled()
+      && github.repository == 'get-bb/bb'
       && needs.publish.result == 'success'
       && (github.event_name == 'schedule'
       || (inputs.npm_tag == 'nightly' && inputs.dry_run == false)
@@ -591,6 +608,7 @@ jobs:
     # EAS production build that auto-submits to TestFlight.
     if: >-
       ${{ !cancelled()
+      && github.repository == 'get-bb/bb'
       && needs.publish.result == 'success'
       && (github.event_name == 'schedule'
       || (inputs.npm_tag == 'nightly' && inputs.dry_run == false)

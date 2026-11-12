@@ -190,8 +190,7 @@ describe("plugin safe mode", () => {
     expect(entry("beta")).toBeUndefined();
     await expect(service.applyUpdate("alpha")).resolves.toEqual({
       ok: false,
-      error:
-        `plugin safe mode is on; turn it off with \`${brandCommand("plugin safe-mode off")}\` before you update "alpha"`,
+      error: `plugin safe mode is on; turn it off with \`${brandCommand("plugin safe-mode off")}\` before you update "alpha"`,
     });
 
     await service.setSafeMode(false);

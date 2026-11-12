@@ -36,7 +36,7 @@ concurrency:
 jobs:
   macos:
     name: macOS arm64 desktop artifacts
-    runs-on: blacksmith-6vcpu-macos-15
+    runs-on: ${{ github.repository == 'valksor/vbb' && 'macos-15' || 'blacksmith-6vcpu-macos-15' }}
     timeout-minutes: 45
     outputs:
       has_signing_secrets: ${{ steps.signing.outputs.has_signing_secrets }}
@@ -178,7 +178,7 @@ jobs:
     # Pinned rather than ubuntu-latest so the glibc the AppImage links against
     # changes only when we choose it: the build machine's glibc sets the
     # minimum distro version users need.
-    runs-on: blacksmith-4vcpu-ubuntu-2204
+    runs-on: ${{ github.repository == 'valksor/vbb' && 'ubuntu-22.04' || 'blacksmith-4vcpu-ubuntu-2204' }}
     timeout-minutes: 45
     outputs:
       version: ${{ steps.release_version.outputs.version }}
@@ -269,7 +269,7 @@ jobs:
 
   windows:
     name: Windows x64 desktop artifacts
-    runs-on: blacksmith-4vcpu-windows-2025
+    runs-on: ${{ github.repository == 'valksor/vbb' && 'windows-latest' || 'blacksmith-4vcpu-windows-2025' }}
     timeout-minutes: 45
     outputs:
       has_signing_secrets: ${{ steps.signing_secrets.outputs.has_signing_secrets }}
@@ -376,7 +376,7 @@ jobs:
       - macos
       - linux
       - windows
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ github.repository == 'valksor/vbb' && 'ubuntu-24.04' || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 20
     permissions:
       contents: write
@@ -527,7 +527,7 @@ jobs:
           if [[ "$RELEASE_CHANNEL" == "nightly" ]]; then
             MOVING_TAG="desktop-nightly"
             MOVING_TITLE="bb Nightly"
-            MOVING_NOTES="Latest automated bb Nightly build from main. Nightly builds may be unstable."
+            MOVING_NOTES="Latest automated bb Nightly build from the default branch. Nightly builds may be unstable."
             MOVING_FLAGS=(--prerelease --latest=false)
           else
             VERSION_TAG="desktop-v${VERSION}"
@@ -598,7 +598,7 @@ jobs:
             echo "- release publication requested and allowed: ${SHOULD_PUBLISH}"
             echo "- macOS release binary upload enabled: ${PUBLISH_MACOS_BINARIES}"
             echo "- Windows installer signed: ${HAS_WINDOWS_SIGNING_SECRETS}"
-            echo "- macOS feed URL: https://github.com/get-bb/bb/releases/download/${release_tag}/desktop-version.json"
-            echo "- Linux feed URL: https://github.com/get-bb/bb/releases/download/${release_tag}/desktop-version-linux.json"
-            echo "- Windows feed URL: https://github.com/get-bb/bb/releases/download/${release_tag}/desktop-version-windows.json"
+            echo "- macOS feed URL: https://github.com/${GITHUB_REPOSITORY}/releases/download/${release_tag}/desktop-version.json"
+            echo "- Linux feed URL: https://github.com/${GITHUB_REPOSITORY}/releases/download/${release_tag}/desktop-version-linux.json"
+            echo "- Windows feed URL: https://github.com/${GITHUB_REPOSITORY}/releases/download/${release_tag}/desktop-version-windows.json"
           } >> "$GITHUB_STEP_SUMMARY"

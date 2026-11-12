@@ -57,7 +57,7 @@ plugin-resolution parser, including removal of the new optional key by the previ
 to its approval forms. The option does not establish who answered.
 
 **Deliberate exception.** This is an exception to the `AGENTS.md` rule that every
-end-user feature is usable through the SDK and `bb` CLI: `bb thread interactions
+end-user feature is usable through the SDK and `bb` CLI: `vbb thread interactions
 respond` is refused on a flagged form by design. The CLI needs no change; it
 prints the 403 message and exits non-zero.
 
@@ -65,7 +65,7 @@ prints the 403 message and exits non-zero.
 `x-bb-app-surface` is a self-declared telemetry header. A `curl` that sends the
 header, or an agent that drives the real app through browser automation, still
 answers the form. Native plan approvals (Claude Code's ExitPlanMode card) are not
-covered: `bb thread interactions approve <id> --self` still resolves them.
+covered: `vbb thread interactions approve <id> --self` still resolves them.
 
 Before stabilizing: a real resolver identity in core (who answered, not which
 client claimed to) replaces the header, and the option is then either dropped or
@@ -119,7 +119,7 @@ profile providers without exposing unrelated registration data.
 
 **What it does.** `GET /threads/:id/background-tasks/:itemId/output` returns `{ state, text, truncated, totalBytes }` for a `local_bash` background command: the tail (default 64 KiB, at most 1 MiB, `tailBytes`) of the task's output file, read through the host daemon with a size read followed by a tail read, retried with backoff on `file_changed`. `state` is `available`, `pending` (file not yet created while the task runs), `busy` (the file kept changing), or `unavailable` (not a trusted `local_bash` task of that thread, no host or environment, a daemon file error, or the file is gone after the task ended). The core SDK takes `{ threadId, itemId, tailBytes?, signal? }`. The server only reads the `claude-<uid>/…/tasks/<familyId>.output` path it recorded from the task's own events, never a caller-supplied path, and never returns the host path.
 
-**Core callers.** The command-output panel on the background-commands banner (`useThreadBackgroundTaskOutput`) and `bb thread background --task`.
+**Core callers.** The command-output panel on the background-commands banner (`useThreadBackgroundTaskOutput`) and `vbb thread background --task`.
 
 **Stabilization criteria.** Decide whether other providers' background tasks should be readable, whether `tailBytes` and the `busy`/`pending` states belong in the stable contract, and whether output should stream instead of being polled. Then run the audit, rename project-wide, and remove this entry.
 
@@ -129,7 +129,7 @@ Placement: before `PluginSettingDescriptor.experimental_optionLabels`.
 
 **What it does.** `GET /threads/:id/execution-profile` returns `lastRequested`, thread `overrides`, `nextTurn`, and `executed`. `executed` is `null` until a provider reports its active execution. When present, it contains the provider model and nullable reasoning, permission, and service-tier values plus `reportedAt`, the server receipt time.
 
-**Core callers.** `bb thread show` uses this method. Older servers return 404, and the CLI omits the execution section.
+**Core callers.** `vbb thread show` uses this method. Older servers return 404, and the CLI omits the execution section.
 
 **Stabilization criteria.** Confirm provider report semantics and receipt-time meaning across supported providers. Then run the audit, rename project-wide, and remove this entry.
 

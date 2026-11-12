@@ -32,8 +32,8 @@ no worktree, setup script, or continuation turn is created. Existing-branch
 switches and recovered operations require the agent to re-read relevant files.
 This is an instruction-driven workflow, not a filesystem write barrier.
 
-Use `bb thread spawn --project ID --promote branch --prompt "..."` or
-`bb thread fork ID --promote branch`. SDK create/fork requests select
+Use `vbb thread spawn --project ID --promote branch --prompt "..."` or
+`vbb thread fork ID --promote branch`. SDK create/fork requests select
 `environment: { type: "project-default", promotion: "branch" }`. Omitted
 promotion preserves the worktree default. Explicit branch promotion refuses
 an unavailable checkout rather than falling back to a different environment.
@@ -43,7 +43,7 @@ Explicitly ask to keep the **current branch** or skip branching to decline it.
 The thread records `promotionTarget` and `worktreePromotion` separately.
 
 An interrupted switch retains a checkout reservation until its outcome is
-known. Inspect it from thread metadata or `bb thread promotion inspect ID`.
+known. Inspect it from thread metadata or `vbb thread promotion inspect ID`.
 After the host confirms the entire Git command has terminated, choose **Accept
 current target** to accept the observed target branch, or **Keep current
 checkout and skip promotion** to decline and keep the observed checkout.
@@ -59,7 +59,7 @@ placements keep the thread where you put it:
 
 - Pick **Project checkout** in the environment picker, and the thread stays in
   your checkout for its whole life.
-- Pass `bb thread spawn --environment-provider project-checkout` to choose the
+- Pass `vbb thread spawn --environment-provider project-checkout` to choose the
   checkout explicitly from the CLI.
 - Ask mid-thread — "work in the checkout", "skip the worktree", or decline one
   the agent offers. The agent records it with `bb_keep_checkout` and bb stops

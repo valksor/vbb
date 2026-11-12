@@ -57,6 +57,7 @@ permissions:
 jobs:
   build:
     name: Build bb iOS on EAS (${{ inputs.profile }})
+    if: ${{ github.repository == 'get-bb/bb' }}
     runs-on: ubuntu-latest
     # The job waits for the EAS build and the TestFlight upload. On the free
     # EAS tier the build and submit queues alone can take 30+ minutes each.

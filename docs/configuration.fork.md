@@ -2,11 +2,11 @@
 
 ## Provider plugin profiles
 
-Use `bb plugin config <plugin-id>` for plugin settings. The Claude Code plugin
+Use `vbb plugin config <plugin-id>` for plugin settings. The Claude Code plugin
 accepts a `profiles` JSON array for additional native login providers. Each entry
 contains `id`, `displayName`, and `configDir`. The entry registers
-`claude-code-<id>` on hosts where the plugin runs. Use `bb provider list`,
-`bb provider models claude-code-<id>`, and `bb thread spawn --provider
+`claude-code-<id>` on hosts where the plugin runs. Use `vbb provider list`,
+`vbb provider models claude-code-<id>`, and `vbb thread spawn --provider
 claude-code-<id>` to inspect and select it. SDK callers use the same provider ID
 through provider inventory, model access, and thread spawn operations.
 
@@ -15,7 +15,7 @@ through provider inventory, model access, and thread spawn operations.
 ### Run Command Gate
 
 The boolean `runCommandEnabled` key in the local `~/.bb/client.json`
-(default `true`) controls whether `bb run-in-terminal` can launch shell
+(default `true`) controls whether `vbb run-in-terminal` can launch shell
 commands in your local terminal. This client configuration is local to that
 daemon; the remote server does not read it. When disabled, the daemon suppresses
 advertised command capability and rejects command execution, while ordinary
@@ -23,8 +23,8 @@ opens remain available. A malformed client configuration also denies command
 execution.
 
 ```bash
-npx bb-app client run-command off
-npx bb-app client run-command on
+npx @valksor/vbb client run-command off
+npx @valksor/vbb client run-command on
 ```
 
 ## Custom ACP Agents
@@ -33,7 +33,7 @@ Add your own ACP agent through the ACP providers plugin's `customAgents`
 setting, a JSON array, in Settings → Plugins → ACP providers or:
 
 ```bash
-bb plugin config provider-acp set customAgents '[
+vbb plugin config provider-acp set customAgents '[
   {"id": "amp", "displayName": "Amp", "command": "amp", "args": ["acp"], "icon": "Sparkles"}
 ]'
 ```
@@ -70,15 +70,15 @@ available, otherwise the Toolbox glyph.
 
 Register extra picker models with top-level `customModels` in
 `~/.bb/config.json`, for a model the provider accepts but does not list. There
-is no set/unset CLI: edit the JSON, then run `npx bb-app config refresh` or
-restart bb. `bb-app config list` prints the entries.
+is no set/unset CLI: edit the JSON, then run `npx @valksor/vbb config refresh` or
+restart bb. `vbb config list` prints the entries.
 
 `providerId` accepts `codex`, `claude-code`, `pi`, `acp-cursor`, any
 `acp-*` provider id, or a Claude Code profile provider id such as
 `claude-code-work`. A profile suffix is at most 41 characters and consists
 of lowercase letters or digits, with single hyphens between groups.
 `displayName` is optional. bb skips an invalid entry with a warning. Entries
-appear after the provider's own catalog in the model picker and `bb provider
+appear after the provider's own catalog in the model picker and `vbb provider
 models`; the provider catalog wins on an id collision, and `streamerMode` hides
 them. An entry only makes the id selectable: `claude-code` and `codex` accept
 unlisted ids, an ACP agent can reject one at session start, and OpenCode rejects
@@ -90,9 +90,9 @@ OpenCode config instead.
 Core UI preferences, including sidebar and Info panel layout, live in a server-side keyed registry shared by every
 window, device, and the CLI. Each key has a typed schema, a default, and a
 revision; a write that names a stale revision gets `409
-ui_preference_conflict`. Read and write them with `bb settings ui
+ui_preference_conflict`. Read and write them with `vbb settings ui
 list|get|set|reset` or `sdk.system.uiPreferences` (see
-`bb guide customization`).
+`vbb guide customization`).
 
 | Key                           | Value                                                                                                                                                                              |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -120,10 +120,10 @@ does not trip the watchdog. Pending active-turn interactions are excluded.
   notification. Notifications do not stop the turn.
 - Stage 2 (`providerTurnIdleInterruptMs`, default `43200000` = 12 hours): writes
   the marker again, interrupts the stuck turn through the standard stop path
-  (the same interrupt as `bb thread stop`, with reason "provider turn stopped
+  (the same interrupt as `vbb thread stop`, with reason "provider turn stopped
   responding"), and notifies again.
 
-Settings (global, via `bb settings general <key> <value>`):
+Settings (global, via `vbb settings general <key> <value>`):
 
 - `providerTurnIdleWatchdogEnabled` (default `true`) — set `false` to disable both
   stages entirely.
@@ -137,7 +137,7 @@ threshold must remain greater than the notify threshold. The service runs a
 sweep every `60000` ms and processes up to 25 actionable turns in each sweep.
 Scheduler delays or a full batch can postpone an action beyond the next sweep.
 
-Use the existing `bb settings general <key> <value>` command to update these
+Use the existing `vbb settings general <key> <value>` command to update these
 settings. If you raise the notify threshold past the current interrupt threshold,
 raise the interrupt threshold first. If you lower the interrupt threshold below
 the current notify threshold, lower the notify threshold first. The SDK uses the
@@ -263,7 +263,7 @@ must be unique, names are trimmed and cannot be blank, and a project can belong
 to only one group. `collapsedProjectGroups` lists collapsed group ids.
 
 ```sh
-bb thread-list prefs get projectGroups --json
-bb thread-list prefs set projectGroups '[{"id":"work","name":"Work","projectIds":["proj_a","proj_b"]}]'
-bb thread-list prefs reset projectGroups
+vbb thread-list prefs get projectGroups --json
+vbb thread-list prefs set projectGroups '[{"id":"work","name":"Work","projectIds":["proj_a","proj_b"]}]'
+vbb thread-list prefs reset projectGroups
 ```

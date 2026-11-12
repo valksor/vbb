@@ -56,7 +56,7 @@ Flags:
 - `--status [operation-id]`: print a durable operation record; omission selects the latest operation.
 - `--recover <operation-id>`: use the restrictive owner file to restore and verify a retained operation before releasing maintenance.
 
-Third-party plugins: after the collection sync, `--plugins-only` and a full update also apply compatible updates to the other installed plugins. The updater reads `bb plugin outdated --json` and runs `bb plugin update --yes <id>` for each plugin that reports `update-available` and is not part of the collection, so third-party full-trust plugin code is updated automatically. This pass is the very last step: for a full update it runs after the operation record reaches `complete` and the fork push is done, so it holds no maintenance window, cannot roll back a release, and cannot leave the record in an unfinished phase for `--recover`. For `--plugins-only` it runs live, after a successful collection sync. Every failure in the pass (the outdated read, an individual update, or the final re-check) is a warning and leaves the exit code unchanged, so it never maps to exit `9`; builtin, path, and exact-pinned plugins are skipped. Update calls time out after ten minutes and the outdated read after two; a timed-out update warns that the server-side update may still finish. Plugin CLI calls, including those inside the sealed window, run with `BB_DATA_DIR` set to the resolved data directory. `--skip-other-plugins` skips only this pass and keeps the collection sync; `--skip-plugins`, `--bootstrap`, and `--stage-only` also do not run it.
+Third-party plugins: after the collection sync, `--plugins-only` and a full update also apply compatible updates to the other installed plugins. The updater reads `vbb plugin outdated --json` and runs `vbb plugin update --yes <id>` for each plugin that reports `update-available` and is not part of the collection, so third-party full-trust plugin code is updated automatically. This pass is the very last step: for a full update it runs after the operation record reaches `complete` and the fork push is done, so it holds no maintenance window, cannot roll back a release, and cannot leave the record in an unfinished phase for `--recover`. For `--plugins-only` it runs live, after a successful collection sync. Every failure in the pass (the outdated read, an individual update, or the final re-check) is a warning and leaves the exit code unchanged, so it never maps to exit `9`; builtin, path, and exact-pinned plugins are skipped. Update calls time out after ten minutes and the outdated read after two; a timed-out update warns that the server-side update may still finish. Plugin CLI calls, including those inside the sealed window, run with `BB_DATA_DIR` set to the resolved data directory. `--skip-other-plugins` skips only this pass and keeps the collection sync; `--skip-plugins`, `--bootstrap`, and `--stage-only` also do not run it.
 
 Operation JSON and JSONL records are stored in `~/.local/state/bb-local/updates/` with mode `0600`. Exit codes are `0` success, `2` usage, validation, or build failure, `3` unsupported host or bootstrap required, `4` lock/lease contention, `5` active-work refusal, `6` socket or barrier failure, `7` candidate failure with verified rollback, `8` rollback failure with maintenance retained, `9` release, recovery, pruning, or plugin-synchronization failure, and `10` fork-push failure after successful local activation. With `--plugins-only`, `2` means `BB_CLI` is not an absolute executable, `3` means there is no valid active release or its CLI is missing or not executable (run a full update or `--bootstrap` first), `4` means the update lock or a maintenance lease is held, `6` means `bb-local.service` is not reachable through its maintenance socket, `8` means a failed sync could not restore the previous plugin sources, and `9` means a sync or manifest failure whose sources were restored. Re-running `--plugins-only` is the recovery step for `8` and `9`.
 
@@ -65,14 +65,14 @@ Operation JSON and JSONL records are stored in `~/.local/state/bb-local/updates/
 The administrative API exists only on `<BB_DATA_DIR>/admin/maintenance.sock`. The containing directory is mode `0700`; the socket, 256-bit capability, and operation owner files are mode `0600`. It is not mounted on the TCP application. Loopback forwarding headers, Tailscale Serve, and other TCP proxies cannot reach it.
 
 ```sh
-bb maintenance identity --json
-bb maintenance status --json
-bb maintenance acquire --reason "operator maintenance" --ttl-ms 300000 --json
-bb maintenance renew <operation-id> --ttl-ms 300000 --json
-bb maintenance seal <operation-id> --candidate <commit> --previous <commit> --json
-bb maintenance transition <operation-id> sealed activating --json
-bb maintenance release <operation-id> --resolution completed --json
-bb maintenance recover <operation-id> --json
+vbb maintenance identity --json
+vbb maintenance status --json
+vbb maintenance acquire --reason "operator maintenance" --ttl-ms 300000 --json
+vbb maintenance renew <operation-id> --ttl-ms 300000 --json
+vbb maintenance seal <operation-id> --candidate <commit> --previous <commit> --json
+vbb maintenance transition <operation-id> sealed activating --json
+vbb maintenance release <operation-id> --resolution completed --json
+vbb maintenance recover <operation-id> --json
 ```
 
 Acquire creates `<BB_DATA_DIR>/admin/operations/<operation-id>.json`; an unknown-response retry with `--operation-id` reuses it. The CLI recovery command force-aborts only draining, sealing, or rollback-failed leases. Sealed activation phases require updater-owned rollback through `vps:local:update -- --recover`. Never copy the capability or owner file into proxy configuration, shell history, logs, or chat. Never release or recover an operation owned by a running updater.
@@ -93,7 +93,7 @@ sed -n '1,240p' "$state_root/updates/$operation_id.json"
 readlink "$release_root/current"
 find "$release_root/releases" -mindepth 1 -maxdepth 1 -type d -print
 journalctl --user -u bb-local.service -n 200 --no-pager
-bb maintenance status --json
+vbb maintenance status --json
 ```
 
 | Condition                | Action                                                                                                                                                                                                                                |
@@ -103,4 +103,4 @@ bb maintenance status --json
 | Updater interrupted      | Inspect the operation phase and `current`, then rerun `--recover`; do not manually delete the lease or owner file.                                                                                                                    |
 | Rollback failed          | Repair the recorded previous release first, atomically restore it, restart and verify, then run owned recovery. Maintenance intentionally remains sealed until verification succeeds.                                                 |
 
-The updater performs the atomic symlink replacement. For manual disaster recovery, create a temporary symlink beside `current` and rename it over `current`; never recursively delete a path named by the operation record. After restart, require the exact recorded target from `readlink`, the systemd process working directory to match it, and a healthy public listener. For a protocol-v2 release, also require successful `bb maintenance identity` and `bb maintenance status` probes before resolving retained maintenance; those probes do not exist when restoring the legacy release recorded by a bootstrap operation.
+The updater performs the atomic symlink replacement. For manual disaster recovery, create a temporary symlink beside `current` and rename it over `current`; never recursively delete a path named by the operation record. After restart, require the exact recorded target from `readlink`, the systemd process working directory to match it, and a healthy public listener. For a protocol-v2 release, also require successful `vbb maintenance identity` and `vbb maintenance status` probes before resolving retained maintenance; those probes do not exist when restoring the legacy release recorded by a bootstrap operation.

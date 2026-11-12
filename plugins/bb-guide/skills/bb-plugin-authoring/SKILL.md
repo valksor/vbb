@@ -49,6 +49,9 @@ the same change.
 - Read references/backend-events.md for lifecycle events, the dispatch hook,
   environment providers, HTTP, RPC, realtime, background services, and
   schedules.
+- Read references/backend-environment-providers.md for the core-owned
+  environment provider lifecycle: launch attempts, retry, attachment,
+  retirement, and removal.
 - Read references/backend-machines.md for machine providers, core project source
   setup, enrollment/bootstrap helpers, and server access.
 - Read references/backend-cli-agents.md for CLI commands, input forms, agent
@@ -69,6 +72,9 @@ the same change.
 - Read references/frontend-thread-header-row.md to add a full-width row under
   the thread header (`experimental_threadHeaderRow`), such as a tab strip, or
   to replace the thread title in the header (`experimental_threadHeaderTitle`).
+- Read references/frontend-composer-and-tabs.md for content beside the
+  composer (`experimental_composerAside`), the waiting kinds of a thread's
+  indicator, and the Tab API migration.
 - Read references/frontend-sidebar-navigation.md for navigation providers
   (rail or list placement) and controls beside the sidebar toggle.
 - Read references/frontend-thread-row-metadata.md to add a badge to every thread

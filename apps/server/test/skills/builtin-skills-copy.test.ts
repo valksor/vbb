@@ -32,9 +32,7 @@ describe("builtin skills copy", () => {
     );
     await expect(
       readFile(path.join(targetPath, "bb-cli", "SKILL.md"), "utf8"),
-    ).resolves.toBe(
-      rewriteBrandText(await readBuiltinSkill("bb-cli")),
-    );
+    ).resolves.toBe(rewriteBrandText(await readBuiltinSkill("bb-cli")));
   });
 
   it("throws when the sentinel skill is missing beside the module", async () => {

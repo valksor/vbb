@@ -29,6 +29,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy tunnel gate to Cloudflare Workers
+    if: ${{ github.repository == 'get-bb/bb' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
 

@@ -130,7 +130,7 @@ Slot props contracts (versioned, additive-only):
   `layout`, and `useVisible({ subPath })`. Fixed tabs are non-closable;
   action tabs receive persisted JSON `params` alongside `subPath`.
   BB owns their panel, split layout, selection and persistence.
-  For targets and source migration, see [Tab API migration](frontend-registration.md#tab-api-migration).
+  For targets and source migration, see [Tab API migration](frontend-composer-and-tabs.md#tab-api-migration).
 
   `experimental_useBadge` is a React hook that returns the panel's
   navigation badge, `{ count?, text?, tone?, label }`, or `null` for none.
@@ -175,7 +175,7 @@ Slot props contracts (versioned, additive-only):
   controls the fixed destination or action launcher, and never closes opened
   action instances. `tooltip` defaults to title; layout is padded or flush.
   Open tabs with the [panel controller](frontend-hooks-and-ui.md#panel-controller).
-  See [Tab API migration](frontend-registration.md#tab-api-migration).
+  See [Tab API migration](frontend-composer-and-tabs.md#tab-api-migration).
 - `experimental_newThreadPanelAction` → the root New thread counterpart to
   thread action tabs. It appears in that screen's right-panel Actions list
   and never appears beside an existing thread. Registration has the same

@@ -1,4 +1,113 @@
+# vbb
+
 > **vbb is an unofficial fork of [bb](https://github.com/get-bb/bb).** It is not affiliated with or endorsed by the bb project or its authors. vbb follows bb's `main` and adds its own features. bb's MIT license and copyright notice apply unchanged, and vbb's own changes are released under the same MIT license; see [LICENSE](LICENSE).
+
+vbb is an agentic IDE built from bb's source with a few additions of its own: plugins can be installed disabled, and a set of reviewed plugins from [`lettland/bb-plugins`](https://github.com/lettland/bb-plugins) comes with it. It runs beside official bb. It has its own `vbb` command, npm package, desktop app, update state, and database backups, and it does not replace, stop, or remove an official bb install.
+
+The sections below are about vbb. The section from [`# bb`](#bb) down is bb's own README, unchanged, and its commands are for official bb.
+
+- [Install](#install-vbb)
+- [Running beside official bb](#running-beside-official-bb)
+- [Lettland plugins](#lettland-plugins)
+- [Hosted services](#hosted-services)
+- [Security](#reporting-security-issues)
+- [Uninstall](#uninstall-vbb)
+
+## Install vbb
+
+- Start vbb without installing it: `npx @valksor/vbb@latest`.
+- Install the command: `npm i -g @valksor/vbb`. `vbb` with no arguments starts the app, and `vbb help` lists every command, including the app commands `start`, `stop`, `config`, `env`, `client`, and `host-daemon`.
+- Or download the desktop app from the [vbb releases](https://github.com/valksor/vbb/releases/tag/desktop-latest).
+
+The npm name `vbb` belongs to someone else. Use `@valksor/vbb`.
+
+### Unsigned builds
+
+macOS desktop builds are published only once they are signed. Linux and Windows builds are unsigned until signing certificates exist. Unsigned desktop builds, and every Linux AppImage, do not update themselves: the app shows a link to download the new version instead.
+
+## Running beside official bb
+
+**When both are installed, give vbb its own data directory and ports.** Sharing `~/.bb` is for people who run only one of the two at a time. This starts vbb apart from official bb:
+
+```sh
+BB_DATA_DIR="$HOME/.vbb" BB_SERVER_PORT=38896 BB_HOST_DAEMON_PORT=38897 vbb start
+```
+
+Set the same three variables in every shell, service, and launcher that should reach that vbb, for example when you run `vbb stop` or `vbb client …`. When `BB_SERVER_URL` is unset, `vbb` builds the server address from `BB_SERVER_PORT`.
+
+`vbb status` warns when the server does not report vbb, and `vbb updates app apply` refuses such a server. Every other `vbb` command, for example `vbb thread spawn` or `vbb plugin install`, acts on whatever server answers on the configured address, and that can be official bb. When you run both, keep `BB_SERVER_PORT` or `BB_SERVER_URL` set.
+
+If you keep one shared `~/.bb`:
+
+- Run one server at a time. vbb refuses to start while another server or host daemon holds its ports. Official bb does not check: it can attach to a running vbb server, or stop it with its "start fresh" option.
+- Inside a thread, `bb` is vbb's own command line. Outside a thread, `bb` is official bb. Machines that you enroll in a vbb server get `vbb` at `~/.local/bin/vbb`. If one computer is both an enrolled machine and a local vbb install, whichever writes `~/.local/bin/vbb` first wins, so use that machine's `~/.bb-machines/<host>/npm/bin/vbb` to run vbb there. Official bb's machine command can also run a vbb machine's command line.
+
+A machine enrolled before this rebrand has a machine service that vbb did not write. The installer refuses it and prints the commands that remove it. Run those commands, then run the install command again.
+
+### Database backups and restoring official bb
+
+vbb's database migrations can move a shared database ahead of official bb. The fork carries public-sequence migrations 0155–0158 and its own `drizzle-fork` track that upstream bb does not have, so official bb may then refuse to start on it.
+
+Before every start that has migrations to apply, vbb copies the whole database to `~/.bb/vbb/db-backups/`. If the backup fails, vbb does not migrate. The first backup of a database that official bb can still open is kept as `bb-pre-vbb-<time>.db` and is never replaced. Other backups are named `bb-<time>-<last migration>.db` and are replaced on the next migrating upgrade.
+
+To return a shared database to official bb:
+
+1. List the backups: `vbb maintenance db-backups list`.
+2. Quit vbb and official bb.
+3. Copy `~/.bb/vbb/db-backups/bb-pre-vbb-<time>.db` over `~/.bb/bb.db`.
+4. Delete `~/.bb/bb.db-wal` and `~/.bb/bb.db-shm`.
+5. Start official bb.
+
+Anything written after that backup is lost. If no `bb-pre-vbb-*` file exists, the database already had fork migrations before vbb first ran (for example from bb Local), and no backup that official bb can open exists.
+
+Backups cost disk and start time. Up to three copies of the database exist while a backup runs, and the first start of an upgrade that migrates can take minutes on a large database. Backups hold everything in the database, including threads you later deleted. The `bb-pre-vbb-*` copy is kept until you delete it, so it can hold threads you deleted long after it was taken. `vbb server delete-old-copy` also deletes `vbb/db-backups/` on the old computer. Delete backups you no longer need: `vbb maintenance db-backups prune` removes the rolling copies, and `vbb maintenance db-backups prune --include-pinned` also removes the `bb-pre-vbb-*` copy.
+
+### Plugin commands
+
+The app launcher takes `start`, `stop`, `config`, `env`, `client`, and `host-daemon` first. A plugin may declare one of these as its command name, but its command then runs as `vbb plugin run <id>`, not as `vbb <name>`.
+
+## Lettland plugins
+
+vbb installs the plugins listed in `plugins/lettland-seed.fork.json` from [`lettland/bb-plugins`](https://github.com/lettland/bb-plugins), each one disabled, in the background after startup.
+
+- Each release pins one reviewed lettland commit. Plugins are updated only by vbb releases, never from the lettland branch, and a plugin added to lettland later reaches you only through a vbb release that adds it.
+- A plugin whose settings, secrets, or schedules you have set stays on its older commit; vbb logs one line per start naming the new reviewed commit. The local desktop updater does not move such a plugin either, and it skips a plugin that is not running.
+- Enable a plugin when you want it. A plugin you remove is not installed again. A lettland plugin that you removed under bb Local before vbb existed comes back once, disabled.
+- The plugins that vbb installs are ordinary installed plugins, so official bb shows them too when it shares the same data directory, and enabling one there runs it under bb.
+- A plugin that could not be installed is logged at start and listed in `~/.bb/vbb/lettland-seed.json`.
+- Some seeded plugins, such as `typesafe` and `wakatime`, may send data to their own services once you enable them. Read a plugin's description before you enable it.
+
+## Hosted services
+
+Accounts, Connect tunnels, and the plugin and skill marketplaces are run by the bb project at getbb.app, not by vbb. When you sign in or use Connect, your account data and the traffic you tunnel go to those services. Read the [getbb.app privacy policy](https://getbb.app/privacy) first. It is the only policy link that getbb.app publishes; there is no terms page.
+
+Telemetry is off in vbb. It ships without an analytics key, so the Settings option "Share anonymous usage data" is hidden.
+
+## Reporting security issues
+
+Report vulnerabilities in vbb through GitHub private vulnerability reporting on [valksor/vbb](https://github.com/valksor/vbb/security/advisories/new). See [SECURITY.fork.md](SECURITY.fork.md). Report issues in official bb to the bb project, as [SECURITY.md](SECURITY.md) says.
+
+## Uninstall vbb
+
+Do not follow getbb.app/uninstall. It removes official bb.
+
+**Choose first.** If official bb should keep using this data directory, restore the pinned backup before you delete anything. Use the steps in [Database backups and restoring official bb](#database-backups-and-restoring-official-bb). Deleting `vbb/db-backups/` removes the only copy that official bb can open. Do these steps in order:
+
+1. On each enrolled machine, stop and remove the machine service with its installer. The vbb server serves the installer at `<vbb server URL>/install.sh`. Download it, then run it with `--uninstall`:
+   `curl --fail-with-body -sSL <vbb server URL>/install.sh -o install-machine.sh`
+   `sh install-machine.sh --uninstall --host-id <host id>`
+   The host ID is `hostId` in `~/.bb-machines/<host>/auth.json`. The installer finds the machine by that ID among `~/.bb-machines/*/` and reads the server address from its `config.json`. Add `--server-url <vbb server URL>` to require that server, and `--data-dir ~/.bb-machines/<host>` when several installs share one host ID. If no install matches, the installer exits without an error and removes nothing, so check that the service is gone. On Windows, run `node "%USERPROFILE%\.bb-machines\<server>\install-machine-windows.mjs" --uninstall --host-id <host id>`. Then remove `~/.local/bin/vbb` and `~/.bb-machines/<host>/`.
+2. If you ran `vbb server install-machine-service` on this computer, remove that service. On macOS: `launchctl bootout gui/$(id -u) '<service file>' && rm '<service file>'`. On Linux: `systemctl --user disable --now <service file name> && rm '<service file>'`. The command printed the service file path when it ran.
+3. If you want the database backups gone, run `vbb maintenance db-backups prune --include-pinned`.
+4. To remove seeded lettland plugins, run `vbb plugin remove <id>` for each one now. They are ordinary plugins and stay installed in the data directory otherwise, even after vbb is removed.
+5. Quit vbb.
+6. Remove the npm package: `npm rm -g @valksor/vbb`.
+7. Remove the app: `vbb Local.app` or `vbb.app`.
+8. Remove the `vbb` command links: `~/.local/bin/vbb`, `<data dir>/bin/vbb`, and `vbb` in `/opt/homebrew/bin` or `/usr/local/bin` if present.
+9. Remove the desktop app data. On macOS: `~/Library/Application Support/vbb`, `~/Library/Application Support/vbb Nightly`, and `~/Library/Application Support/vbb Local`. On Linux: `~/.config/vbb`, `~/.config/vbb Nightly`, and `~/.config/vbb Local`. On Windows: `%APPDATA%\vbb`, `%APPDATA%\vbb Nightly`, and `%APPDATA%\vbb Local`.
+10. Remove vbb's files in the data directory (`~/.bb`, or your `BB_DATA_DIR`): `vbb-versions/`, `vbb-*update*.json`, and `vbb-runtime.json`. Then remove everything inside `vbb/` except `vbb/db-backups/`. Keep `vbb/db-backups/` so official bb can still be restored. Remove the whole `vbb/` directory only if you deleted the backups in step 3 and no longer need them.
+
+Your threads, projects, and settings stay in `bb.db` and the rest of the data directory. Official bb can open that database only if you restored the pinned backup first or no vbb migration ran on it. See "Database backups and restoring official bb".
 
 <p align="center">
   <picture>

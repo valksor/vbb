@@ -1,3 +1,5 @@
+For vbb, see SECURITY.fork.md.
+
 # Security Policy
 
 ## Reporting a vulnerability

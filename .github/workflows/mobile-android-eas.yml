@@ -50,6 +50,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.repository == 'get-bb/bb' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
