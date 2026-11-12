@@ -1,3 +1,5 @@
+> **vbb is an unofficial fork of [bb](https://github.com/get-bb/bb).** It is not affiliated with or endorsed by the bb project or its authors. vbb follows bb's `main` and adds its own features. bb's MIT license and copyright notice apply unchanged, and vbb's own changes are released under the same MIT license; see [LICENSE](LICENSE).
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/e40bda56-54a4-47f8-a417-6bbadf2e5b40">
@@ -7,6 +9,8 @@
 </p>
 
 # bb
+
+See [fork additions](./README.fork.md) and the [fork changelog](./CHANGELOG.fork.md).
 
 [![npm version](https://img.shields.io/npm/v/bb-app.svg)](https://www.npmjs.com/package/bb-app)
 [![Join Discord](https://img.shields.io/badge/Discord-Join%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/kvBU6tJhcJ)
@@ -140,6 +144,8 @@ pnpm exec turbo run dev --filter=@bb/desktop
 
 The desktop shell connects to this checkout's running dev app. Stop each command
 with Ctrl-C in its terminal.
+
+Fork additions: see [README.fork.md](README.fork.md).
 
 To use the dev app from another machine over Tailscale, start it with the
 Tailscale browser origin configured:

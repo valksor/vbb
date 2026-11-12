@@ -154,6 +154,10 @@
       "type": "registry:ui"
     },
     {
+      "name": "inline-rename.fork",
+      "type": "registry:ui"
+    },
+    {
       "name": "input",
       "type": "registry:ui"
     },

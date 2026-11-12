@@ -32,6 +32,7 @@ function thread(
     runtimeStatus: "idle",
     queuedWork: "none",
     hasPendingInteraction: false,
+    pendingInteractionKind: null,
     activity: {
       workflows: 0,
       backgroundAgents: 0,

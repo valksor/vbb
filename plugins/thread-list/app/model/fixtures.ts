@@ -70,6 +70,7 @@ export function makeSidebarThread(
     runtimeStatus: "idle",
     queuedWork: "none",
     hasPendingInteraction: false,
+    pendingInteractionKind: null,
     indicator: "none",
     indicatorLabel: null,
     isUnread: (lastReadAt ?? 0) < latestAttentionAt,

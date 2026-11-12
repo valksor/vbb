@@ -13,6 +13,42 @@
       "cache": false
     },
     "@bb/db#db:generate": { "cache": false },
+    "@bb/db#db:generate:fork": { "cache": false },
+    "@bb/desktop#test:fork-pure": {
+      "cache": false,
+      "dependsOn": [],
+      "env": ["BB_DESKTOP_LOCAL_BUILD", "BB_DESKTOP_RELEASE_CHANNEL", "VITEST_MAX_WORKERS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest*.ts",
+        "$TURBO_ROOT$/packages/desktop-contract/package.json",
+        "$TURBO_ROOT$/packages/desktop-contract/src/**"
+      ],
+      "outputs": []
+    },
+    "//#test:fork-pure": {
+      "cache": false,
+      "inputs": [
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/scripts/fork-copies.json",
+        "$TURBO_ROOT$/scripts/fork-footprint.fork.mjs",
+        "$TURBO_ROOT$/scripts/fork-footprint.fork.test.mjs",
+        "$TURBO_ROOT$/scripts/fork-footprint.mjs",
+        "$TURBO_ROOT$/scripts/update-local-desktop.mjs",
+        "$TURBO_ROOT$/scripts/update-local-desktop.fork.mjs",
+        "$TURBO_ROOT$/scripts/update-local-desktop.fork.test.mjs",
+        "$TURBO_ROOT$/scripts/install-local-vps-service.mjs",
+        "$TURBO_ROOT$/scripts/install-local-vps-service.fork.mjs",
+        "$TURBO_ROOT$/scripts/install-local-vps-service.fork.test.mjs",
+        "$TURBO_ROOT$/scripts/local-vps-operation.fork.mjs",
+        "$TURBO_ROOT$/scripts/local-vps-operation.fork.test.mjs",
+        "$TURBO_ROOT$/scripts/update-local-vps.mjs",
+        "$TURBO_ROOT$/scripts/update-local-vps.fork.mjs",
+        "$TURBO_ROOT$/scripts/update-local-vps.fork.test.mjs",
+        "$TURBO_ROOT$/turbo.json"
+      ],
+      "outputs": []
+    },
     "@bb/desktop#smoke:browser-broker": {
       "cache": false,
       "dependsOn": [
@@ -177,6 +213,7 @@
         "$TURBO_ROOT$/packages/*/src/**",
         "$TURBO_ROOT$/packages/*/tsconfig.json",
         "$TURBO_ROOT$/packages/db/drizzle/**",
+        "$TURBO_ROOT$/packages/db/drizzle-fork/**",
         "$TURBO_ROOT$/packages/tsconfig/*.json",
         "$TURBO_ROOT$/pnpm-lock.yaml",
         "$TURBO_ROOT$/pnpm-workspace.yaml",
@@ -191,6 +228,8 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/plugins/bb-guide/skills/**",
+        "$TURBO_ROOT$/packages/db/drizzle/**",
+        "$TURBO_ROOT$/packages/db/drizzle-fork/**",
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/packages/tsconfig/*.json",
         "$TURBO_ROOT$/pnpm-lock.yaml",
@@ -287,7 +326,7 @@
     },
     "@bb/desktop#build": {
       "dependsOn": ["bb-app#build"],
-      "env": ["BB_DESKTOP_RELEASE_CHANNEL"],
+      "env": ["BB_DESKTOP_LOCAL_BUILD", "BB_DESKTOP_RELEASE_CHANNEL"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/apps/desktop/**",
@@ -328,7 +367,7 @@
     "@bb/desktop#smoke:packaged-npm": {
       "cache": false,
       "outputs": [],
-      "passThroughEnv": ["BB_DESKTOP_RELEASE_CHANNEL"]
+      "passThroughEnv": ["BB_DESKTOP_LOCAL_BUILD", "BB_DESKTOP_RELEASE_CHANNEL"]
     },
     "@bb/desktop#package": {
       "dependsOn": ["bb-app#build", "@bb/desktop#build"],
@@ -375,7 +414,20 @@
       "passThroughEnv": ["*"]
     },
     "@bb/mobile#theme:generate": {
-      "cache": false
+      "cache": false,
+      "dependsOn": ["@bb/domain#topo"],
+      "inputs": [
+        "scripts/generate-native-theme.ts",
+        "src/theme/mobile-overrides.css",
+        "$TURBO_ROOT$/apps/app/src/components/ui/theme.css",
+        "$TURBO_ROOT$/apps/app/src/lib/themes/*.ts",
+        "$TURBO_ROOT$/packages/domain/src/**",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/apps/mobile/package.json",
+        "$TURBO_ROOT$/packages/domain/package.json",
+        "$TURBO_ROOT$/pnpm-lock.yaml"
+      ],
+      "outputs": ["src/theme/theme.native.ts"]
     },
     "@bb/mobile#test": {
       "env": ["VITEST_MAX_WORKERS"],
@@ -561,6 +613,7 @@
       "dependsOn": [],
       "inputs": [
         "scripts/generate-templates.mjs",
+        "scripts/generate-templates.fork.mjs",
         "scripts/write-generated.mjs",
         "src/templates/**"
       ],
@@ -1903,13 +1956,29 @@
       ]
     },
     "@bb/plugin-registry#typecheck": {
-      "dependsOn": ["topo"],
+      "dependsOn": ["@bb/plugin-registry#generate:registry", "topo"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/shared-ui/src/**"]
     },
     "@bb/plugin-registry#test": {
       "env": ["VITEST_MAX_WORKERS"],
-      "dependsOn": ["//#ensure-native-modules", "topo"],
+      "dependsOn": [
+        "@bb/plugin-registry#generate:registry",
+        "//#ensure-native-modules",
+        "topo"
+      ],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/shared-ui/src/**"]
+    },
+    "@bb/plugin-registry#generate:registry": {
+      "inputs": [
+        "scripts/build-registry.mjs",
+        "registry.json",
+        "flavors/**",
+        "$TURBO_ROOT$/packages/shared-ui/src/**",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/pnpm-lock.yaml"
+      ],
+      "outputs": ["r/**"]
     }
   }
 }
