@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createVpsOperationStore } from "./local-vps-operation.fork.mjs";
 
-test("fixture: operation transitions are durable, restrictive, and append-only", async () => {
+void test("fixture: operation transitions are durable, restrictive, and append-only", async () => {
   const root = await mkdtemp(join(tmpdir(), "bb-vps-operation-"));
   const store = await createVpsOperationStore({
     updatesDir: root,

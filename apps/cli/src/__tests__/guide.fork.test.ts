@@ -28,11 +28,13 @@ const PROSE_WORDS = new Set([
   "is",
   "itself",
   "keeps",
+  "never",
   "normalises",
   "reads",
   "records",
   "resolves",
   "restarted",
+  "saves",
   "sent",
 ]);
 

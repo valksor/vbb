@@ -113,7 +113,9 @@ export function useQuickRepliesCard({
       showQuickRepliesCard ? (
         <ThreadQuickRepliesCard
           replies={quickReplies}
-          onSelect={handleQuickReply}
+          onSelect={(reply) => {
+            void handleQuickReply(reply);
+          }}
           action="send"
           disabled={quickReplyDisabled}
         />

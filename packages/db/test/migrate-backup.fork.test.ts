@@ -41,6 +41,9 @@ const context = {
   migrationsFolder: drizzleFolder,
 };
 const LAST_UPSTREAM_IDX = 154;
+const UPSTREAM_TAGS_AFTER_FORK_ONLY = [
+  "0159_declare_project_sources_default_index",
+];
 
 const tempDirs: string[] = [];
 const openConnections: DbConnection[] = [];
@@ -122,7 +125,11 @@ describe("FORK_ONLY_PUBLIC_MIGRATIONS", () => {
     const journal = readJournal(drizzleFolder);
     expect(FORK_ONLY_PUBLIC_MIGRATIONS.map((entry) => entry.tag)).toEqual(
       journal
-        .filter((entry) => entry.idx > LAST_UPSTREAM_IDX)
+        .filter(
+          (entry) =>
+            entry.idx > LAST_UPSTREAM_IDX &&
+            !UPSTREAM_TAGS_AFTER_FORK_ONLY.includes(entry.tag),
+        )
         .map((entry) => entry.tag),
     );
     for (const migration of FORK_ONLY_PUBLIC_MIGRATIONS) {
@@ -308,6 +315,12 @@ describe("backup before migrating", () => {
   it("writes the pinned copy once and keeps it across later rolling backups", () => {
     const dataDir = makeDataDir();
     const db = createUpstreamOnlyDatabase(dataDir);
+    for (const entry of readJournal(drizzleFolder)) {
+      if (!UPSTREAM_TAGS_AFTER_FORK_ONLY.includes(entry.tag)) continue;
+      db.$client
+        .prepare("DELETE FROM __drizzle_migrations WHERE created_at = ?")
+        .run(entry.when);
+    }
     let tick = 0;
     const now = (): Date => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++));
     backupBeforeMigrate(db, context, { now }).complete();

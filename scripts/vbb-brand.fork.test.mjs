@@ -14,7 +14,7 @@ const repoRoot = path.resolve(
   "..",
 );
 
-test("the updaters' default server port is the brand's production port", async () => {
+void test("the updaters' default server port is the brand's production port", async () => {
   const brand = await readFile(
     path.join(repoRoot, "packages", "config", "src", "brand.fork.ts"),
     "utf8",
@@ -25,7 +25,7 @@ test("the updaters' default server port is the brand's production port", async (
   assert.notEqual(DEFAULT_SERVER_PORT, "38886");
 });
 
-test("the updaters' pause names are the brand's, and differ from bb Local's", async () => {
+void test("the updaters' pause names are the brand's, and differ from bb Local's", async () => {
   const brand = await readFile(
     path.join(repoRoot, "packages", "config", "src", "brand.fork.ts"),
     "utf8",
@@ -48,7 +48,7 @@ for (const file of [
   "update-local-desktop.fork.mjs",
   "update-local-vps.fork.mjs",
 ]) {
-  test(`${file} has no hard-coded official bb server port`, async () => {
+  void test(`${file} has no hard-coded official bb server port`, async () => {
     const source = await readFile(path.join(repoRoot, "scripts", file), "utf8");
     assert.doesNotMatch(source, /3888[67]/u);
   });

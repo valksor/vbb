@@ -1310,7 +1310,7 @@ describe.concurrent("independent plugin update contracts", () => {
         service.applyUpdate("tagged", { range: "^1.0.0" }),
       ).resolves.toMatchObject({
         ok: false,
-        error: expect.stringContaining("bb does not downgrade plugins"),
+        error: expect.stringContaining("vbb does not downgrade plugins"),
       });
       expect(getInstalledPluginRegistration(db, "tagged")).toMatchObject({
         sourceGitRange: "^2.0.0",
@@ -1366,7 +1366,7 @@ describe.concurrent("independent plugin update contracts", () => {
       ).resolves.toEqual({
         ok: false,
         error:
-          "update refused: the release changed after you reviewed it; you reviewed 2.0.0, and bb now resolves 2.1.0. Review 2.1.0 before updating",
+          "update refused: the release changed after you reviewed it; you reviewed 2.0.0, and vbb now resolves 2.1.0. Review 2.1.0 before updating",
       });
       expect(getInstalledPluginRegistration(db, "tagged")).toMatchObject({
         sourceGitRange: "^1.0.0",

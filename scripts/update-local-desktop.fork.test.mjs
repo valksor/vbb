@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, test as nodeTest } from "node:test";
 import { readLettlandSeedList } from "./lettland-seed-list.fork.mjs";
+import { assertVbbServer } from "./vbb-cli-environment.fork.mjs";
 import { withPluginTarget } from "./vbb-cli-environment.fork.test-support.mjs";
 const localUpdateEnvironment = [
   "BB_LOCAL_UPSTREAM_SLUG",
@@ -122,7 +123,7 @@ const test = (name, fn) =>
   nodeTest(`${fixtureTestNames.has(name) ? "fixture" : "pure"}: ${name}`, fn);
 afterEach(() => resetInterruption());
 
-test("installs the local app and then starts the replacement", async () => {
+void test("installs the local app and then starts the replacement", async () => {
   const events = [];
   await installAndActivateLocalApp({
     install: async () => events.push("install"),
@@ -142,7 +143,7 @@ test("installs the local app and then starts the replacement", async () => {
   assert.deepEqual(events, ["install", "start-local"]);
 });
 
-test("starts vbb Local, not official bb, when plugin synchronization has no server", async () => {
+void test("starts vbb Local, not official bb, when plugin synchronization has no server", async () => {
   const events = [];
   let attempts = 0;
   await ensurePluginServerAvailable({
@@ -166,7 +167,7 @@ test("starts vbb Local, not official bb, when plugin synchronization has no serv
   );
 });
 
-test("syncs plugins only against a reachable server", async () => {
+void test("syncs plugins only against a reachable server", async () => {
   const plugins = [{ id: "alpha", plugin: "alpha", source: "git:x@master" }];
   const synced = [];
   await syncPluginsOnly({
@@ -184,7 +185,7 @@ test("syncs plugins only against a reachable server", async () => {
   assert.deepEqual(synced, [["/fake/bb", plugins]]);
 });
 
-test("plugins-only updates other plugins after the sync, skipping only the seeded ids", async (t) => {
+void test("plugins-only updates other plugins after the sync, skipping only the seeded ids", async (t) => {
   t.mock.method(console, "log", () => {});
   const calls = [];
   await syncPluginsOnly({
@@ -206,7 +207,7 @@ test("plugins-only updates other plugins after the sync, skipping only the seede
   ]);
 });
 
-test("plugins-only skips the other plugin pass when otherPlugins is false", async (t) => {
+void test("plugins-only skips the other plugin pass when otherPlugins is false", async (t) => {
   t.mock.method(console, "log", () => {});
   const calls = [];
   await syncPluginsOnly({
@@ -222,7 +223,7 @@ test("plugins-only skips the other plugin pass when otherPlugins is false", asyn
   assert.deepEqual(calls, ["sync"]);
 });
 
-test("plugins-only skips the other plugin pass when the sync fails", async (t) => {
+void test("plugins-only skips the other plugin pass when the sync fails", async (t) => {
   t.mock.method(console, "log", () => {});
   const calls = [];
   await assert.rejects(
@@ -284,7 +285,7 @@ const outdatedEntry = (id, outcome, candidate) => ({
   ...(candidate === undefined ? {} : { candidate: { display: candidate } }),
 });
 
-test("other plugin updates apply only update-available non-skipped valid ids", async () => {
+void test("other plugin updates apply only update-available non-skipped valid ids", async () => {
   const harness = otherPluginHarness({
     outdated: [
       [
@@ -321,7 +322,7 @@ test("other plugin updates apply only update-available non-skipped valid ids", a
   );
 });
 
-test("other plugin updates report when nothing is pending", async () => {
+void test("other plugin updates report when nothing is pending", async () => {
   const harness = otherPluginHarness({
     outdated: [[outdatedEntry("pets", "current")]],
   });
@@ -331,7 +332,7 @@ test("other plugin updates report when nothing is pending", async () => {
   assert.ok(harness.logs.includes("No other plugin updates."));
 });
 
-test("other plugin updates fall back to latest compatible without a candidate", async () => {
+void test("other plugin updates fall back to latest compatible without a candidate", async () => {
   const harness = otherPluginHarness({
     outdated: [
       [outdatedEntry("pets", "update-available")],
@@ -346,7 +347,7 @@ test("other plugin updates fall back to latest compatible without a candidate", 
   );
 });
 
-test("one failing other plugin update does not stop the rest", async () => {
+void test("one failing other plugin update does not stop the rest", async () => {
   const harness = otherPluginHarness({
     failUpdate: ["alpha"],
     outdated: [
@@ -376,7 +377,7 @@ test("one failing other plugin update does not stop the rest", async () => {
   );
 });
 
-test("other plugin updates warn instead of throwing when outdated is unusable", async () => {
+void test("other plugin updates warn instead of throwing when outdated is unusable", async () => {
   for (const outdated of [
     new Error("outdated exploded"),
     new SyntaxError("Unexpected token"),
@@ -391,7 +392,7 @@ test("other plugin updates warn instead of throwing when outdated is unusable", 
   }
 });
 
-test("the default outdated read parses command output and survives bad output", async () => {
+void test("the default outdated read parses command output and survives bad output", async () => {
   const warnings = [];
   const commands = [];
   const result = await updateOtherPlugins([], {
@@ -419,7 +420,7 @@ test("the default outdated read parses command output and survives bad output", 
   assert.match(failing[0], /exited 3/u);
 });
 
-test("other plugin updates report ids that still have an update available", async () => {
+void test("other plugin updates report ids that still have an update available", async () => {
   const harness = otherPluginHarness({
     outdated: [
       [outdatedEntry("pets", "update-available", "p@2")],
@@ -433,7 +434,7 @@ test("other plugin updates report ids that still have an update available", asyn
   );
 });
 
-test("a failing re-check warns that the result could not be verified", async () => {
+void test("a failing re-check warns that the result could not be verified", async () => {
   const harness = otherPluginHarness({
     outdated: [
       [outdatedEntry("pets", "update-available", "p@2")],
@@ -449,7 +450,7 @@ test("a failing re-check warns that the result could not be verified", async () 
   );
 });
 
-test("other plugin updates stop when an interrupt is already pending", async () => {
+void test("other plugin updates stop when an interrupt is already pending", async () => {
   resetInterruption();
   requestInterrupt("SIGINT");
   try {
@@ -467,7 +468,7 @@ test("other plugin updates stop when an interrupt is already pending", async () 
   }
 });
 
-test("other plugin updates stop the loop after an interrupt between updates", async () => {
+void test("other plugin updates stop the loop after an interrupt between updates", async () => {
   resetInterruption();
   try {
     const harness = otherPluginHarness({
@@ -489,7 +490,7 @@ test("other plugin updates stop the loop after an interrupt between updates", as
   }
 });
 
-test("an interrupt delivered after a failed outdated read is rethrown, not warned", async () => {
+void test("an interrupt delivered after a failed outdated read is rethrown, not warned", async () => {
   resetInterruption();
   try {
     const harness = otherPluginHarness({
@@ -507,7 +508,7 @@ test("an interrupt delivered after a failed outdated read is rethrown, not warne
   }
 });
 
-test("an interrupt delivered after a failed update is rethrown, not warned", async () => {
+void test("an interrupt delivered after a failed update is rethrown, not warned", async () => {
   resetInterruption();
   try {
     const harness = otherPluginHarness({
@@ -525,7 +526,7 @@ test("an interrupt delivered after a failed update is rethrown, not warned", asy
   }
 });
 
-test("the interruption checks still fire after cleanup began", async () => {
+void test("the interruption checks still fire after cleanup began", async () => {
   resetInterruption();
   requestInterrupt("SIGTERM");
   beginCleanup();
@@ -544,7 +545,7 @@ test("the interruption checks still fire after cleanup began", async () => {
   }
 });
 
-test("a timed out other plugin update warns that the server may still finish it", async () => {
+void test("a timed out other plugin update warns that the server may still finish it", async () => {
   const harness = otherPluginHarness({
     outdated: [
       [outdatedEntry("alpha", "update-available", "a@2")],
@@ -571,7 +572,7 @@ test("a timed out other plugin update warns that the server may still finish it"
   );
 });
 
-test("other plugin updates fail an attempted id missing from the re-check", async () => {
+void test("other plugin updates fail an attempted id missing from the re-check", async () => {
   const harness = otherPluginHarness({
     outdated: [
       [outdatedEntry("alpha", "update-available", "a@2")],
@@ -587,7 +588,7 @@ test("other plugin updates fail an attempted id missing from the re-check", asyn
   );
 });
 
-test("other plugin updates neutralise control characters in plugin supplied values", async () => {
+void test("other plugin updates neutralise control characters in plugin supplied values", async () => {
   const harness = otherPluginHarness({
     outdated: [
       [
@@ -606,7 +607,7 @@ test("other plugin updates neutralise control characters in plugin supplied valu
   assert.ok(text.includes(JSON.stringify("old\u001b[2Jone")));
 });
 
-test("other plugin updates use shared default timeouts", async () => {
+void test("other plugin updates use shared default timeouts", async () => {
   const seen = [];
   await updateOtherPlugins([], {
     command: (args, options) => {
@@ -627,7 +628,7 @@ test("other plugin updates use shared default timeouts", async () => {
   ]);
 });
 
-test("other plugin updates warn about ids they cannot update", async () => {
+void test("other plugin updates warn about ids they cannot update", async () => {
   const harness = otherPluginHarness({
     outdated: [[outdatedEntry("Bad_Id", "update-available", "x")]],
   });
@@ -639,7 +640,7 @@ test("other plugin updates warn about ids they cannot update", async () => {
   );
 });
 
-test("other plugin updates flag attempted ids that are not current afterwards", async () => {
+void test("other plugin updates flag attempted ids that are not current afterwards", async () => {
   const harness = otherPluginHarness({
     outdated: [
       [
@@ -664,7 +665,7 @@ test("other plugin updates flag attempted ids that are not current afterwards", 
   );
 });
 
-test("plugins-only refuses to sync when no server answers", async () => {
+void test("plugins-only refuses to sync when no server answers", async () => {
   const calls = [];
   await assert.rejects(
     syncPluginsOnly({
@@ -689,7 +690,7 @@ test("plugins-only refuses to sync when no server answers", async () => {
   assert.deepEqual(calls, []);
 });
 
-test("plugins-only checks state, resolves the CLI, probes, resolves the manifest, then syncs", async (t) => {
+void test("plugins-only checks state, resolves the CLI, probes, resolves the manifest, then syncs", async (t) => {
   t.mock.method(console, "log", () => {});
   const calls = [];
   await syncPluginsOnly({
@@ -720,7 +721,7 @@ test("plugins-only checks state, resolves the CLI, probes, resolves the manifest
   ]);
 });
 
-test("plugins-only refuses during or after a desktop update before touching the CLI", async (t) => {
+void test("plugins-only refuses during or after a desktop update before touching the CLI", async (t) => {
   t.mock.method(console, "log", () => {});
   const calls = [];
   await assert.rejects(
@@ -737,7 +738,7 @@ test("plugins-only refuses during or after a desktop update before touching the 
   assert.deepEqual(calls, []);
 });
 
-test("plugins-only update state check reads valid, absent, and unreadable state files", async (t) => {
+void test("plugins-only update state check reads valid, absent, and unreadable state files", async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), "bb-plugins-only-"));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
   assert.equal(await readPluginsOnlyUpdateState(dataDir), null);
@@ -753,7 +754,7 @@ test("plugins-only update state check reads valid, absent, and unreadable state 
   });
 });
 
-test("plugins-only picks BB_CLI, then vbb Local's CLI, then the fallback", async () => {
+void test("plugins-only picks BB_CLI, then vbb Local's CLI, then the fallback", async () => {
   const resolved = [];
   const resolve = async (environment) => {
     resolved.push(environment.BB_CLI ?? null);
@@ -794,7 +795,7 @@ test("plugins-only picks BB_CLI, then vbb Local's CLI, then the fallback", async
   assert.deepEqual(resolved, ["/custom/bb", null]);
 });
 
-test("plugins-only does not sync when the manifest cannot be resolved", async () => {
+void test("plugins-only does not sync when the manifest cannot be resolved", async () => {
   const calls = [];
   await assert.rejects(
     syncPluginsOnly({
@@ -812,7 +813,7 @@ test("plugins-only does not sync when the manifest cannot be resolved", async ()
   assert.deepEqual(calls, []);
 });
 
-test("resolves the CLI from an installed desktop app when vbb is not on PATH", async () => {
+void test("resolves the CLI from an installed desktop app when vbb is not on PATH", async () => {
   const applicationsRoot = await mkdtemp(
     path.join(os.tmpdir(), "bb-local-updater-applications-"),
   );
@@ -841,7 +842,7 @@ test("resolves the CLI from an installed desktop app when vbb is not on PATH", a
   }
 });
 
-test("parses updater modes", () => {
+void test("parses updater modes", () => {
   assert.deepEqual(parseLocalUpdateArgs([]), {
     check: false,
     current: false,
@@ -1026,7 +1027,7 @@ function runCurrentUpdater(fixture, ...args) {
   );
 }
 
-test("current checkout mode completes without fetch or rebase", async () => {
+void test("current checkout mode completes without fetch or rebase", async () => {
   const fixture = await createCurrentUpdaterFixture();
   try {
     const result = runCurrentUpdater(fixture);
@@ -1049,7 +1050,7 @@ test("current checkout mode completes without fetch or rebase", async () => {
   }
 });
 
-test("current checkout mode builds a dirty worktree and lists the changes", async () => {
+void test("current checkout mode builds a dirty worktree and lists the changes", async () => {
   const fixture = await createCurrentUpdaterFixture();
   fixture.env.BB_TEST_STATUS = " M scripts/a.mjs\n?? notes.txt";
   try {
@@ -1070,7 +1071,7 @@ test("current checkout mode builds a dirty worktree and lists the changes", asyn
   }
 });
 
-test("current checkout mode keeps a Team ID signature instead of ad-hoc signing", async () => {
+void test("current checkout mode keeps a Team ID signature instead of ad-hoc signing", async () => {
   const fixture = await createCurrentUpdaterFixture();
   fixture.env.BB_TEST_CODESIGN_DV_STDERR = [
     "Executable=/tmp/BB Local.app/Contents/MacOS/BB Local",
@@ -1095,7 +1096,7 @@ test("current checkout mode keeps a Team ID signature instead of ad-hoc signing"
   }
 });
 
-test("current checkout mode ad-hoc signs when codesign cannot display the signature", async () => {
+void test("current checkout mode ad-hoc signs when codesign cannot display the signature", async () => {
   const fixture = await createCurrentUpdaterFixture();
   fixture.env.BB_TEST_CODESIGN_DV_STDERR = "TeamIdentifier=ABCDE12345";
   fixture.env.BB_TEST_CODESIGN_DV_EXIT = "1";
@@ -1111,7 +1112,7 @@ test("current checkout mode ad-hoc signs when codesign cannot display the signat
   }
 });
 
-test("current checkout mode ad-hoc signs when the app has no Team ID", async () => {
+void test("current checkout mode ad-hoc signs when the app has no Team ID", async () => {
   const fixture = await createCurrentUpdaterFixture();
   fixture.env.BB_TEST_CODESIGN_DV_STDERR = "TeamIdentifier=not set";
   try {
@@ -1126,7 +1127,7 @@ test("current checkout mode ad-hoc signs when the app has no Team ID", async () 
   }
 });
 
-test("current checkout mode refuses to push a dirty worktree", async () => {
+void test("current checkout mode refuses to push a dirty worktree", async () => {
   const fixture = await createCurrentUpdaterFixture();
   fixture.env.BB_TEST_STATUS = " M scripts/a.mjs";
   try {
@@ -1141,7 +1142,7 @@ test("current checkout mode refuses to push a dirty worktree", async () => {
   }
 });
 
-test("rebase mode refuses a dirty worktree before fetching", async () => {
+void test("rebase mode refuses a dirty worktree before fetching", async () => {
   const fixture = await createCurrentUpdaterFixture();
   fixture.env.BB_TEST_STATUS = " M scripts/a.mjs";
   try {
@@ -1164,7 +1165,7 @@ test("rebase mode refuses a dirty worktree before fetching", async () => {
   }
 });
 
-test("rebase mode refuses to push a different branch before fetching", async () => {
+void test("rebase mode refuses to push a different branch before fetching", async () => {
   const defaultMismatch = await createCurrentUpdaterFixture({
     branch: "feature/current",
   });
@@ -1239,7 +1240,7 @@ test("rebase mode refuses to push a different branch before fetching", async () 
   }
 });
 
-test("current checkout mode refuses to push without a tracking head", async () => {
+void test("current checkout mode refuses to push without a tracking head", async () => {
   const fixture = await createCurrentUpdaterFixture({ forkHead: "" });
   try {
     const result = runCurrentUpdater(fixture);
@@ -1256,7 +1257,7 @@ test("current checkout mode refuses to push without a tracking head", async () =
   }
 });
 
-test("current checkout mode refuses to push a different branch", async () => {
+void test("current checkout mode refuses to push a different branch", async () => {
   const fixture = await createCurrentUpdaterFixture({
     branch: "feature/current",
   });
@@ -1291,7 +1292,7 @@ test("current checkout mode refuses to push a different branch", async () => {
   }
 });
 
-test("current checkout mode refuses a fork remote that pushes upstream", async () => {
+void test("current checkout mode refuses a fork remote that pushes upstream", async () => {
   const fixture = await createCurrentUpdaterFixture({
     pushUrl: "https://github.com/get-bb/bb.git",
   });
@@ -1307,7 +1308,7 @@ test("current checkout mode refuses a fork remote that pushes upstream", async (
   }
 });
 
-test("identifies remotes using the shipped default slug", async () => {
+void test("identifies remotes using the shipped default slug", async () => {
   const fixture = await createCurrentUpdaterFixture({
     includeFork: false,
   });
@@ -1322,7 +1323,7 @@ test("identifies remotes using the shipped default slug", async () => {
   }
 });
 
-test("respects upstream and fork branch overrides", async () => {
+void test("respects upstream and fork branch overrides", async () => {
   const fixture = await createCurrentUpdaterFixture({
     branch: "feature/current",
   });
@@ -1358,7 +1359,7 @@ test("respects upstream and fork branch overrides", async () => {
 const PINNED_SOURCE = externalPluginCollections[0].source;
 const OLD_PIN_SOURCE = `git:https://github.com/lettland/bb-plugins.git@${"a".repeat(40)}`;
 
-test("classifies an installed plugin against the pinned source", () => {
+void test("classifies an installed plugin against the pinned source", () => {
   assert.equal(externalPluginSyncAction(null, PINNED_SOURCE), "missing");
   assert.equal(externalPluginSyncAction(PINNED_SOURCE, PINNED_SOURCE), "current");
   assert.equal(externalPluginSyncAction(OLD_PIN_SOURCE, PINNED_SOURCE), "pin");
@@ -1419,7 +1420,7 @@ function collectionSyncHarness(
   };
 }
 
-test("leaves a collection plugin that already runs the pinned commit", () => {
+void test("leaves a collection plugin that already runs the pinned commit", () => {
   const harness = collectionSyncHarness(PINNED_SOURCE);
   syncCollectionPlugin(
     collectionTestPlugin,
@@ -1430,7 +1431,7 @@ test("leaves a collection plugin that already runs the pinned commit", () => {
   assert.deepEqual(harness.logs, ["Plugin aislop is up to date."]);
 });
 
-test("never installs a plugin that is not installed", () => {
+void test("never installs a plugin that is not installed", () => {
   const harness = collectionSyncHarness(null);
   syncCollectionPlugin(collectionTestPlugin, null, harness.options());
   assert.deepEqual(harness.commands, []);
@@ -1439,7 +1440,7 @@ test("never installs a plugin that is not installed", () => {
   ]);
 });
 
-test("leaves plugins from another source, and plugins outside the seed list, alone", () => {
+void test("leaves plugins from another source, and plugins outside the seed list, alone", () => {
   for (const requested of [
     "builtin:aislop",
     "path:/dev/aislop",
@@ -1465,7 +1466,7 @@ test("leaves plugins from another source, and plugins outside the seed list, alo
   ]);
 });
 
-test("moves an enabled plugin to the pinned commit and keeps it enabled", () => {
+void test("moves an enabled plugin to the pinned commit and keeps it enabled", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE);
   syncCollectionPlugin(
     collectionTestPlugin,
@@ -1478,7 +1479,7 @@ test("moves an enabled plugin to the pinned commit and keeps it enabled", () => 
   ]);
 });
 
-test("moves a disabled plugin to the pinned commit and keeps it disabled", () => {
+void test("moves a disabled plugin to the pinned commit and keeps it disabled", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE);
   syncCollectionPlugin(
     collectionTestPlugin,
@@ -1491,7 +1492,7 @@ test("moves a disabled plugin to the pinned commit and keeps it disabled", () =>
   ]);
 });
 
-test("leaves a plugin with stored data on its old commit and names the reason", () => {
+void test("leaves a plugin with stored data on its old commit and names the reason", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE, { storedData: true });
   syncCollectionPlugin(
     collectionTestPlugin,
@@ -1514,7 +1515,7 @@ const NOT_RUNNING_RESPONSE = {
   }),
 };
 
-test("skips a plugin that is not running and says the seed moves it at the next start", () => {
+void test("skips a plugin that is not running and says the seed moves it at the next start", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE, {
     storedData: "not-running",
   });
@@ -1529,7 +1530,7 @@ test("skips a plugin that is not running and says the seed moves it at the next 
   ]);
 });
 
-test("reads the real answer of a plugin that is not running (exit 1 with the 404 body) as not running", () => {
+void test("reads the real answer of a plugin that is not running (exit 1 with the 404 body) as not running", () => {
   const calls = [];
   const read = createStoredDataReader({
     execute: (args) => {
@@ -1542,7 +1543,7 @@ test("reads the real answer of a plugin that is not running (exit 1 with the 404
   assert.deepEqual(calls, [["plugin", "config", "aislop", "--json"]]);
 });
 
-test("reads a running plugin's settings, and aborts on any other failure", () => {
+void test("reads a running plugin's settings, and aborts on any other failure", () => {
   const settings = JSON.stringify({
     ok: true,
     schema: { mode: { type: "string", label: "Mode", default: "fast" } },
@@ -1584,7 +1585,7 @@ test("reads a running plugin's settings, and aborts on any other failure", () =>
   }
 });
 
-test("detects stored schedules, changed settings, and set secrets, and nothing else", () => {
+void test("detects stored schedules, changed settings, and set secrets, and nothing else", () => {
   const schema = {
     mode: { type: "string", label: "Mode", default: "fast" },
     token: { type: "string", label: "Token", secret: true },
@@ -1623,7 +1624,7 @@ test("detects stored schedules, changed settings, and set secrets, and nothing e
   );
 });
 
-test("a seed install that wins the race leaves one install and no error", () => {
+void test("a seed install that wins the race leaves one install and no error", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE, { failInstall: true });
   const options = harness.options(true);
   const command = options.command;
@@ -1639,7 +1640,7 @@ test("a seed install that wins the race leaves one install and no error", () => 
   assert.equal(options.readSource(), PINNED_SOURCE);
 });
 
-test("an install failure with no pinned copy afterwards is an error", () => {
+void test("an install failure with no pinned copy afterwards is an error", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE, { failInstall: true });
   assert.throws(
     () =>
@@ -1652,7 +1653,7 @@ test("an install failure with no pinned copy afterwards is an error", () => {
   );
 });
 
-test("accepts the object form of a plugin source when checking the race", () => {
+void test("accepts the object form of a plugin source when checking the race", () => {
   const commands = [];
   let installed = { requested: OLD_PIN_SOURCE };
   syncCollectionPlugin(collectionTestPlugin, OLD_PIN_SOURCE, {
@@ -1671,7 +1672,7 @@ test("accepts the object form of a plugin source when checking the race", () => 
   assert.equal(commands.length, 2);
 });
 
-test("an installed plugin that registers under another id fails the sync", () => {
+void test("an installed plugin that registers under another id fails the sync", () => {
   const commands = [];
   assert.throws(
     () =>
@@ -1685,7 +1686,7 @@ test("an installed plugin that registers under another id fails the sync", () =>
   );
 });
 
-test("reads the seed list with the shared parser and pins the collection to its commit", async () => {
+void test("reads the seed list with the shared parser and pins the collection to its commit", async () => {
   const seed = await readLettlandSeedList(
     path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   );
@@ -1695,7 +1696,7 @@ test("reads the seed list with the shared parser and pins the collection to its 
   assert.deepEqual([...seededPluginNames], seed.names);
 });
 
-test("rejects a malformed seed list loudly", async (t) => {
+void test("rejects a malformed seed list loudly", async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "vbb-seed-list-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -1709,7 +1710,7 @@ test("rejects a malformed seed list loudly", async (t) => {
   await assert.rejects(readLettlandSeedList(repoRoot, listFile));
 });
 
-test("the updater never writes the server's lettland seed state file", async () => {
+void test("the updater never writes the server's lettland seed state file", async () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   for (const file of [
     "update-local-desktop.fork.mjs",
@@ -1722,7 +1723,7 @@ test("the updater never writes the server's lettland seed state file", async () 
   }
 });
 
-test("derives the raw collection manifest URL from a git source", () => {
+void test("derives the raw collection manifest URL from a git source", () => {
   assert.equal(
     collectionManifestUrl(
       "git:https://github.com/lettland/bb-plugins.git@master",
@@ -1745,7 +1746,7 @@ test("derives the raw collection manifest URL from a git source", () => {
   );
 });
 
-test("reads plugin names from a collection manifest", () => {
+void test("reads plugin names from a collection manifest", () => {
   assert.deepEqual(
     collectionEntryNames({
       schemaVersion: 1,
@@ -1790,7 +1791,7 @@ test("reads plugin names from a collection manifest", () => {
   );
 });
 
-test("expands a collection into one install spec per plugin", async () => {
+void test("expands a collection into one install spec per plugin", async () => {
   const requested = [];
   const plugins = await resolveExternalPlugins(
     [{ source: "git:https://github.com/lettland/bb-plugins.git@master" }],
@@ -1826,7 +1827,7 @@ test("expands a collection into one install spec per plugin", async () => {
   ]);
 });
 
-test("fails loudly when a collection manifest is unreachable", async () => {
+void test("fails loudly when a collection manifest is unreachable", async () => {
   await assert.rejects(
     resolveExternalPlugins(
       [{ source: "git:https://github.com/lettland/bb-plugins.git@master" }],
@@ -1836,7 +1837,7 @@ test("fails loudly when a collection manifest is unreachable", async () => {
   );
 });
 
-test("labels a network failure with the manifest URL", async () => {
+void test("labels a network failure with the manifest URL", async () => {
   await assert.rejects(
     resolveExternalPlugins(
       [{ source: "git:https://github.com/lettland/bb-plugins.git@master" }],
@@ -1848,7 +1849,7 @@ test("labels a network failure with the manifest URL", async () => {
   );
 });
 
-test("labels a non-JSON manifest body with the manifest URL", async () => {
+void test("labels a non-JSON manifest body with the manifest URL", async () => {
   await assert.rejects(
     resolveExternalPlugins(
       [{ source: "git:https://github.com/lettland/bb-plugins.git@master" }],
@@ -1863,7 +1864,7 @@ test("labels a non-JSON manifest body with the manifest URL", async () => {
   );
 });
 
-test("keys a collection source by owner, repo, and ref, ignoring .git", () => {
+void test("keys a collection source by owner, repo, and ref, ignoring .git", () => {
   assert.equal(
     collectionSourceKey(
       "git:https://github.com/lettland/bb-plugins.git@master",
@@ -1877,7 +1878,7 @@ test("keys a collection source by owner, repo, and ref, ignoring .git", () => {
   assert.equal(collectionSourceKey("builtin:auto-review"), null);
 });
 
-test("flags installed collection plugins that left the manifest", () => {
+void test("flags installed collection plugins that left the manifest", () => {
   const collections = [
     { source: "git:https://github.com/lettland/bb-plugins.git@master" },
   ];
@@ -1906,7 +1907,7 @@ test("flags installed collection plugins that left the manifest", () => {
   );
 });
 
-test("never removes plugins from another repo or a different ref", () => {
+void test("never removes plugins from another repo or a different ref", () => {
   const collections = [
     { source: "git:https://github.com/lettland/bb-plugins.git@master" },
   ];
@@ -1923,7 +1924,7 @@ test("never removes plugins from another repo or a different ref", () => {
   assert.deepEqual(unlistedCollectionPluginIds(installed, collections, []), []);
 });
 
-test("flags every collection plugin when the desired set is empty", () => {
+void test("flags every collection plugin when the desired set is empty", () => {
   const collections = [
     { source: "git:https://github.com/lettland/bb-plugins.git@master" },
   ];
@@ -1939,7 +1940,7 @@ test("flags every collection plugin when the desired set is empty", () => {
   ]);
 });
 
-test("scopes desired ids per collection source, not as a flat union", () => {
+void test("scopes desired ids per collection source, not as a flat union", () => {
   const collections = [
     { source: "git:https://github.com/lettland/bb-plugins.git@master" },
     { source: "git:https://github.com/lettland/other-plugins.git@master" },
@@ -1963,7 +1964,7 @@ test("scopes desired ids per collection source, not as a flat union", () => {
   );
 });
 
-test("throws instead of mass-removing when desired and collections are swapped", () => {
+void test("throws instead of mass-removing when desired and collections are swapped", () => {
   const collections = [
     { source: "git:https://github.com/lettland/bb-plugins.git@master" },
   ];
@@ -1990,7 +1991,7 @@ test("throws instead of mass-removing when desired and collections are swapped",
   );
 });
 
-test("pins a rewritten fork push to the fetched remote head", () => {
+void test("pins a rewritten fork push to the fetched remote head", () => {
   assert.deepEqual(pushArguments("abc123", "fork"), [
     "push",
     "--force-with-lease=refs/heads/master:abc123",
@@ -2005,13 +2006,13 @@ test("pins a rewritten fork push to the fetched remote head", () => {
   ]);
 });
 
-test("reads the repository slug from either remote URL form", () => {
+void test("reads the repository slug from either remote URL form", () => {
   assert.equal(remoteSlug("https://github.com/get-bb/bb.git"), "get-bb/bb");
   assert.equal(remoteSlug("git@github.com:lettland/bb.git"), "lettland/bb");
   assert.equal(remoteSlug("https://token@github.com/GET-BB/BB"), "get-bb/bb");
 });
 
-test("classifies remotes by URL rather than by name", async () => {
+void test("classifies remotes by URL rather than by name", async () => {
   assert.deepEqual(
     resolveRemoteNames([
       { name: "origin", url: "https://github.com/get-bb/bb.git" },
@@ -2119,7 +2120,7 @@ test("classifies remotes by URL rather than by name", async () => {
   }
 });
 
-test("resolves a fork without requiring an upstream remote", () => {
+void test("resolves a fork without requiring an upstream remote", () => {
   assert.equal(
     resolveForkRemote([
       { name: "origin", url: "https://github.com/lettland/bb.git" },
@@ -2146,7 +2147,7 @@ test("resolves a fork without requiring an upstream remote", () => {
   );
 });
 
-test("lets the environment override remote discovery", () => {
+void test("lets the environment override remote discovery", () => {
   assert.deepEqual(
     resolveRemoteNames(
       [
@@ -2175,7 +2176,7 @@ test("lets the environment override remote discovery", () => {
   );
 });
 
-test("refuses to guess a fork remote when only upstream is configured", () => {
+void test("refuses to guess a fork remote when only upstream is configured", () => {
   assert.throws(
     () =>
       resolveRemoteNames([
@@ -2185,7 +2186,7 @@ test("refuses to guess a fork remote when only upstream is configured", () => {
   );
 });
 
-test("refuses to guess upstream when no remote matches the slug", () => {
+void test("refuses to guess upstream when no remote matches the slug", () => {
   assert.throws(
     () =>
       resolveRemoteNames([
@@ -2206,7 +2207,7 @@ test("refuses to guess upstream when no remote matches the slug", () => {
   );
 });
 
-test("refuses overrides that collapse fork and upstream onto one remote", () => {
+void test("refuses overrides that collapse fork and upstream onto one remote", () => {
   assert.throws(
     () =>
       resolveRemoteNames(
@@ -2220,7 +2221,7 @@ test("refuses overrides that collapse fork and upstream onto one remote", () => 
   );
 });
 
-test("refuses a fork override that points at upstream", () => {
+void test("refuses a fork override that points at upstream", () => {
   assert.throws(
     () =>
       resolveRemoteNames(
@@ -2234,7 +2235,7 @@ test("refuses a fork override that points at upstream", () => {
   );
 });
 
-test("places unique app backups in Trash", () => {
+void test("places unique app backups in Trash", () => {
   assert.equal(
     backupAppPath(new Date("2026-09-08T12:34:56.789Z")),
     path.join(
@@ -2245,7 +2246,7 @@ test("places unique app backups in Trash", () => {
   );
 });
 
-test("removes inherited npm script policy from nested npm commands", () => {
+void test("removes inherited npm script policy from nested npm commands", () => {
   assert.deepEqual(
     npmEnvironment({
       PATH: "/bin",
@@ -2301,7 +2302,7 @@ const cohort = {
   hostIds: ["local", "ncdata"],
 };
 
-test("refuses to run from inside bb", () => {
+void test("refuses to run from inside bb", () => {
   assert.throws(
     () => assertNotInsideBb({ BB_THREAD_ID: "thr_1" }),
     /not from inside any bb thread/u,
@@ -2313,7 +2314,7 @@ test("refuses to run from inside bb", () => {
   assert.doesNotThrow(() => assertNotInsideBb({}));
 });
 
-test("resolves the data directory like the bb CLI", () => {
+void test("resolves the data directory like the bb CLI", () => {
   assert.equal(resolveDataDir({}, "/home/u"), "/home/u/.bb");
   assert.equal(
     resolveDataDir({ BB_DATA_DIR: "/data/bb" }, "/home/u"),
@@ -2326,7 +2327,7 @@ test("resolves the data directory like the bb CLI", () => {
   );
 });
 
-test("targets the installed vbb Local CLI with an explicit data dir and no inherited secret", () => {
+void test("targets the installed vbb Local CLI with an explicit data dir and no inherited secret", () => {
   assert.equal(
     installedVbbLocalCli,
     "/Applications/vbb Local.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/vbb",
@@ -2373,7 +2374,7 @@ test("targets the installed vbb Local CLI with an explicit data dir and no inher
   ]);
 });
 
-test("strips undefined environment entries from spawned children", () => {
+void test("strips undefined environment entries from spawned children", () => {
   process.env.BB_MAINTENANCE_OWNER_SECRET = "from-parent";
   try {
     const result = run("/usr/bin/env", [], {
@@ -2386,7 +2387,7 @@ test("strips undefined environment entries from spawned children", () => {
   }
 });
 
-test("a parent-only signal fails a child that exited cleanly, and cleanup is exempt", async () => {
+void test("a parent-only signal fails a child that exited cleanly, and cleanup is exempt", async () => {
   try {
     requestInterrupt("SIGTERM");
     assert.throws(() => run("/usr/bin/true", []), /interrupted by SIGTERM/u);
@@ -2434,7 +2435,7 @@ function pausedSteps(events, overrides = {}) {
   };
 }
 
-test("pauses, quits, builds, installs, syncs plugins, then resumes in order", async () => {
+void test("pauses, quits, builds, installs, syncs plugins, then resumes in order", async () => {
   const events = [];
   await runPausedUpdate(pausedSteps(events));
   assert.deepEqual(events, [
@@ -2448,7 +2449,7 @@ test("pauses, quits, builds, installs, syncs plugins, then resumes in order", as
   ]);
 });
 
-test("force-aborts the pause when any step fails and keeps the original error", async () => {
+void test("force-aborts the pause when any step fails and keeps the original error", async () => {
   for (const failing of ["quit", "build", "swap", "syncPlugins"]) {
     const events = [];
     await assert.rejects(
@@ -2470,7 +2471,7 @@ test("force-aborts the pause when any step fails and keeps the original error", 
   }
 });
 
-test("force-aborts when a signal arrives while a step exits cleanly", async () => {
+void test("force-aborts when a signal arrives while a step exits cleanly", async () => {
   const events = [];
   try {
     await assert.rejects(
@@ -2498,7 +2499,7 @@ test("force-aborts when a signal arrives while a step exits cleanly", async () =
   }
 });
 
-test("reports recovery steps and skips release when the restored app also fails", async () => {
+void test("reports recovery steps and skips release when the restored app also fails", async () => {
   const events = [];
   await assert.rejects(
     runPausedUpdate(
@@ -2516,7 +2517,7 @@ test("reports recovery steps and skips release when the restored app also fails"
   assert.ok(!events.some((event) => event.startsWith("release")));
 });
 
-test("reports recovery steps when the final release fails and never force-aborts a finished update", async () => {
+void test("reports recovery steps when the final release fails and never force-aborts a finished update", async () => {
   const events = [];
   await assert.rejects(
     runPausedUpdate(
@@ -2535,7 +2536,7 @@ test("reports recovery steps when the final release fails and never force-aborts
   );
 });
 
-test("a first install without bb Local skips quit, recovery and release", async () => {
+void test("a first install without bb Local skips quit, recovery and release", async () => {
   const events = [];
   await runPausedUpdate(pausedSteps(events, { pause: async () => null }));
   assert.deepEqual(events, ["build", "swap", "plugins", "cleanup"]);
@@ -2554,7 +2555,7 @@ test("a first install without bb Local skips quit, recovery and release", async 
   assert.deepEqual(failed, ["cleanup"]);
 });
 
-test("restores the previous app only when the new one was swapped in but never became healthy", async () => {
+void test("restores the previous app only when the new one was swapped in but never became healthy", async () => {
   const run = async (state) => {
     const events = [];
     await recoverLocalApp({
@@ -2588,7 +2589,7 @@ test("restores the previous app only when the new one was swapped in but never b
   );
 });
 
-test("releases each lease phase the way the server requires", async () => {
+void test("releases each lease phase the way the server requires", async () => {
   const cases = [
     [
       "sealed",
@@ -2614,7 +2615,7 @@ test("releases each lease phase the way the server requires", async () => {
   }
 });
 
-test("aborts on a phase the updater does not own or a lease it does not hold", async () => {
+void test("aborts on a phase the updater does not own or a lease it does not hold", async () => {
   for (const phase of [
     "activating",
     "verifying",
@@ -2645,7 +2646,7 @@ test("aborts on a phase the updater does not own or a lease it does not hold", a
   );
 });
 
-test("waits for every cohort host and gives recovery guidance when one stays offline", async () => {
+void test("waits for every cohort host and gives recovery guidance when one stays offline", async () => {
   const late = fakeClient({
     connected: [["local"], ["local"], ["local", "ncdata"]],
   });
@@ -2663,7 +2664,7 @@ test("waits for every cohort host and gives recovery guidance when one stays off
   assert.deepEqual(offline.calls, []);
 });
 
-test("retries a barrier failure for a bounded time", async () => {
+void test("retries a barrier failure for a bounded time", async () => {
   const flaky = fakeClient({ releaseFailures: 2 });
   await releaseLease(flaky, { ...cohort, resolution: "completed" }, fastTiming);
   assert.deepEqual(flaky.calls, [
@@ -2709,7 +2710,7 @@ async function writeOwnerFile(dataDir, operationId) {
   );
 }
 
-test("recovers a leftover desktop update lease and clears its state", async () => {
+void test("recovers a leftover desktop update lease and clears its state", async () => {
   await withDataDir(async (dataDir) => {
     await writeUpdateState(dataDir, {
       operationId: "vbb-desktop-update-x",
@@ -2741,7 +2742,7 @@ test("recovers a leftover desktop update lease and clears its state", async () =
   });
 });
 
-test("refuses a lease it does not own and clears stale state when none is held", async () => {
+void test("refuses a lease it does not own and clears stale state when none is held", async () => {
   await withDataDir(async (dataDir) => {
     const options = { dataDir, hasOwnerFile: async () => true };
     await assert.rejects(
@@ -2785,7 +2786,7 @@ test("refuses a lease it does not own and clears stale state when none is held",
   });
 });
 
-test("waits out a seal that times out while a busy vbb Local finishes it", async () => {
+void test("waits out a seal that times out while a busy vbb Local finishes it", async () => {
   await withDataDir(async (dataDir) => {
     const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
     const timeout = () => new Error("BB maintenance request timed out");
@@ -2865,7 +2866,7 @@ function sealTimedOutClient(status) {
   return client;
 }
 
-test("finishes pausing when the status check after a seal timeout fails once, then reports sealed", async () => {
+void test("finishes pausing when the status check after a seal timeout fails once, then reports sealed", async () => {
   await withDataDir(async (dataDir) => {
     let refused = false;
     const client = sealTimedOutClient(async () => {
@@ -2886,7 +2887,7 @@ test("finishes pausing when the status check after a seal timeout fails once, th
   });
 });
 
-test("keeps the pause and its state file when status never answers after a seal timeout", async () => {
+void test("keeps the pause and its state file when status never answers after a seal timeout", async () => {
   await withDataDir(async (dataDir) => {
     const client = sealTimedOutClient(async () => {
       throw new Error("connect ECONNREFUSED");
@@ -2900,7 +2901,7 @@ test("keeps the pause and its state file when status never answers after a seal 
   });
 });
 
-test("keeps the pause when status fails after the seal was still in progress", async () => {
+void test("keeps the pause when status fails after the seal was still in progress", async () => {
   await withDataDir(async (dataDir) => {
     let polls = 0;
     const client = sealTimedOutClient(async () => {
@@ -2916,7 +2917,7 @@ test("keeps the pause when status fails after the seal was still in progress", a
   });
 });
 
-test("releases the pause when an interrupt arrives after a successful status check of a seal timeout", async () => {
+void test("releases the pause when an interrupt arrives after a successful status check of a seal timeout", async () => {
   await withDataDir(async (dataDir) => {
     // Real signal path: the default interrupted check keeps throwing until
     // abortPause calls beginCleanup, so the release must still run.
@@ -2932,7 +2933,7 @@ test("releases the pause when an interrupt arrives after a successful status che
   });
 });
 
-test("treats a release that timed out but landed as released", async () => {
+void test("treats a release that timed out but landed as released", async () => {
   const client = fakeClient({ phase: "releasing" });
   let released = false;
   client.release = async () => {
@@ -2952,7 +2953,7 @@ test("treats a release that timed out but landed as released", async () => {
   );
 });
 
-test("seals with a state file naming the cohort, and aborts cleanly when sealing fails", async () => {
+void test("seals with a state file naming the cohort, and aborts cleanly when sealing fails", async () => {
   await withDataDir(async (dataDir) => {
     const barrier = (...ids) => ids.map((hostId) => ({ hostId }));
     const sealingClient = {
@@ -3004,7 +3005,7 @@ test("seals with a state file naming the cohort, and aborts cleanly when sealing
   });
 });
 
-test("releases the acquired cohort when the first pause state write fails", async () => {
+void test("releases the acquired cohort when the first pause state write fails", async () => {
   await withDataDir(async (dataDir) => {
     await writeFile(path.join(dataDir, "admin"), "blocked");
     const now = new Date("2026-10-06T12:00:00.000Z");
@@ -3038,7 +3039,7 @@ test("releases the acquired cohort when the first pause state write fails", asyn
   });
 });
 
-test("releases the sealed cohort when the second pause state write fails", async () => {
+void test("releases the sealed cohort when the second pause state write fails", async () => {
   await withDataDir(async (dataDir) => {
     const now = new Date("2026-10-06T12:00:00.000Z");
     const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
@@ -3075,7 +3076,7 @@ test("releases the sealed cohort when the second pause state write fails", async
   });
 });
 
-test("keeps the pause state write error and recovery guidance when cleanup fails", async () => {
+void test("keeps the pause state write error and recovery guidance when cleanup fails", async () => {
   await withDataDir(async (dataDir) => {
     await writeFile(path.join(dataDir, "admin"), "blocked");
     const now = new Date("2026-10-06T12:00:00.000Z");
@@ -3099,7 +3100,7 @@ test("keeps the pause state write error and recovery guidance when cleanup fails
   });
 });
 
-test("prints recovery commands with the absolute CLI path and operation id only", () => {
+void test("prints recovery commands with the absolute CLI path and operation id only", () => {
   const text = recoveryInstructions({
     cli: installedVbbLocalCli,
     dataDir: "/data/bb",
@@ -3129,7 +3130,7 @@ test("prints recovery commands with the absolute CLI path and operation id only"
   );
 });
 
-test("a real SIGTERM sent only to the updater process still releases the pause", async () => {
+void test("a real SIGTERM sent only to the updater process still releases the pause", async () => {
   const moduleUrl = pathToFileURL(
     path.join(process.cwd(), "scripts", "update-local-desktop.fork.mjs"),
   ).href;
@@ -3244,7 +3245,7 @@ setInterval(() => {}, 1000);
   return { code: finishedCode, lines, stderr };
 }
 
-test("after the update is applied a signal says so and carries no recovery text", async () => {
+void test("after the update is applied a signal says so and carries no recovery text", async () => {
   const { code, lines, stderr } = await signalledNotices({ resetFirst: false });
   assert.ok(
     lines.includes(
@@ -3257,7 +3258,7 @@ test("after the update is applied a signal says so and carries no recovery text"
   assert.equal(code, 130);
 });
 
-test("resetting the interruption state restores the pause release notice", async () => {
+void test("resetting the interruption state restores the pause release notice", async () => {
   const { code, lines, stderr } = await signalledNotices({ resetFirst: true });
   assert.ok(
     lines.includes(
@@ -3269,7 +3270,7 @@ test("resetting the interruption state restores the pause release notice", async
   assert.equal(code, 130);
 });
 
-test("matches only the vbb Local main process when checking whether it runs", () => {
+void test("matches only the vbb Local main process when checking whether it runs", () => {
   const pattern = new RegExp(localMainProcessPattern, "u");
   assert.ok(
     pattern.test("/Applications/vbb Local.app/Contents/MacOS/vbb Local"),
@@ -3289,7 +3290,7 @@ test("matches only the vbb Local main process when checking whether it runs", ()
   );
 });
 
-test("gives up waiting for vbb Local health after the deadline", async () => {
+void test("gives up waiting for vbb Local health after the deadline", async () => {
   await withDataDir(async (dataDir) => {
     await assert.rejects(
       waitForLocalServerHealth(
@@ -3302,7 +3303,7 @@ test("gives up waiting for vbb Local health after the deadline", async () => {
   });
 });
 
-test("rejects with a TypeError when no data directory is given", async () => {
+void test("rejects with a TypeError when no data directory is given", async () => {
   await assert.rejects(
     waitForLocalServerHealth(
       "vbb Local app",
@@ -3313,7 +3314,7 @@ test("rejects with a TypeError when no data directory is given", async () => {
   );
 });
 
-test("waits for the target process before accepting local health", async (t) => {
+void test("waits for the target process before accepting local health", async (t) => {
   const processPattern = `bb-updater-health-${process.pid}-${Date.now()}`;
   let processStarted = false;
   let healthyResponses = 0;
@@ -3379,7 +3380,7 @@ const didNotBecomeHealthy = /vbb Local app did not become healthy at/u;
 const stalledBackupError =
   /vbb Local app did not become healthy at .*; the database backup before migrating stopped making progress$/u;
 
-test("keeps waiting for health while the database backup keeps growing", async (t) => {
+void test("keeps waiting for health while the database backup keeps growing", async (t) => {
   const { pid, processPattern } = await startLiveProcess(t);
   healthyAfter(t, 1_200);
   await withDataDir(async (dataDir) => {
@@ -3408,7 +3409,7 @@ test("keeps waiting for health while the database backup keeps growing", async (
   });
 });
 
-test("fails at the deadline when the database backup stalls", async (t) => {
+void test("fails at the deadline when the database backup stalls", async (t) => {
   const { pid, processPattern } = await startLiveProcess(t);
   healthyAfter(t, 60_000);
   await withDataDir(async (dataDir) => {
@@ -3459,7 +3460,7 @@ void test("does not reset the deadline when a stalled backup's progress file is 
   });
 });
 
-test("stops waiting when the database backup process dies", async (t) => {
+void test("stops waiting when the database backup process dies", async (t) => {
   const { processPattern } = await startLiveProcess(t);
   const backup = spawn(process.execPath, ["-e", "setInterval(() => {}, 1_000)"]);
   t.after(() => backup.kill());
@@ -3487,7 +3488,7 @@ test("stops waiting when the database backup process dies", async (t) => {
   });
 });
 
-test("keeps the plain timeout error for a stale progress file whose process is dead", async (t) => {
+void test("keeps the plain timeout error for a stale progress file whose process is dead", async (t) => {
   const { processPattern } = await startLiveProcess(t);
   const deadPid = spawnSync(process.execPath, ["-e", ""]).pid;
   healthyAfter(t, 60_000);
@@ -3511,7 +3512,7 @@ test("keeps the plain timeout error for a stale progress file whose process is d
   });
 });
 
-test("keeps waiting while the database backup verifies without growth", async (t) => {
+void test("keeps waiting while the database backup verifies without growth", async (t) => {
   const { pid, processPattern } = await startLiveProcess(t);
   healthyAfter(t, 800);
   await withDataDir(async (dataDir) => {
@@ -3529,7 +3530,7 @@ test("keeps waiting while the database backup verifies without growth", async (t
   });
 });
 
-test("resets the deadline once the database backup finishes", async (t) => {
+void test("resets the deadline once the database backup finishes", async (t) => {
   const { pid, processPattern } = await startLiveProcess(t);
   healthyAfter(t, 700);
   await withDataDir(async (dataDir) => {
@@ -3552,7 +3553,7 @@ test("resets the deadline once the database backup finishes", async (t) => {
   });
 });
 
-test("treats malformed and unknown-key progress files as no backup", async (t) => {
+void test("treats malformed and unknown-key progress files as no backup", async (t) => {
   const { pid, processPattern } = await startLiveProcess(t);
   healthyAfter(t, 60_000);
   const contents = [
@@ -3580,7 +3581,7 @@ test("treats malformed and unknown-key progress files as no backup", async (t) =
   }
 });
 
-test("an interrupted seal still releases the lease with checks disabled and reports recovery when that fails", async () => {
+void test("an interrupted seal still releases the lease with checks disabled and reports recovery when that fails", async () => {
   await withDataDir(async (dataDir) => {
     const now = new Date("2026-10-06T12:00:00.000Z");
     const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
@@ -3628,7 +3629,7 @@ test("an interrupted seal still releases the lease with checks disabled and repo
   });
 });
 
-test("an interrupted acquire releases a lease the server may already hold", async () => {
+void test("an interrupted acquire releases a lease the server may already hold", async () => {
   await withDataDir(async (dataDir) => {
     const operationId = "vbb-desktop-update-2026-10-06T12-00-00-000Z";
     const client = fakeClient({ phase: "draining", operationId });
@@ -3653,7 +3654,7 @@ test("an interrupted acquire releases a lease the server may already hold", asyn
   });
 });
 
-test("says the release failed, not that hosts are missing, when every paused host is connected", async () => {
+void test("says the release failed, not that hosts are missing, when every paused host is connected", async () => {
   const stuck = fakeClient({ releaseFailures: 1_000 });
   await assert.rejects(
     releaseLease(stuck, { ...cohort, resolution: "completed" }, fastTiming),
@@ -3663,7 +3664,7 @@ test("says the release failed, not that hosts are missing, when every paused hos
   );
 });
 
-test("a failed final release says the fork push was skipped", async () => {
+void test("a failed final release says the fork push was skipped", async () => {
   await assert.rejects(
     runPausedUpdate(
       pausedSteps([], {
@@ -3676,7 +3677,7 @@ test("a failed final release says the fork push was skipped", async () => {
   );
 });
 
-test("keeps recovery usable when the state file is unreadable or the lease is foreign", async () => {
+void test("keeps recovery usable when the state file is unreadable or the lease is foreign", async () => {
   await withDataDir(async (dataDir) => {
     await mkdir(path.dirname(updateStatePath(dataDir)), { recursive: true });
     await writeFile(updateStatePath(dataDir), "not json");
@@ -3783,7 +3784,7 @@ function installHarness(
   };
 }
 
-test("install flow records the backup before swapping and resumes after plugins", async () => {
+void test("install flow records the backup before swapping and resumes after plugins", async () => {
   await withDataDir(async (dataDir) => {
     const harness = installHarness(dataDir);
     await harness.run();
@@ -3803,7 +3804,7 @@ test("install flow records the backup before swapping and resumes after plugins"
   });
 });
 
-test("install flow restores the backup and force-aborts when the new app is unhealthy", async () => {
+void test("install flow restores the backup and force-aborts when the new app is unhealthy", async () => {
   await withDataDir(async (dataDir) => {
     const harness = installHarness(dataDir, {
       fail: { "start-local": "new app unhealthy" },
@@ -3825,7 +3826,7 @@ test("install flow restores the backup and force-aborts when the new app is unhe
   });
 });
 
-test("install flow does not restore when the install rolled itself back", async () => {
+void test("install flow does not restore when the install rolled itself back", async () => {
   await withDataDir(async (dataDir) => {
     const harness = installHarness(dataDir, {
       fail: { install: "ditto failed" },
@@ -3844,7 +3845,7 @@ test("install flow does not restore when the install rolled itself back", async 
   });
 });
 
-test("install flow keeps the lease and prints the backup when the restored app also fails", async () => {
+void test("install flow keeps the lease and prints the backup when the restored app also fails", async () => {
   await withDataDir(async (dataDir) => {
     const harness = installHarness(dataDir, {
       fail: {
@@ -3861,7 +3862,7 @@ test("install flow keeps the lease and prints the backup when the restored app a
   });
 });
 
-test("install flow force-aborts after a plugin sync failure without touching the app", async () => {
+void test("install flow force-aborts after a plugin sync failure without touching the app", async () => {
   await withDataDir(async (dataDir) => {
     const harness = installHarness(dataDir, {
       fail: { "sync-plugins": "plugin sync failed" },
@@ -3890,7 +3891,7 @@ const otherAppProcesses = [
   "/Applications/bb.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs",
 ];
 
-test("the updater's process patterns match vbb Local and never bb Local or bb.app", () => {
+void test("the updater's process patterns match vbb Local and never bb Local or bb.app", () => {
   for (const source of [
     localProcessPattern,
     localMainProcessPattern,
@@ -3910,7 +3911,7 @@ test("the updater's process patterns match vbb Local and never bb Local or bb.ap
   );
 });
 
-test("a first install does not need /Applications/vbb Local.app to exist", async () => {
+void test("a first install does not need /Applications/vbb Local.app to exist", async () => {
   const missing = path.join(
     await mkdtemp(path.join(os.tmpdir(), "vbb-first-install-")),
     "vbb Local.app",
@@ -3950,7 +3951,7 @@ test("a first install does not need /Applications/vbb Local.app to exist", async
   }
 });
 
-test("a first install installs and starts the app without pausing, quitting or releasing", async () => {
+void test("a first install installs and starts the app without pausing, quitting or releasing", async () => {
   await withDataDir(async (dataDir) => {
     const events = [];
     await runInstallUpdate({
@@ -3978,14 +3979,14 @@ test("a first install installs and starts the app without pausing, quitting or r
   });
 });
 
-test("the pause state file has a vbb name", () => {
+void test("the pause state file has a vbb name", () => {
   assert.equal(
     updateStatePath("/data/bb"),
     path.join("/data/bb", "admin", "vbb-desktop-update-pause.json"),
   );
 });
 
-test("a desktop-update lease and owner file from another product are left alone", async () => {
+void test("a desktop-update lease and owner file from another product are left alone", async () => {
   await withDataDir(async (dataDir) => {
     const foreign = "desktop-update-2026-10-06T12-00-00-000Z";
     await writeOwnerFile(dataDir, foreign);
@@ -4032,7 +4033,7 @@ test("a desktop-update lease and owner file from another product are left alone"
   });
 });
 
-test("plugin commands reach vbb's own server, not the one a thread points at", async () => {
+void test("plugin commands reach vbb's own server, not the one a thread points at", async () => {
   await withPluginTarget("vbb", async ({ cli, port, readLog }) => {
     await syncPluginsOnly({
       resolveCli: async () => cli,
@@ -4055,23 +4056,30 @@ test("plugin commands reach vbb's own server, not the one a thread points at", a
   });
 });
 
-test("plugin commands default to vbb's port when no port is set", async () => {
+void test("plugin commands default to vbb's port when no port is set", async () => {
   await withPluginTarget("vbb", async ({ cli, readLog }) => {
     delete process.env.BB_SERVER_PORT;
+    const checkedUrls = [];
     await assert.rejects(
       syncPluginsOnly({
         resolveCli: async () => cli,
+        assertServer: () =>
+          assertVbbServer(process.env, async (url) => {
+            checkedUrls.push(url);
+            throw new Error("connection refused");
+          }),
         readState: async () => null,
         resolvePlugins: async () => [],
         otherPlugins: false,
       }),
       /http:\/\/127\.0\.0\.1:38986/u,
     );
+    assert.deepEqual(checkedUrls, ["http://127.0.0.1:38986/health"]);
     assert.deepEqual(await readLog(), []);
   });
 });
 
-test("a server that does not report vbb is refused before any plugin change", async () => {
+void test("a server that does not report vbb is refused before any plugin change", async () => {
   for (const product of [null, "bb"]) {
     await withPluginTarget(product, async ({ cli, port, readLog }) => {
       await assert.rejects(
@@ -4088,7 +4096,7 @@ test("a server that does not report vbb is refused before any plugin change", as
   }
 });
 
-test("an inherited BB_CLI is ignored inside a thread and honoured outside one", async () => {
+void test("an inherited BB_CLI is ignored inside a thread and honoured outside one", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "vbb-cli-pick-"));
   try {
     const threadCli = path.join(root, "bb-local-cli");

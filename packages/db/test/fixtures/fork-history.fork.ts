@@ -35,6 +35,21 @@ export function publicSuffixIdentities(): { createdAt: number; hash: string }[] 
   });
 }
 
+export function importedUpstreamIdentities(): {
+  createdAt: number;
+  hash: string;
+}[] {
+  const tags = readPublicJournalTags();
+  const lastSuffixTag = publicSuffixTags.at(-1)!;
+  const lastSuffixIndex = tags.indexOf(lastSuffixTag);
+  if (lastSuffixIndex < 0) {
+    throw new Error(`Missing public migration ${lastSuffixTag}`);
+  }
+  return tags.flatMap((_tag, index) =>
+    index > lastSuffixIndex ? [publicMigrationIdentity(index)] : [],
+  );
+}
+
 export function publicMigrationIdentity(index: number): {
   createdAt: number;
   hash: string;

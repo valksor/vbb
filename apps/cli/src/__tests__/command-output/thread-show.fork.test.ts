@@ -32,10 +32,10 @@ describe("bb thread show command output", () => {
       worktreePromotion: "armed",
     });
     const get = vi.fn(async () => thread);
-    const timelineGet = fixtures.makeEmptyTimelineGetMock();
+    const headStateGet = fixtures.makeEmptyHeadStateGetMock();
     stubThreadShowApi({
       "v1.threads.:id.$get": get,
-      "v1.threads.:id.timeline.$get": timelineGet,
+      "v1.threads.:id.head-state.$get": headStateGet,
     });
 
     await runCommand(["thread", "show", "thread-archived-promotion"], register);
@@ -43,12 +43,13 @@ describe("bb thread show command output", () => {
     expect(get).toHaveBeenCalledWith({
       param: { id: "thread-archived-promotion" },
     });
-    expect(timelineGet).toHaveBeenCalledWith({
+    expect(headStateGet).toHaveBeenCalledWith({
       param: { id: "thread-archived-promotion" },
-      query: { summaryOnly: "true" },
     });
     const lines = collectLogLines(vi.mocked(console.log));
-    expect(lines.some((line) => line.includes("Archived:"))).toBe(true);
+    expect(lines).toContain(
+      `  Status: idle (archived ${new Date(1_700_000_000_000).toLocaleString()})`,
+    );
     expect(lines).toContain("  Promotion target: branch");
     expect(lines).toContain("  Promotion state: armed");
   });
@@ -77,7 +78,7 @@ describe("bb thread show command output", () => {
     }));
     stubThreadShowApi({
       "v1.threads.:id.$get": vi.fn(async () => thread),
-      "v1.threads.:id.timeline.$get": fixtures.makeEmptyTimelineGetMock(),
+      "v1.threads.:id.head-state.$get": fixtures.makeEmptyHeadStateGetMock(),
       "v1.threads.:id.execution-profile.$get": executionProfile,
     });
 
@@ -107,7 +108,7 @@ describe("bb thread show command output", () => {
     });
     stubThreadShowApi({
       "v1.threads.:id.$get": vi.fn(async () => thread),
-      "v1.threads.:id.timeline.$get": fixtures.makeEmptyTimelineGetMock(),
+      "v1.threads.:id.head-state.$get": fixtures.makeEmptyHeadStateGetMock(),
     });
 
     await runCommand(["thread", "show", "thread-show-old-server"], register);
@@ -129,7 +130,7 @@ describe("bb thread show command output", () => {
     });
     stubThreadShowApi({
       "v1.threads.:id.$get": vi.fn(async () => thread),
-      "v1.threads.:id.timeline.$get": fixtures.makeEmptyTimelineGetMock(),
+      "v1.threads.:id.head-state.$get": fixtures.makeEmptyHeadStateGetMock(),
       "v1.threads.:id.execution-profile.$get": async () =>
         jsonResponse(500, { code: "internal", message: "database locked" }),
     });

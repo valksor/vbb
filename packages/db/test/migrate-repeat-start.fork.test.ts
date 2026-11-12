@@ -51,7 +51,7 @@ function reopen(dataDir: string, db: DbConnection): DbConnection {
 function ledgerRows(db: DbConnection, table: string): LedgerRow[] {
   return db.$client
     .prepare<[], LedgerRow>(
-      `SELECT id, hash, created_at AS createdAt FROM ${table} ORDER BY rowid`,
+      `SELECT id, hash, created_at AS createdAt FROM ${table} ORDER BY created_at, rowid`,
     )
     .all();
 }
@@ -151,8 +151,8 @@ describe("repeated vbb starts on a database shared with bb Local", () => {
       expect(afterBbLocal.public, `bb Local start ${cycle}`).toHaveLength(
         settled.public.length - 1,
       );
-      expect(afterBbLocal.public.at(-1)?.createdAt).toBe(
-        FORK_ONLY_PUBLIC_MIGRATIONS.at(-2)?.createdAt,
+      expect(afterBbLocal.public.map((row) => row.createdAt)).not.toContain(
+        FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.createdAt,
       );
       db = runStarts(dataDir, db, 3, settled, backups);
     }
@@ -190,8 +190,9 @@ describe("repeated vbb starts on a database shared with bb Local", () => {
     const settled = stateOf(db);
     simulateBbLocalMigrator(db);
     rmSync(formatDbBackupsDir(dataDir), { force: true, recursive: true });
-    expect(stateOf(db).public.at(-1)?.createdAt).toBe(
-      FORK_ONLY_PUBLIC_MIGRATIONS.at(-2)?.createdAt,
+    expect(stateOf(db).public).toHaveLength(settled.public.length - 1);
+    expect(stateOf(db).public.map((row) => row.createdAt)).not.toContain(
+      FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.createdAt,
     );
 
     runStarts(dataDir, db, 3, settled, []);

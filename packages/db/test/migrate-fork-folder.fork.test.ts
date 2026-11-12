@@ -4,7 +4,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createConnection } from "../src/connection.js";
-import { migrate } from "../src/migrate.js";
 
 const visibility = vi.hoisted(() => ({
   hideForkFolder: false,
@@ -40,6 +39,13 @@ const fixturesDir = dirname(fileURLToPath(import.meta.url));
 const sourceForkMigrations = resolve(fixturesDir, "../drizzle-fork");
 const temporaryRoots: string[] = [];
 
+async function loadMigrate(): Promise<
+  typeof import("../src/migrate.js").migrate
+> {
+  vi.resetModules();
+  return (await import("../src/migrate.js")).migrate;
+}
+
 function temporaryForkMigrationsFolder(): string {
   const root = mkdtempSync(join(tmpdir(), "bb-fork-migrations-"));
   temporaryRoots.push(root);
@@ -70,8 +76,9 @@ describe("migrate fork migrations folder", () => {
     }
   });
 
-  it("fails on a missing fork migrations folder before touching the database", () => {
+  it("fails on a missing fork migrations folder before touching the database", async () => {
     visibility.hideForkFolder = true;
+    const migrate = await loadMigrate();
     const db = createConnection(":memory:");
     const foreignKeysBefore = db.$client.pragma("foreign_keys", {
       simple: true,
@@ -88,7 +95,8 @@ describe("migrate fork migrations folder", () => {
     );
   });
 
-  it("uses the public migration path when the fork folder is present", () => {
+  it("uses the public migration path when the fork folder is present", async () => {
+    const migrate = await loadMigrate();
     const db = createConnection(":memory:");
 
     migrate(db);
@@ -99,15 +107,22 @@ describe("migrate fork migrations folder", () => {
   });
 
   it.each([
-    ["missing journal", (folder: string) => rmSync(join(folder, "meta", "_journal.json"))],
-    ["missing SQL", (folder: string) => rmSync(join(folder, "0000_work_quiesce.sql"))],
+    [
+      "missing journal",
+      (folder: string) => rmSync(join(folder, "meta", "_journal.json")),
+    ],
+    [
+      "missing SQL",
+      (folder: string) => rmSync(join(folder, "0000_work_quiesce.sql")),
+    ],
     [
       "malformed journal",
       (folder: string) =>
         writeFileSync(join(folder, "meta", "_journal.json"), "{", "utf8"),
     ],
-  ])("rejects %s before touching the database", (_name, mutate) => {
+  ])("rejects %s before touching the database", async (_name, mutate) => {
     mutate(temporaryForkMigrationsFolder());
+    const migrate = await loadMigrate();
     const db = createConnection(":memory:");
     const foreignKeysBefore = db.$client.pragma("foreign_keys", {
       simple: true,

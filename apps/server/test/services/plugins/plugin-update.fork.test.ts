@@ -97,7 +97,7 @@ describe("plugin update scheduling", () => {
     async (mode) => {
       const HOUR = 60 * 60 * 1_000;
       const raceDb = createMigratedConnection();
-      const scheduled: Array<{ delayMs: number; onElapsed: () => void }> = [];
+      const scheduled: Array<{ delayMs: number; onElapsed: () => Promise<void> }> = [];
       const notifySystem = vi.fn();
       const raceService = createPluginService({
         aiServices: createAiServiceRegistry(),
@@ -210,7 +210,7 @@ describe("plugin update scheduling", () => {
 
   it("rejects an elapsed periodic callback after maintenance closes admission", async () => {
     const emptyDb = createMigratedConnection();
-    const scheduled: Array<{ delayMs: number; onElapsed: () => void }> = [];
+    const scheduled: Array<{ delayMs: number; onElapsed: () => Promise<void> }> = [];
     const emptyService = createPluginService({
       aiServices: createAiServiceRegistry(), telemetry: createNoopTelemetryService(), db: emptyDb,
       hub: { getDaemonSessionIdForHost: () => null, notifyPluginChanged: () => {}, notifyPluginSignal: () => 0, notifySystem: () => {}, onWatchedTargets: () => () => {} },
@@ -223,8 +223,7 @@ describe("plugin update scheduling", () => {
       expect(elapsed).toBeDefined();
       const quiesce = new WorkQuiesceService({ db: emptyDb, local: { quiesce: () => emptyService.quiesceBackgroundWork(), release: () => emptyService.resumeBackgroundWork() }, transport: { listConnectedHostIds: () => [], send: async () => { throw new Error("no host barrier expected"); } } });
       await quiesce.acquire({ operationId: "update-race", ownerSecret: "owner-secret", reason: "VPS update", ttlMs: 60_000 });
-      elapsed?.onElapsed();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await elapsed?.onElapsed();
       expect(scheduled).toEqual([]);
     } finally { await emptyService.stop(); emptyDb.$client.close(); }
   });

@@ -546,7 +546,7 @@ it("renders current plus descendant pairs, deduped after source resolution, with
     "Claude Code Account Pooler · 1 (one@example.com) Five-hour limit: 29% used, resets in 2h 15m",
   );
   expect(slot.container.querySelectorAll('[role="status"]')).toHaveLength(0);
-  await slot.unmount();
+  slot.unmount();
 });
 
 it("shows a skeleton during the mount debounce window instead of nothing", async () => {
@@ -798,8 +798,8 @@ it("seeds source ids from the card snapshot so the first aside request spans the
   expect(asideBodies(requestBodies(fetchMock))).toHaveLength(1);
   await waitFor(() => expect(aside.container.textContent).toContain("12%"));
   expect(aside.container.textContent).not.toContain("33%");
-  await aside.unmount();
-  await card.unmount();
+  aside.unmount();
+  card.unmount();
 });
 
 it("keeps existing rows when a first subthread adds a provider on the same host", async () => {
@@ -839,7 +839,7 @@ it("keeps existing rows when a first subthread adds a provider on the same host"
   });
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(first.getByText("29%")).toBeTruthy());
-  await first.unmount();
+  first.unmount();
   const second = await renderAside({
     threads: [
       asideThread({ id: "thread-current", providerId: "claude-code" }),
@@ -862,7 +862,7 @@ it("keeps existing rows when a first subthread adds a provider on the same host"
   const bodies = requestBodies(fetchMock);
   expect(bodies[2]?.providerIds).toEqual(["claude-code", "glm"]);
   expect(bodies[2]?.machineIds).toEqual(["host-m4", "source:account-pool"]);
-  await second.unmount();
+  second.unmount();
 });
 
 it("requests the provider union for two asides on one host and stays quiet when nothing changes", async () => {
@@ -899,7 +899,7 @@ it("requests the provider union for two asides on one host and stays quiet when 
   });
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   expect(requestBodies(fetchMock)[1]?.providerIds).toEqual(["codex", "glm"]);
-  await second.unmount();
+  second.unmount();
   const realNow = Date.now();
   vi.spyOn(Date, "now").mockReturnValue(realNow + 1_000);
   window.dispatchEvent(new Event("focus"));
@@ -914,8 +914,8 @@ it("requests the provider union for two asides on one host and stays quiet when 
   });
   await flush();
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  await third.unmount();
-  await first.unmount();
+  third.unmount();
+  first.unmount();
 });
 
 it("keeps per-key metadata when a second host refreshes the same pooled row", async () => {
@@ -1036,8 +1036,8 @@ it("leaves the card store untouched while the aside fetches", async () => {
   ).toBe(false);
   expect(card.queryByText("Couldn’t refresh usage.")).toBeNull();
   expect(fetchMock).toHaveBeenCalled();
-  await aside.unmount();
-  await card.unmount();
+  aside.unmount();
+  card.unmount();
 });
 
 describe("aside refresh cadence", () => {
@@ -1089,7 +1089,7 @@ describe("aside refresh cadence", () => {
     await advance(60_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(asideBodies(requestBodies(fetchMock))).toHaveLength(2);
-    await slot.unmount();
+    slot.unmount();
   });
 
   it("re-requests on window focus after CARD_MAX_AGE_MS and skips ticks while hidden", async () => {
@@ -1109,7 +1109,7 @@ describe("aside refresh cadence", () => {
     window.dispatchEvent(new Event("focus"));
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    await slot.unmount();
+    slot.unmount();
     visibility.mockRestore();
   });
 
@@ -1161,7 +1161,7 @@ describe("aside refresh cadence", () => {
     expect(
       requestBodies(fetchMock).filter((body) => body.maxAgeMs === 0),
     ).toHaveLength(1);
-    await slot.unmount();
+    slot.unmount();
   });
 
   it("enters backoff on a non-2xx or unparseable response and recovers after FOCUS_MAX_AGE_MS", async () => {
@@ -1219,7 +1219,7 @@ describe("aside refresh cadence", () => {
       await flush();
     }
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    await slot.unmount();
+    slot.unmount();
   });
 
   it("does not enter backoff when the caller aborts on unmount", async () => {
@@ -1233,7 +1233,7 @@ describe("aside refresh cadence", () => {
     await advance(300);
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    await slot.unmount();
+    slot.unmount();
     await advance(200_000);
     const again = await renderAside({
       threads: [asideThread({ id: "thread-current" })],
@@ -1244,7 +1244,7 @@ describe("aside refresh cadence", () => {
     deferred.resolve(snapshotResponse([]));
     await flush();
     expect(again.container.textContent).toBe("");
-    await again.unmount();
+    again.unmount();
   });
 
   it("recovers a backed-off key on the next tick after a successful card snapshot", async () => {
@@ -1285,8 +1285,8 @@ describe("aside refresh cadence", () => {
     expect(asideBodies(requestBodies(fetchMock))).toHaveLength(1);
     await advance(60_000);
     expect(asideBodies(requestBodies(fetchMock))).toHaveLength(2);
-    await slot.unmount();
-    await card.unmount();
+    slot.unmount();
+    card.unmount();
   });
 
   it("sends at most one request per FOCUS_MAX_AGE_MS after a machine error, even after resetsAt passes", async () => {
@@ -1328,6 +1328,6 @@ describe("aside refresh cadence", () => {
       await flush();
       expect(fetchMock).toHaveBeenCalledTimes(2);
     }
-    await slot.unmount();
+    slot.unmount();
   });
 });

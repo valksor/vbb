@@ -4,6 +4,7 @@ import { migrate } from "../src/migrate.js";
 import {
   applyPublicHistory,
   createForkHistory,
+  importedUpstreamIdentities,
   publicSuffixIdentities,
 } from "./fixtures/fork-history.fork.js";
 
@@ -19,6 +20,10 @@ const storageDeletedAtCreatedAt = 1_789_421_366_079;
 const publicSuffixCreatedAts = publicSuffixIdentities().map(
   (identity) => identity.createdAt,
 );
+const appliedTailCreatedAts = [
+  ...publicSuffixIdentities(),
+  ...importedUpstreamIdentities(),
+].map((identity) => identity.createdAt);
 
 interface MigrationRow {
   createdAt: number;
@@ -111,7 +116,7 @@ describe("source fork migration regressions", () => {
         rows(db, "__drizzle_migrations")
           .filter((row) => row.createdAt >= publicSuffixCreatedAts[0]!)
           .map((row) => row.createdAt),
-      ).toEqual(publicSuffixCreatedAts);
+      ).toEqual(appliedTailCreatedAts);
       const publicHistory = rows(db, "__drizzle_migrations");
       migrate(db);
       expect(rows(db, "__bb_fork_migrations")).toEqual([
@@ -253,7 +258,7 @@ describe("source fork migration regressions", () => {
         rows(db, "__drizzle_migrations")
           .filter((row) => row.createdAt >= publicSuffixCreatedAts[0]!)
           .map((row) => row.createdAt),
-      ).toEqual(publicSuffixCreatedAts);
+      ).toEqual(appliedTailCreatedAts);
     } finally {
       db.$client.close();
     }

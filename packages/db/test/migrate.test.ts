@@ -278,7 +278,7 @@ const projectSourcesDefaultIndexMigrationWhen = (
     readFileSync(resolve(__dirname, "../drizzle/meta/_journal.json"), "utf-8"),
   ) as { entries: { tag: string; when: number }[] }
 ).entries.find(
-  (entry) => entry.tag === "0155_declare_project_sources_default_index",
+  (entry) => entry.tag === "0159_declare_project_sources_default_index",
 )!.when;
 
 function restoreWideExperimentsTable(db: DbConnection): void {

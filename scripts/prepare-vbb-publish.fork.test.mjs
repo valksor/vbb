@@ -83,16 +83,16 @@ function fakeLicenses(byFilter = {}) {
   };
 }
 
-describe("buildPublishPackageJson", () => {
+void describe("buildPublishPackageJson", () => {
   const result = buildPublishPackageJson(upstreamPackageJson);
 
-  it("renames the package and makes it public", () => {
+  void it("renames the package and makes it public", () => {
     assert.equal(result.name, "@valksor/vbb");
     assert.deepEqual(result.publishConfig, { access: "public" });
     assert.equal(result.license, "MIT");
   });
 
-  it("publishes exactly the vbb, vbb-server, and vbb-host-daemon bins", () => {
+  void it("publishes exactly the vbb, vbb-server, and vbb-host-daemon bins", () => {
     assert.deepEqual(result.bin, {
       vbb: "dist/vbb.js",
       "vbb-server": "dist/bb-server.js",
@@ -103,7 +103,7 @@ describe("buildPublishPackageJson", () => {
     }
   });
 
-  it("adds the license files and points the metadata at valksor/vbb", () => {
+  void it("adds the license files and points the metadata at valksor/vbb", () => {
     assert.ok(result.files.includes("LICENSE"));
     assert.ok(result.files.includes("THIRD_PARTY_NOTICES"));
     assert.equal(result.files.at(-1), "!**/*.map");
@@ -115,14 +115,14 @@ describe("buildPublishPackageJson", () => {
     );
   });
 
-  it("does not change the input and is idempotent", () => {
+  void it("does not change the input and is idempotent", () => {
     assert.equal(upstreamPackageJson.name, "bb-app");
     assert.deepEqual(buildPublishPackageJson(result), result);
   });
 });
 
-describe("buildLicenseText", () => {
-  it("keeps the root license verbatim and appends the vbb copyright line", () => {
+void describe("buildLicenseText", () => {
+  void it("keeps the root license verbatim and appends the vbb copyright line", () => {
     const root = readFileSync(join(repoRoot, "LICENSE"), "utf8");
     const text = buildLicenseText(root);
     assert.ok(text.startsWith(root.trimEnd()));
@@ -130,8 +130,8 @@ describe("buildLicenseText", () => {
   });
 });
 
-describe("renderThirdPartyNotices", () => {
-  it("prints each package with its license text and flags a missing text", () => {
+void describe("renderThirdPartyNotices", () => {
+  void it("prints each package with its license text and flags a missing text", () => {
     const text = renderThirdPartyNotices({
       dependencies: [
         {
@@ -159,14 +159,14 @@ describe("renderThirdPartyNotices", () => {
   });
 });
 
-describe("notice gaps and header", () => {
-  it("says the list may include packages that do not ship", () => {
+void describe("notice gaps and header", () => {
+  void it("says the list may include packages that do not ship", () => {
     const text = renderThirdPartyNotices({ dependencies: [], vendored: [] });
     assert.match(text, /can include packages that do not ship in the published files/u);
     assert.doesNotMatch(text, /bundles code from/u);
   });
 
-  it("formats both gap lists with counts, and prints counts of zero without failing", () => {
+  void it("formats both gap lists with counts, and prints counts of zero without failing", () => {
     assert.equal(
       formatNoticeGaps({
         missingText: ["a@1.0.0", "b@2.0.0"],
@@ -180,7 +180,7 @@ describe("notice gaps and header", () => {
     );
   });
 
-  it("is printed by the publish, desktop and host builds", () => {
+  void it("is printed by the publish, desktop and host builds", () => {
     for (const file of [
       "scripts/prepare-vbb-publish.fork.mjs",
       "apps/desktop/scripts/build.mjs",
@@ -195,8 +195,8 @@ describe("notice gaps and header", () => {
   });
 });
 
-describe("prepareVbbPublish", () => {
-  it("rewrites package.json and adds LICENSE, THIRD_PARTY_NOTICES, and README.md", async () => {
+void describe("prepareVbbPublish", () => {
+  void it("rewrites package.json and adds LICENSE, THIRD_PARTY_NOTICES, and README.md", async () => {
     const packageDir = tempDir();
     writeFileSync(
       join(packageDir, "package.json"),
@@ -237,8 +237,8 @@ describe("prepareVbbPublish", () => {
   });
 });
 
-describe("workspace links", () => {
-  it("follows dependencies, devDependencies, and optionalDependencies through workspace packages only", () => {
+void describe("workspace links", () => {
+  void it("follows dependencies, devDependencies, and optionalDependencies through workspace packages only", () => {
     const packages = new Map([
       ["root", { dependencies: { mid: "workspace:*", lodash: "^4" } }],
       ["mid", { devDependencies: { leaf: "workspace:*" } }],
@@ -253,7 +253,7 @@ describe("workspace links", () => {
     );
   });
 
-  it("terminates on a cycle and rejects a root that is not in the workspace", () => {
+  void it("terminates on a cycle and rejects a root that is not in the workspace", () => {
     const packages = new Map([
       ["a", { dependencies: { b: "workspace:*" } }],
       ["b", { dependencies: { a: "workspace:*" } }],
@@ -268,7 +268,7 @@ describe("workspace links", () => {
     );
   });
 
-  it("asks for the notices of every package reachable through a workspace link", async () => {
+  void it("asks for the notices of every package reachable through a workspace link", async () => {
     const asked = [];
     const dependencies = await collectDependencyNotices({
       listLicenses: async (_root, filters) => {
@@ -297,8 +297,8 @@ describe("workspace links", () => {
   });
 });
 
-describe("loud failures", () => {
-  it("throws when a package with external dependencies returns no entries", async () => {
+void describe("loud failures", () => {
+  void it("throws when a package with external dependencies returns no entries", async () => {
     await assert.rejects(
       collectDependencyNotices({
         listLicenses: async () => ({}),
@@ -309,7 +309,7 @@ describe("loud failures", () => {
     );
   });
 
-  it("accepts an empty result for a root that only links workspace packages", async () => {
+  void it("accepts an empty result for a root that only links workspace packages", async () => {
     const dependencies = await collectDependencyNotices({
       listLicenses: fakeLicenses(),
       listWorkspacePackages: fakeWorkspace({
@@ -337,7 +337,7 @@ describe("loud failures", () => {
     assert.ok(asked.some((filters) => filters[0] === "@bb/bundled-plugins"));
   });
 
-  it("throws when every listing is empty, even if each root has no external dependency of its own", async () => {
+  void it("throws when every listing is empty, even if each root has no external dependency of its own", async () => {
     await assert.rejects(
       collectDependencyNotices({
         listLicenses: async () => ({}),
@@ -349,7 +349,7 @@ describe("loud failures", () => {
     );
   });
 
-  it("throws when only the workspace-linked batch comes back empty", async () => {
+  void it("throws when only the workspace-linked batch comes back empty", async () => {
     await assert.rejects(
       collectDependencyNotices({
         listLicenses: async (root, filters) =>
@@ -366,7 +366,7 @@ describe("loud failures", () => {
     );
   });
 
-  it("writes no file when the listing is empty", async () => {
+  void it("writes no file when the listing is empty", async () => {
     const packageDir = tempDir();
     writeFileSync(
       join(packageDir, "package.json"),
@@ -390,7 +390,7 @@ describe("loud failures", () => {
     assert.throws(() => readFileSync(join(packageDir, "THIRD_PARTY_NOTICES")));
   });
 
-  it("throws on pnpm output that is not JSON, and reads pnpm's one documented empty message", () => {
+  void it("throws on pnpm output that is not JSON, and reads pnpm's one documented empty message", () => {
     assert.deepEqual(parseLicensesOutput('{"MIT":[]}\n', "x"), { MIT: [] });
     assert.deepEqual(
       parseLicensesOutput("No licenses in packages found\n", "x"),
@@ -404,10 +404,10 @@ describe("loud failures", () => {
   });
 });
 
-describe("pnpm invocation", () => {
+void describe("pnpm invocation", () => {
   const args = ["licenses", "list", "--json", "--filter", "@bb/server"];
 
-  it("runs the pnpm.cmd shim through the shell on win32 with only fixed, shell-safe arguments", () => {
+  void it("runs the pnpm.cmd shim through the shell on win32 with only fixed, shell-safe arguments", () => {
     assert.deepEqual(pnpmInvocation("win32", args), {
       args,
       command: "pnpm.cmd",
@@ -419,7 +419,7 @@ describe("pnpm invocation", () => {
     );
   });
 
-  it("refuses an argument a Windows shell would interpret", () => {
+  void it("refuses an argument a Windows shell would interpret", () => {
     for (const unsafe of ["a&b", "a b", "a|b", "$(x)", 'a"b', "a;b", "a%b%"]) {
       assert.throws(
         () => pnpmInvocation("win32", ["--filter", unsafe]),
@@ -429,7 +429,7 @@ describe("pnpm invocation", () => {
     }
   });
 
-  it("runs pnpm directly with no shell on other platforms", () => {
+  void it("runs pnpm directly with no shell on other platforms", () => {
     for (const platform of ["linux", "darwin"]) {
       assert.deepEqual(pnpmInvocation(platform, args), {
         args,
@@ -441,8 +441,8 @@ describe("pnpm invocation", () => {
   });
 });
 
-describe("license file names", () => {
-  it("accepts license documents and rejects source files that merely mention notices", () => {
+void describe("license file names", () => {
+  void it("accepts license documents and rejects source files that merely mention notices", () => {
     for (const name of [
       "LICENSE",
       "LICENSE.md",
@@ -470,7 +470,7 @@ describe("license file names", () => {
     }
   });
 
-  it("lists the packages that have no license text or an Unknown license", () => {
+  void it("lists the packages that have no license text or an Unknown license", () => {
     assert.deepEqual(
       summarizeNoticeGaps([
         { key: "a@1.0.0", license: "MIT", text: "text" },
@@ -486,8 +486,8 @@ describe("license file names", () => {
   });
 });
 
-describe("the real notices for this repository", () => {
-  it("name a dependency reached only through a workspace package", async () => {
+void describe("the real notices for this repository", () => {
+  void it("name a dependency reached only through a workspace package", async () => {
     const { gaps, text } = await generateThirdPartyNotices({ repoRoot });
 
     assert.match(text, /^remark-parse@/mu);
@@ -515,7 +515,7 @@ describe("the real notices for this repository", () => {
     }
   });
 
-  it("finds the vendored license files outside node_modules", () => {
+  void it("finds the vendored license files outside node_modules", () => {
     const paths = collectVendoredLicenses(repoRoot).map((entry) => entry.path);
     assert.ok(paths.includes("plugins/browser-automation/DEVBROWSER-LICENSE"));
     assert.ok(paths.every((path) => !path.includes("node_modules")));

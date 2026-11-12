@@ -50,7 +50,7 @@ import {
   waitForServiceProcessRelease,
 } from "./update-local-vps.fork.mjs";
 
-test("pure: VPS entrypoints and implementations import without effects", async () => {
+void test("pure: VPS entrypoints and implementations import without effects", async () => {
   const [
     canonicalInstaller,
     forkInstaller,
@@ -69,7 +69,7 @@ test("pure: VPS entrypoints and implementations import without effects", async (
   assert.equal(typeof forkUpdater.runUnderFlock, "function");
 });
 
-test("pure: supports only Linux arm64", () => {
+void test("pure: supports only Linux arm64", () => {
   assert.doesNotThrow(() => assertSupportedHost("linux", "arm64"));
   assert.throws(() => assertSupportedHost("linux", "x64"), /Linux arm64 only/u);
   assert.throws(
@@ -78,7 +78,7 @@ test("pure: supports only Linux arm64", () => {
   );
 });
 
-test("pure: validates the packaged runtime native addon architecture", () => {
+void test("pure: validates the packaged runtime native addon architecture", () => {
   const releaseDir = path.join(path.sep, "srv", "bb", "release");
   let inspectedPath = null;
   assert.doesNotThrow(() =>
@@ -111,7 +111,7 @@ test("pure: validates the packaged runtime native addon architecture", () => {
   );
 });
 
-test("pure: pushes only the configured fork branch", () => {
+void test("pure: pushes only the configured fork branch", () => {
   assert.doesNotThrow(() => assertPushBranch("master", "master", true));
   assert.doesNotThrow(() => assertPushBranch("feature", "master", false));
   assert.throws(
@@ -120,12 +120,12 @@ test("pure: pushes only the configured fork branch", () => {
   );
 });
 
-test("pure: reads quoted service data directories including spaces", () => {
+void test("pure: reads quoted service data directories including spaces", () => {
   assert.equal(parseStoredDataDir('"/srv/bb data"'), "/srv/bb data");
   assert.equal(parseStoredDataDir("/srv/legacy"), "/srv/legacy");
 });
 
-test("fixture: keeps updater and installed service data directories aligned", async (t) => {
+void test("fixture: keeps updater and installed service data directories aligned", async (t) => {
   const homeDir = await mkdtemp(path.join(tmpdir(), "bb-vps-home-"));
   t.after(() => rm(homeDir, { recursive: true, force: true }));
   const configDir = path.join(homeDir, ".config", "bb-local");
@@ -162,7 +162,7 @@ test("fixture: keeps updater and installed service data directories aligned", as
   );
 });
 
-test("pure: enforces both supported Node majors and the minimum patch", () => {
+void test("pure: enforces both supported Node majors and the minimum patch", () => {
   const engine = "^22.19.0 || ^24.0.0 || ^26.0.0";
   assert.equal(satisfiesNodeEngine("22.19.0", engine), true);
   assert.equal(satisfiesNodeEngine("24.3.1", engine), true);
@@ -174,7 +174,7 @@ test("pure: enforces both supported Node majors and the minimum patch", () => {
   assert.equal(satisfiesNodeEngine("24.0", engine), false);
 });
 
-test("pure: pins Linux arm64 VPS releases to the Node 22 line", () => {
+void test("pure: pins Linux arm64 VPS releases to the Node 22 line", () => {
   assert.equal(VPS_NODE_ENGINE, "^22.19.0");
   assert.doesNotThrow(() => assertSupportedVpsNode("22.19.0"));
   assert.doesNotThrow(() => assertSupportedVpsNode("22.23.2"));
@@ -192,7 +192,7 @@ test("pure: pins Linux arm64 VPS releases to the Node 22 line", () => {
   );
 });
 
-test("pure: requires the exact repository pnpm version", () => {
+void test("pure: requires the exact repository pnpm version", () => {
   assert.equal(matchesPackageManagerVersion("9.15.0", "pnpm@9.15.0"), true);
   assert.equal(matchesPackageManagerVersion("9.14.4", "pnpm@9.15.0"), false);
   assert.equal(matchesPackageManagerVersion("9.16.0", "pnpm@9.15.0"), false);
@@ -202,7 +202,7 @@ test("pure: requires the exact repository pnpm version", () => {
   );
 });
 
-test("pure: requires the authenticated runtime to identify the selected release", () => {
+void test("pure: requires the authenticated runtime to identify the selected release", () => {
   assert.doesNotThrow(() =>
     assertRuntimeReleaseIdentity(
       {
@@ -272,7 +272,7 @@ test("pure: requires the authenticated runtime to identify the selected release"
   );
 });
 
-test("pure: requires the systemd main process to run from the selected release", () => {
+void test("pure: requires the systemd main process to run from the selected release", () => {
   assert.doesNotThrow(() =>
     assertServiceProcessRelease("/srv/releases/abc", "/srv/releases/abc"),
   );
@@ -283,7 +283,7 @@ test("pure: requires the systemd main process to run from the selected release",
   );
 });
 
-test("pure: waits for systemd's executor to enter the selected release", async () => {
+void test("pure: waits for systemd's executor to enter the selected release", async () => {
   const expectedRelease = "/srv/releases/abc";
   const processDirectories = ["/", expectedRelease];
   let clock = 0;
@@ -317,7 +317,7 @@ test("pure: waits for systemd's executor to enter the selected release", async (
   assert.equal(processIndex, 1);
 });
 
-test("pure: requires current to retain the selected release target", () => {
+void test("pure: requires current to retain the selected release target", () => {
   assert.doesNotThrow(() =>
     assertCurrentReleaseTarget("/srv/releases/abc", "/srv/releases/abc"),
   );
@@ -328,7 +328,7 @@ test("pure: requires current to retain the selected release target", () => {
   );
 });
 
-test("fixture: uses the updater's Unix-socket client for maintenance secrets", async (t) => {
+void test("fixture: uses the updater's Unix-socket client for maintenance secrets", async (t) => {
   const dataDir = await mkdtemp(path.join(tmpdir(), "bb-vps-admin-"));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
   const adminDir = path.join(dataDir, "admin");
@@ -395,7 +395,7 @@ test("fixture: uses the updater's Unix-socket client for maintenance secrets", a
   ]);
 });
 
-test("pure: maps every recovery failure to the documented exit code", () => {
+void test("pure: maps every recovery failure to the documented exit code", () => {
   const ordinary = new Error("socket unavailable");
   const wrapped = asVpsRecoveryError(ordinary);
   assert.equal(wrapped.exitCode, 9);
@@ -409,7 +409,7 @@ test("pure: maps every recovery failure to the documented exit code", () => {
   );
 });
 
-test("pure: binds recovery to the operation's immutable data directory", () => {
+void test("pure: binds recovery to the operation's immutable data directory", () => {
   assert.doesNotThrow(() =>
     assertOperationDataDir({ dataDir: "/srv/bb" }, "/srv/bb"),
   );
@@ -423,7 +423,7 @@ test("pure: binds recovery to the operation's immutable data directory", () => {
   );
 });
 
-test("pure: parses headless update modes without ambiguous restart behavior", () => {
+void test("pure: parses headless update modes without ambiguous restart behavior", () => {
   assert.deepEqual(parseVpsUpdateArgs([]), {
     allowActiveWork: false,
     bootstrap: false,
@@ -518,7 +518,7 @@ test("pure: parses headless update modes without ambiguous restart behavior", ()
   );
 });
 
-test("pure: build sandbox hides production state and constrains candidate writes", () => {
+void test("pure: build sandbox hides production state and constrains candidate writes", () => {
   const command = buildSandboxCommand({
     operationId: "op-1",
     candidateDir: "/srv/releases/abc",
@@ -644,7 +644,7 @@ test("pure: build sandbox hides production state and constrains candidate writes
   assert.equal(candidateCommandNeedsNetwork(commands[smokeIndex]), false);
 });
 
-test(
+void test(
   "fixture: build sandbox enters a bound home-directory candidate",
   {
     skip:
@@ -695,7 +695,7 @@ test(
   },
 );
 
-test("fixture: candidate fetch inputs reject non-registry package config and locks", async (t) => {
+void test("fixture: candidate fetch inputs reject non-registry package config and locks", async (t) => {
   const candidateDir = await mkdtemp(path.join(tmpdir(), "bb-vps-fetch-"));
   t.after(() => rm(candidateDir, { recursive: true, force: true }));
   const safePnpmLock = [
@@ -737,7 +737,7 @@ test("fixture: candidate fetch inputs reject non-registry package config and loc
   );
 });
 
-test("fixture: recovery accepts only marked direct children of the release root", async (t) => {
+void test("fixture: recovery accepts only marked direct children of the release root", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "bb-vps-releases-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const releaseRoot = path.join(root, "releases");
@@ -777,7 +777,7 @@ test("fixture: recovery accepts only marked direct children of the release root"
   }
 });
 
-test("fixture: recovery removes only an operation-owned incomplete candidate", async (t) => {
+void test("fixture: recovery removes only an operation-owned incomplete candidate", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "bb-vps-recovery-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const releaseRoot = path.join(root, "releases");
@@ -813,7 +813,7 @@ test("fixture: recovery removes only an operation-owned incomplete candidate", a
   await assert.rejects(lstat(ownerPath), { code: "ENOENT" });
 });
 
-test("fixture: recovery preserves candidates when the ownership marker is forged", async (t) => {
+void test("fixture: recovery preserves candidates when the ownership marker is forged", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "bb-vps-recovery-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const releaseRoot = path.join(root, "releases");
@@ -925,7 +925,7 @@ const activation = {
   plugins: true,
 };
 
-test("pure: active work discovered after the barrier prevents sealing and restart", async () => {
+void test("pure: active work discovered after the barrier prevents sealing and restart", async () => {
   const harness = activationHarness({ activity: { "thread.start": 1 } });
   await assert.rejects(
     activateVpsRelease(activation, harness),
@@ -934,7 +934,7 @@ test("pure: active work discovered after the barrier prevents sealing and restar
   assert.deepEqual(harness.calls, ["acquire", "release:force-aborted"]);
 });
 
-test("pure: the service cannot restart until the fail-closed seal succeeds", async () => {
+void test("pure: the service cannot restart until the fail-closed seal succeeds", async () => {
   const harness = activationHarness({ sealFailure: new Error("seal failed") });
   await assert.rejects(
     activateVpsRelease(activation, harness),
@@ -943,7 +943,7 @@ test("pure: the service cannot restart until the fail-closed seal succeeds", asy
   assert.deepEqual(harness.calls, ["acquire", "seal"]);
 });
 
-test("pure: break-glass active work requires exact operator confirmation", async () => {
+void test("pure: break-glass active work requires exact operator confirmation", async () => {
   const refused = activationHarness({
     activity: { terminals: 2, threads: 1 },
   });
@@ -966,7 +966,7 @@ test("pure: break-glass active work requires exact operator confirmation", async
   assert.ok(accepted.calls.includes("restart"));
 });
 
-test("pure: candidate failure rolls back while maintenance remains sealed", async () => {
+void test("pure: candidate failure rolls back while maintenance remains sealed", async () => {
   const harness = activationHarness({
     verifyFailure: new Error("candidate dead"),
   });
@@ -990,7 +990,7 @@ test("pure: candidate failure rolls back while maintenance remains sealed", asyn
   ]);
 });
 
-test("pure: waits for the restarted admin socket before entering verification", async () => {
+void test("pure: waits for the restarted admin socket before entering verification", async () => {
   const harness = activationHarness();
   harness.runtime.waitForAdmin = async (identity) => {
     harness.calls.push(`wait-for-admin:${identity}`);
@@ -1006,7 +1006,7 @@ test("pure: waits for the restarted admin socket before entering verification", 
   ]);
 });
 
-test("pure: candidate admin failure cannot prevent restoring the previous release", async () => {
+void test("pure: candidate admin failure cannot prevent restoring the previous release", async () => {
   const harness = activationHarness({ transitionFailure: "verifying" });
   await assert.rejects(
     activateVpsRelease(activation, harness),
@@ -1020,7 +1020,7 @@ test("pure: candidate admin failure cannot prevent restoring the previous releas
   ]);
 });
 
-test("pure: plugin failure restores the previous release before reopening admission", async () => {
+void test("pure: plugin failure restores the previous release before reopening admission", async () => {
   const harness = activationHarness({
     pluginFailure: new Error("dir-skills failed"),
   });
@@ -1038,7 +1038,7 @@ test("pure: plugin failure restores the previous release before reopening admiss
   ]);
 });
 
-test("pure: plugin source restoration failure retains sealed maintenance", async () => {
+void test("pure: plugin source restoration failure retains sealed maintenance", async () => {
   const harness = activationHarness({
     pluginFailure: new VpsUpdateError(
       "plugin sources could not be restored",
@@ -1191,7 +1191,7 @@ function fakeVpsPluginCli(
   return { calls, enabled, execute, requested };
 }
 
-test("pure: partial VPS plugin synchronization restores every previous source", () => {
+void test("pure: partial VPS plugin synchronization restores every previous source", () => {
   const cli = fakeVpsPluginCli(
     {
       "shared-runtime": vpsOldPin,
@@ -1228,7 +1228,7 @@ test("pure: partial VPS plugin synchronization restores every previous source", 
   );
 });
 
-test("pure: VPS plugin synchronization leaves a plugin on the pinned commit alone", (t) => {
+void test("pure: VPS plugin synchronization leaves a plugin on the pinned commit alone", (t) => {
   const log = t.mock.method(console, "log", () => {});
   const cli = fakeVpsPluginCli({
     "shared-runtime": vpsCollection,
@@ -1254,7 +1254,7 @@ test("pure: VPS plugin synchronization leaves a plugin on the pinned commit alon
   );
 });
 
-test("pure: VPS plugin synchronization never installs a plugin that is missing", (t) => {
+void test("pure: VPS plugin synchronization never installs a plugin that is missing", (t) => {
   const log = t.mock.method(console, "log", () => {});
   const cli = fakeVpsPluginCli({});
 
@@ -1277,7 +1277,7 @@ test("pure: VPS plugin synchronization never installs a plugin that is missing",
   );
 });
 
-test("pure: VPS plugin synchronization moves old pins forward and leaves other sources alone", () => {
+void test("pure: VPS plugin synchronization moves old pins forward and leaves other sources alone", () => {
   const cli = fakeVpsPluginCli({
     "shared-runtime": vpsOldPin,
     "dir-skills": "git:https://github.com/k0d3r1s/bb-plugins.git@master",
@@ -1305,7 +1305,7 @@ test("pure: VPS plugin synchronization moves old pins forward and leaves other s
   assert.equal(cli.requested().devkit, "path:/opt/devkit");
 });
 
-test("pure: VPS plugin synchronization skips a plugin with stored secrets or schedules and moves the rest", (t) => {
+void test("pure: VPS plugin synchronization skips a plugin with stored secrets or schedules and moves the rest", (t) => {
   const log = t.mock.method(console, "log", () => {});
   const cli = fakeVpsPluginCli(
     {
@@ -1342,7 +1342,7 @@ test("pure: VPS plugin synchronization skips a plugin with stored secrets or sch
   }
 });
 
-test("pure: VPS plugin synchronization skips a plugin that is not running instead of aborting, and moves the others", (t) => {
+void test("pure: VPS plugin synchronization skips a plugin that is not running instead of aborting, and moves the others", (t) => {
   const log = t.mock.method(console, "log", () => {});
   const cli = fakeVpsPluginCli(
     { "shared-runtime": vpsOldPin, "dir-skills": vpsOldPin },
@@ -1371,7 +1371,7 @@ test("pure: VPS plugin synchronization skips a plugin that is not running instea
   );
 });
 
-test("pure: VPS plugin synchronization keeps enabled plugins enabled and disabled ones disabled", () => {
+void test("pure: VPS plugin synchronization keeps enabled plugins enabled and disabled ones disabled", () => {
   const cli = fakeVpsPluginCli(
     { "shared-runtime": vpsOldPin, "dir-skills": vpsOldPin },
     { disabled: ["dir-skills"] },
@@ -1393,7 +1393,7 @@ test("pure: VPS plugin synchronization keeps enabled plugins enabled and disable
   );
 });
 
-test("pure: a failed VPS plugin synchronization restores a disabled plugin as disabled", () => {
+void test("pure: a failed VPS plugin synchronization restores a disabled plugin as disabled", () => {
   const cli = fakeVpsPluginCli(
     { "dir-skills": vpsOldPin, "shared-runtime": vpsOldPin },
     { disabled: ["dir-skills"], failInstall: "shared-runtime" },
@@ -1418,7 +1418,7 @@ test("pure: a failed VPS plugin synchronization restores a disabled plugin as di
   assert.deepEqual(cli.enabled(), { "dir-skills": false, "shared-runtime": true });
 });
 
-test("pure: VPS plugin synchronization prunes unlisted collection plugins and nothing else", () => {
+void test("pure: VPS plugin synchronization prunes unlisted collection plugins and nothing else", () => {
   const cli = fakeVpsPluginCli({
     "shared-runtime": vpsCollection,
     retired: vpsCollection,
@@ -1441,7 +1441,7 @@ test("pure: VPS plugin synchronization prunes unlisted collection plugins and no
   assert.ok(!cli.calls.includes("plugin remove local-tool"));
 });
 
-test("pure: failed VPS plugin synchronization reinstalls pruned plugins and restores old pins", () => {
+void test("pure: failed VPS plugin synchronization reinstalls pruned plugins and restores old pins", () => {
   const cli = fakeVpsPluginCli(
     {
       "shared-runtime": vpsOldPin,
@@ -1507,7 +1507,7 @@ function pluginsOnlyHarness(overrides = {}) {
   };
 }
 
-test("pure: plugins-only reports a missing active release as unsupported", async () => {
+void test("pure: plugins-only reports a missing active release as unsupported", async () => {
   const harness = pluginsOnlyHarness({
     readlinkImpl: async () => {
       throw Object.assign(new Error("no such link"), { code: "ENOENT" });
@@ -1523,7 +1523,7 @@ test("pure: plugins-only reports a missing active release as unsupported", async
   assert.deepEqual(harness.calls, []);
 });
 
-test("pure: plugins-only reports an unreachable maintenance socket as transport failure", async () => {
+void test("pure: plugins-only reports an unreachable maintenance socket as transport failure", async () => {
   const harness = pluginsOnlyHarness({
     maintenanceStatus: async () => {
       throw new Error("connect ENOENT");
@@ -1539,7 +1539,7 @@ test("pure: plugins-only reports an unreachable maintenance socket as transport 
   );
 });
 
-test("pure: plugins-only refuses to run while a maintenance lease is held", async () => {
+void test("pure: plugins-only refuses to run while a maintenance lease is held", async () => {
   const executed = [];
   const harness = pluginsOnlyHarness({
     maintenanceStatus: async () => ({
@@ -1561,7 +1561,7 @@ test("pure: plugins-only refuses to run while a maintenance lease is held", asyn
   assert.deepEqual(executed, []);
 });
 
-test("pure: plugins-only wraps a plain sync failure as a release failure with the cause", async () => {
+void test("pure: plugins-only wraps a plain sync failure as a release failure with the cause", async () => {
   const cli = fakeVpsPluginCli(
     { devkit: vpsOldPin },
     { failInstall: "devkit" },
@@ -1579,7 +1579,7 @@ test("pure: plugins-only wraps a plain sync failure as a release failure with th
   assert.equal(cli.requested().devkit, vpsOldPin);
 });
 
-test("pure: plugins-only wraps a manifest fetch failure as a release failure", async () => {
+void test("pure: plugins-only wraps a manifest fetch failure as a release failure", async () => {
   const harness = pluginsOnlyHarness({
     resolvePlugins: async () => {
       throw new Error("cannot fetch collection manifest");
@@ -1594,7 +1594,7 @@ test("pure: plugins-only wraps a manifest fetch failure as a release failure", a
   );
 });
 
-test("pure: plugins-only keeps the rollback-failed exit code with re-run guidance", async () => {
+void test("pure: plugins-only keeps the rollback-failed exit code with re-run guidance", async () => {
   let removes = 0;
   const execute = (command, args) => {
     const action = args[1];
@@ -1643,7 +1643,7 @@ test("pure: plugins-only keeps the rollback-failed exit code with re-run guidanc
   );
 });
 
-test("pure: plugins-only syncs through the validated release CLI with the data directory", async (t) => {
+void test("pure: plugins-only syncs through the validated release CLI with the data directory", async (t) => {
   t.mock.method(console, "log", () => {});
   const cli = fakeVpsPluginCli({ devkit: vpsCollection });
   const invocations = [];
@@ -1670,7 +1670,7 @@ test("pure: plugins-only syncs through the validated release CLI with the data d
   assert.ok(!cli.calls.some((call) => call.startsWith("plugin update")));
 });
 
-test("pure: plugins-only updates other plugins after the collection sync with the data directory", async (t) => {
+void test("pure: plugins-only updates other plugins after the collection sync with the data directory", async (t) => {
   t.mock.method(console, "log", () => {});
   const cli = fakeVpsPluginCli({ devkit: vpsCollection });
   const invocations = [];
@@ -1700,7 +1700,7 @@ test("pure: plugins-only updates other plugins after the collection sync with th
   );
 });
 
-test("pure: plugins-only skips the other plugin pass with otherPlugins false", async (t) => {
+void test("pure: plugins-only skips the other plugin pass with otherPlugins false", async (t) => {
   t.mock.method(console, "log", () => {});
   const cli = fakeVpsPluginCli({ devkit: vpsCollection });
   const calls = [];
@@ -1716,7 +1716,7 @@ test("pure: plugins-only skips the other plugin pass with otherPlugins false", a
   assert.ok(cli.calls.includes("plugin source devkit --json"));
 });
 
-test("pure: plugins-only applies third-party updates through the real helper", async (t) => {
+void test("pure: plugins-only applies third-party updates through the real helper", async (t) => {
   t.mock.method(console, "log", () => {});
   t.mock.method(console, "warn", () => {});
   const cli = fakeVpsPluginCli(
@@ -1748,7 +1748,7 @@ test("pure: plugins-only applies third-party updates through the real helper", a
   assert.ok(environments.every((value) => value === "/srv/bb-data"));
 });
 
-test("pure: plugins-only still succeeds when the outdated read fails", async (t) => {
+void test("pure: plugins-only still succeeds when the outdated read fails", async (t) => {
   t.mock.method(console, "log", () => {});
   const warnings = t.mock.method(console, "warn", () => {});
   const cli = fakeVpsPluginCli(
@@ -1764,7 +1764,7 @@ test("pure: plugins-only still succeeds when the outdated read fails", async (t)
   );
 });
 
-test("pure: plugins-only uses an injected BB_CLI and still sets the data directory", async (t) => {
+void test("pure: plugins-only uses an injected BB_CLI and still sets the data directory", async (t) => {
   t.mock.method(console, "log", () => {});
   const cli = fakeVpsPluginCli({ devkit: vpsCollection });
   const invocations = [];
@@ -1789,7 +1789,7 @@ test("pure: plugins-only uses an injected BB_CLI and still sets the data directo
   }
 });
 
-test("pure: plugins-only rejects an invalid BB_CLI as a usage error before running anything", async () => {
+void test("pure: plugins-only rejects an invalid BB_CLI as a usage error before running anything", async () => {
   const executed = [];
   const harness = pluginsOnlyHarness({
     env: { BB_CLI: "relative/bb" },
@@ -1808,7 +1808,7 @@ test("pure: plugins-only rejects an invalid BB_CLI as a usage error before runni
   assert.deepEqual(executed, []);
 });
 
-test("pure: plugins-only rejects an invalid BB_CLI before probing a stopped service", async () => {
+void test("pure: plugins-only rejects an invalid BB_CLI before probing a stopped service", async () => {
   const probed = [];
   const harness = pluginsOnlyHarness({
     env: { BB_CLI: "relative/bb" },
@@ -1827,7 +1827,7 @@ test("pure: plugins-only rejects an invalid BB_CLI before probing a stopped serv
   assert.deepEqual(probed, []);
 });
 
-test("pure: plugins-only exit-8 message falls back to the failure when no restore error is listed", async () => {
+void test("pure: plugins-only exit-8 message falls back to the failure when no restore error is listed", async () => {
   const harness = pluginsOnlyHarness({
     execute: () => {
       throw new VpsUpdateError(
@@ -1847,7 +1847,7 @@ test("pure: plugins-only exit-8 message falls back to the failure when no restor
   );
 });
 
-test("pure: resolves an explicit VPS CLI only when BB_CLI is set", async () => {
+void test("pure: resolves an explicit VPS CLI only when BB_CLI is set", async () => {
   const resolved = [];
   const resolveCli = async (environment) => {
     resolved.push(environment.BB_CLI);
@@ -1867,7 +1867,7 @@ test("pure: resolves an explicit VPS CLI only when BB_CLI is set", async () => {
   );
 });
 
-test("pure: plugins-only reports an invalid active release with recovery guidance", async () => {
+void test("pure: plugins-only reports an invalid active release with recovery guidance", async () => {
   const harness = pluginsOnlyHarness({
     validateRelease: async () => {
       throw new Error("release is not owned");
@@ -1884,7 +1884,7 @@ test("pure: plugins-only reports an invalid active release with recovery guidanc
   );
 });
 
-test("pure: plugins-only reports an unreadable active release link as unsupported", async () => {
+void test("pure: plugins-only reports an unreadable active release link as unsupported", async () => {
   const harness = pluginsOnlyHarness({
     readlinkImpl: async () => {
       throw Object.assign(new Error("not a symlink"), { code: "EINVAL" });
@@ -1899,7 +1899,7 @@ test("pure: plugins-only reports an unreadable active release link as unsupporte
   );
 });
 
-test("pure: plugins-only reports a missing release CLI as unsupported before running anything", async () => {
+void test("pure: plugins-only reports a missing release CLI as unsupported before running anything", async () => {
   const executed = [];
   const harness = pluginsOnlyHarness({
     isExecutable: async () => false,
@@ -1916,13 +1916,13 @@ test("pure: plugins-only reports a missing release CLI as unsupported before run
   assert.deepEqual(executed, []);
 });
 
-test("pure: the flock contention status cannot collide with an updater exit code", () => {
+void test("pure: the flock contention status cannot collide with an updater exit code", () => {
   assert.ok(
     !Object.values(VPS_UPDATE_EXIT_CODES).includes(FLOCK_CONTENTION_STATUS),
   );
 });
 
-test("pure: rollback failure retains fail-closed maintenance", async () => {
+void test("pure: rollback failure retains fail-closed maintenance", async () => {
   const harness = activationHarness({
     verifyFailure: new Error("candidate dead"),
     rollbackFailure: new Error("previous dead"),
@@ -1938,7 +1938,7 @@ test("pure: rollback failure retains fail-closed maintenance", async () => {
   assert.equal(harness.calls.at(-1), "transition:rollback-failed");
 });
 
-test("pure: release failure retains the healthy candidate without attempting rollback", async () => {
+void test("pure: release failure retains the healthy candidate without attempting rollback", async () => {
   const harness = activationHarness({
     releaseFailure: new Error("daemon unavailable"),
   });
@@ -1957,7 +1957,7 @@ test("pure: release failure retains the healthy candidate without attempting rol
   );
 });
 
-test("pure: recovery restores and resolves every durable post-seal phase", async () => {
+void test("pure: recovery restores and resolves every durable post-seal phase", async () => {
   for (const phase of [
     "sealed",
     "activating",
@@ -2009,7 +2009,7 @@ test("pure: recovery restores and resolves every durable post-seal phase", async
   }
 });
 
-test("pure: legacy bootstrap recovery restores without using the admin protocol", async () => {
+void test("pure: legacy bootstrap recovery restores without using the admin protocol", async () => {
   const calls = [];
   await recoverVpsRelease(
     {
@@ -2036,7 +2036,7 @@ test("pure: legacy bootstrap recovery restores without using the admin protocol"
   assert.deepEqual(calls, ["restore:previous"]);
 });
 
-test("pure: first bootstrap failure restores the inactive no-current state", async () => {
+void test("pure: first bootstrap failure restores the inactive no-current state", async () => {
   const calls = [];
   await assert.rejects(
     activateBootstrapRelease(
@@ -2079,7 +2079,7 @@ test("pure: first bootstrap failure restores the inactive no-current state", asy
   ]);
 });
 
-test("pure: bootstrap rollback failure remains recoverable and is recorded", async () => {
+void test("pure: bootstrap rollback failure remains recoverable and is recorded", async () => {
   const calls = [];
   await assert.rejects(
     activateBootstrapRelease(
@@ -2125,7 +2125,7 @@ test("pure: bootstrap rollback failure remains recoverable and is recorded", asy
   ]);
 });
 
-test("pure: plugins-only reaches vbb's own server, not the one a thread points at", async () => {
+void test("pure: plugins-only reaches vbb's own server, not the one a thread points at", async () => {
   await withPluginTarget("vbb", async ({ cli, port, readLog }) => {
     const harness = pluginsOnlyHarness();
     await syncVpsPluginsOnly(
@@ -2153,7 +2153,7 @@ test("pure: plugins-only reaches vbb's own server, not the one a thread points a
   });
 });
 
-test("pure: plugins-only refuses a server that does not report vbb before any plugin change", async () => {
+void test("pure: plugins-only refuses a server that does not report vbb before any plugin change", async () => {
   for (const product of [null, "bb"]) {
     await withPluginTarget(product, async ({ cli, port, readLog }) => {
       const harness = pluginsOnlyHarness();
@@ -2175,7 +2175,7 @@ test("pure: plugins-only refuses a server that does not report vbb before any pl
   }
 });
 
-test("pure: an inherited BB_CLI is ignored inside a thread", async () => {
+void test("pure: an inherited BB_CLI is ignored inside a thread", async () => {
   assert.equal(
     await resolveExplicitVpsCli({ BB_CLI: "/bb-local", BB_THREAD_ID: "thr_1" }),
     null,

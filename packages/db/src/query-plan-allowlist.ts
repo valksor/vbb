@@ -98,4 +98,18 @@ export const QUERY_PLAN_ALLOWLIST: readonly QueryPlanAllowlistEntry[] = [
     reason:
       "query_tokens holds one row per distinct search token, so each segment probe scans only those few rows",
   },
+  {
+    rule: "full-scan",
+    table: "events",
+    caller: "packages/db/src/data/thread-spend.ts#listSpendBackfillThreads",
+    reason:
+      "The spend backfill runs only from the user-started backfill route and must read every usage event once",
+  },
+  {
+    rule: "automatic-index",
+    table: "thread_spend_daily",
+    caller: "packages/db/src/data/thread-spend.ts#getSpendCoverage",
+    reason:
+      "The daily rollup is keyed by day first, so every spend read builds an automatic index whose cost grows with all stored rollup rows; accepted until a thread_id index migration is added",
+  },
 ];

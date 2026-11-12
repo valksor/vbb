@@ -61,7 +61,7 @@ import type {
   PluginApplyUpdateOutcome,
   PluginServiceDeps,
 } from "./plugin-service-internal.js";
-import { brandCommand } from "@bb/config/brand";
+import { BRAND_PRODUCT, brandCommand } from "@bb/config/brand";
 
 const PLUGIN_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000;
 
@@ -214,7 +214,7 @@ export function createPluginUpdates(
       return `"${range}" is not a valid semver range`;
     }
     if (savedRangeForRow(row) === null) {
-      return `plugin "${row.id}" does not follow a version range, so bb cannot change its range; remove and reinstall it with an npm range or a git semver range`;
+      return `plugin "${row.id}" does not follow a version range, so ${BRAND_PRODUCT} cannot change its range; remove and reinstall it with an npm range or a git semver range`;
     }
     return null;
   }
@@ -418,7 +418,7 @@ export function createPluginUpdates(
           detail:
             `security check failed: ${url} now publishes "${ref}" as a branch, but this install ` +
             `${evidence === "tag" ? "recorded it as a tag" : "has no local record of its ref kind"}. ` +
-            `bb keeps the plugin pinned to ${row.gitResolvedCommit ?? "its recorded commit"} rather than ` +
+            `${BRAND_PRODUCT} keeps the plugin pinned to ${row.gitResolvedCommit ?? "its recorded commit"} rather than ` +
             "tracking that branch. Remove the plugin and install it again to accept the new ref",
         };
       }
@@ -887,7 +887,7 @@ export function createPluginUpdates(
             !semver.gt(candidateRelease, installedRelease)
           ) {
             return refuseRangeChange(
-              `${range} resolves to ${resolution.candidate.label}, which is not newer than the installed ${from.label}; bb does not downgrade plugins`,
+              `${range} resolves to ${resolution.candidate.label}, which is not newer than the installed ${from.label}; ${BRAND_PRODUCT} does not downgrade plugins`,
             );
           }
         }
@@ -895,7 +895,7 @@ export function createPluginUpdates(
           options.expectedVersion !== undefined &&
           options.expectedVersion !== resolution.candidate.version
         ) {
-          const error = `update refused: the release changed after you reviewed it; you reviewed ${reviewedReleaseLabel(row, options.expectedVersion)}, and bb now resolves ${resolution.candidate.label}. Review ${resolution.candidate.label} before updating`;
+          const error = `update refused: the release changed after you reviewed it; you reviewed ${reviewedReleaseLabel(row, options.expectedVersion)}, and ${BRAND_PRODUCT} now resolves ${resolution.candidate.label}. Review ${resolution.candidate.label} before updating`;
           return range === undefined
             ? { ok: false, error }
             : refuseRangeChange(error);

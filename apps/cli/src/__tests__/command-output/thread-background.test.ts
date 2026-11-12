@@ -57,7 +57,7 @@ describe("bb thread background command output", () => {
 
       expect(getTimeline).toHaveBeenCalledWith({
         param: { id: "thread-1" },
-        query: { summaryOnly: "true" },
+        query: {},
       });
       expect(collectLogLines(vi.mocked(console.log))).toEqual([
         "item_a  running  1m 0s  pnpm exec vitest watch --reporter=dot",

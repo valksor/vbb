@@ -6,12 +6,14 @@ import { createConnection } from "../src/connection.js";
 import { migrate } from "../src/migrate.js";
 import {
   applyPublicHistory,
+  importedUpstreamIdentities,
   publicSuffixIdentities,
   publicSuffixStartIndex,
   createForkHistory,
 } from "./fixtures/fork-history.fork.js";
 
 const publicSuffix = publicSuffixIdentities();
+const appliedTail = [...publicSuffix, ...importedUpstreamIdentities()];
 
 const convertedTables = [
   {
@@ -177,7 +179,7 @@ describe("fork table conversion", () => {
       migrate(db);
 
       expect(convertedRows(db, "target")).toEqual(expectedRows);
-      expect(suffixRows(db)).toEqual(publicSuffix);
+      expect(suffixRows(db)).toEqual(appliedTail);
       expect(migrationRows(db, "__bb_fork_migrations")).toEqual(privateHistory);
       for (const table of convertedTables)
         expect(hasSchemaObject(db, "table", table.source)).toBe(false);
@@ -233,7 +235,7 @@ describe("fork table conversion", () => {
       expect(convertedRows(db, "target")).toEqual(expectedRows);
       for (const table of convertedTables)
         expect(hasSchemaObject(db, "table", table.source)).toBe(false);
-      expect(suffixRows(db)).toEqual(publicSuffix);
+      expect(suffixRows(db)).toEqual(appliedTail);
     } finally {
       db.$client.close();
     }
@@ -270,7 +272,7 @@ describe("fork table conversion", () => {
           expect.arrayContaining([...source!.rows, ...canonical!.rows]),
         );
       }
-      expect(suffixRows(db)).toEqual(publicSuffix);
+      expect(suffixRows(db)).toEqual(appliedTail);
       expect(hasSchemaObject(db, "index", "thread_spend_daily_day_idx")).toBe(
         true,
       );
@@ -327,7 +329,7 @@ describe("fork table conversion", () => {
       expect(conversionState(db)).toEqual(before);
       db.$client.exec("DROP TRIGGER injected_spend_price_failure");
       migrate(db);
-      expect(suffixRows(db)).toEqual(publicSuffix);
+      expect(suffixRows(db)).toEqual(appliedTail);
       for (const table of convertedTables)
         expect(hasSchemaObject(db, "table", table.source)).toBe(false);
     } finally {

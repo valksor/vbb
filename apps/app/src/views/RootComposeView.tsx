@@ -1413,6 +1413,12 @@ function RootComposeSurface({
     selectedProviderId,
   ]);
 
+  const promptHeader = useHandoffPromptHeader({
+    focusPromptBox,
+    handoffSeed,
+    setHandoffSeed,
+  });
+
   if (!projects && sidebarNavigationError) {
     return (
       <PageShell contentClassName="min-h-full items-center justify-center">
@@ -1433,11 +1439,6 @@ function RootComposeSurface({
     />
   );
 
-  const promptHeader = useHandoffPromptHeader({
-    focusPromptBox,
-    handoffSeed,
-    setHandoffSeed,
-  });
   const promptBox = renderPromptBox({
     id: "root-compose-prompt",
     autoFocus: !isProviderCliBlocked,

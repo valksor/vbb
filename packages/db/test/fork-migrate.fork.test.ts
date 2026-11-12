@@ -3,6 +3,7 @@ import { createConnection } from "../src/connection.js";
 import { migrate } from "../src/migrate.js";
 import {
   createForkHistory,
+  importedUpstreamIdentities,
   publicSuffixIdentities,
 } from "./fixtures/fork-history.fork.js";
 
@@ -197,7 +198,11 @@ describe("fork migration convergence", () => {
           rows(db, "__drizzle_migrations")
             .filter((row) => row.createdAt >= publicSuffixIdentities()[0]!.createdAt)
             .map((row) => row.createdAt),
-        ).toEqual(publicSuffixIdentities().map((identity) => identity.createdAt));
+        ).toEqual(
+          [...publicSuffixIdentities(), ...importedUpstreamIdentities()].map(
+            (identity) => identity.createdAt,
+          ),
+        );
       } finally {
         db.$client.close();
       }

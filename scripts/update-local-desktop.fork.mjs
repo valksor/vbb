@@ -374,7 +374,7 @@ async function executableRealPath(candidate) {
   try {
     await access(candidate, fsConstants.X_OK);
     if (!(await stat(candidate)).isFile()) return null;
-    return realpath(candidate);
+    return await realpath(candidate);
   } catch {
     return null;
   }

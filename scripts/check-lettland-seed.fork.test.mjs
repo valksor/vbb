@@ -88,8 +88,8 @@ function writeList(plugins, sha) {
   return listPath;
 }
 
-describe("license and id rules", () => {
-  it("accepts permissive licenses and SPDX expressions, rejects the rest", () => {
+void describe("license and id rules", () => {
+  void it("accepts permissive licenses and SPDX expressions, rejects the rest", () => {
     for (const license of [
       "MIT",
       "BSD-2-Clause",
@@ -128,7 +128,7 @@ describe("license and id rules", () => {
     }
   });
 
-  it("derives the manifest id the way the server does", () => {
+  void it("derives the manifest id the way the server does", () => {
     assert.equal(
       deriveManifestId("@lettland/bb-plugin-tasks-fork"),
       "tasks-fork",
@@ -138,8 +138,8 @@ describe("license and id rules", () => {
   });
 });
 
-describe("seed list parsing", () => {
-  it("rejects a bad sha, duplicate names, and an empty list", () => {
+void describe("seed list parsing", () => {
+  void it("rejects a bad sha, duplicate names, and an empty list", () => {
     const sha = "a".repeat(40);
     assert.deepEqual(
       parseSeedList(JSON.stringify({ plugins: ["a"], schemaVersion: 1, sha })),
@@ -159,21 +159,21 @@ describe("seed list parsing", () => {
     }
   });
 
-  it("accepts the list shipped in the repository", () => {
+  void it("accepts the list shipped in the repository", () => {
     const parsed = parseSeedList(readFileSync(shippedListPath, "utf8"));
     assert.equal(parsed.plugins.length, 15);
     assert.match(parsed.sha, /^[0-9a-f]{40}$/u);
   });
 });
 
-describe("checkLettlandSeed against a local repository", () => {
+void describe("checkLettlandSeed against a local repository", () => {
   const good = (id, license = "MIT") => ({
     name: `@fixture/bb-plugin-${id}`,
     version: "1.0.0",
     license,
   });
 
-  it("passes when every listed plugin has a compatible license and its own id", async () => {
+  void it("passes when every listed plugin has a compatible license and its own id", async () => {
     const { repo, sha } = createRepo({
       alpha: good("alpha"),
       beta: good("beta", "(MIT OR Apache-2.0)"),
@@ -193,7 +193,7 @@ describe("checkLettlandSeed against a local repository", () => {
     );
   });
 
-  it("fails a plugin whose manifest id differs from its listed name", async () => {
+  void it("fails a plugin whose manifest id differs from its listed name", async () => {
     const { repo, sha } = createRepo({
       alpha: { ...good("alpha"), name: "@fixture/bb-plugin-other" },
     });
@@ -207,7 +207,7 @@ describe("checkLettlandSeed against a local repository", () => {
     assert.match(results[0].problem, /manifest id is "other".*not "alpha"/u);
   });
 
-  it("fails an incompatible or missing license", async () => {
+  void it("fails an incompatible or missing license", async () => {
     const { repo, sha } = createRepo({
       alpha: good("alpha", "GPL-3.0-only"),
       beta: { name: "@fixture/bb-plugin-beta", version: "1.0.0" },
@@ -227,7 +227,7 @@ describe("checkLettlandSeed against a local repository", () => {
     assert.match(results[1].problem, /license "undefined"/u);
   });
 
-  it("fails a plugin with no package-lock.json at the pinned commit and passes the one that has it", async () => {
+  void it("fails a plugin with no package-lock.json at the pinned commit and passes the one that has it", async () => {
     const { repo, sha } = createRepo(
       { alpha: good("alpha"), beta: good("beta") },
       { withoutLockfile: ["beta"] },
@@ -246,7 +246,7 @@ describe("checkLettlandSeed against a local repository", () => {
     );
   });
 
-  it("looks for the lockfile at the pinned commit, not in the working tree later", async () => {
+  void it("looks for the lockfile at the pinned commit, not in the working tree later", async () => {
     const { repo, sha } = createRepo({ alpha: good("alpha") });
     git(repo, "rm", "-q", "plugins/alpha/package-lock.json");
     git(repo, "commit", "-qm", "drop the lockfile");
@@ -264,7 +264,7 @@ describe("checkLettlandSeed against a local repository", () => {
     assert.equal(head.results[0].ok, false);
   });
 
-  it("reports every problem of a plugin together", async () => {
+  void it("reports every problem of a plugin together", async () => {
     const { repo, sha } = createRepo(
       { alpha: good("alpha", "GPL-3.0-only") },
       { withoutLockfile: ["alpha"] },
@@ -278,7 +278,7 @@ describe("checkLettlandSeed against a local repository", () => {
     assert.match(results[0].problem, /no package-lock\.json.*; license "GPL-3\.0-only"/u);
   });
 
-  it("fails a listed name the manifest does not contain", async () => {
+  void it("fails a listed name the manifest does not contain", async () => {
     const { repo, sha } = createRepo({ alpha: good("alpha") });
 
     const { results } = await checkLettlandSeed({
@@ -290,7 +290,7 @@ describe("checkLettlandSeed against a local repository", () => {
     assert.match(results[1].problem, /not listed in \.bb\/plugins\.json/u);
   });
 
-  it("checks the pinned commit, not the repository head", async () => {
+  void it("checks the pinned commit, not the repository head", async () => {
     const { repo, sha } = createRepo({ alpha: good("alpha") });
     writePlugin(repo, "alpha", good("alpha", "GPL-3.0-only"));
     git(repo, "add", "-A");
@@ -304,7 +304,7 @@ describe("checkLettlandSeed against a local repository", () => {
     assert.equal(results[0].ok, true);
   });
 
-  it("rejects a manifest source that points outside the repository", async () => {
+  void it("rejects a manifest source that points outside the repository", async () => {
     const { repo, sha } = createRepo({ alpha: good("alpha") });
     writeFileSync(
       join(repo, ".bb", "plugins.json"),
@@ -329,8 +329,8 @@ describe("checkLettlandSeed against a local repository", () => {
   });
 });
 
-describe("command line", () => {
-  it("prints one line per plugin and exits 0 on success, 1 on failure", async () => {
+void describe("command line", () => {
+  void it("prints one line per plugin and exits 0 on success, 1 on failure", async () => {
     const { repo, sha } = createRepo({
       alpha: {
         name: "@fixture/bb-plugin-alpha",
@@ -366,7 +366,7 @@ describe("command line", () => {
     assert.match(failing.stdout, /^FAIL {2}beta: license "GPL-3\.0-only"/mu);
   });
 
-  it("fails loudly on an unknown commit", async () => {
+  void it("fails loudly on an unknown commit", async () => {
     const { repo } = createRepo({
       alpha: {
         name: "@fixture/bb-plugin-alpha",

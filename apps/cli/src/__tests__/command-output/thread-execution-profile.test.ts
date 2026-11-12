@@ -42,7 +42,7 @@ describe("thread execution profile output", () => {
     }));
     stubThreadShowApi({
       "v1.threads.:id.$get": vi.fn(async () => thread),
-      "v1.threads.:id.timeline.$get": fixtures.makeEmptyTimelineGetMock(),
+      "v1.threads.:id.head-state.$get": fixtures.makeEmptyHeadStateGetMock(),
       "v1.threads.:id.execution-profile.$get": executionProfile,
     });
     await runCommand(["thread", "show", thread.id], register);
@@ -58,14 +58,16 @@ describe("thread execution profile output", () => {
   it("omits the profile for an older server and prints null reports", async () => {
     stubThreadShowApi({
       "v1.threads.:id.$get": vi.fn(async () => thread),
-      "v1.threads.:id.timeline.$get": fixtures.makeEmptyTimelineGetMock(),
+      "v1.threads.:id.head-state.$get": fixtures.makeEmptyHeadStateGetMock(),
     });
     await runCommand(["thread", "show", thread.id], register);
-    expect(collectLogLines(vi.mocked(console.log))).not.toContain("  Execution:");
+    expect(collectLogLines(vi.mocked(console.log))).not.toContain(
+      "  Execution:",
+    );
 
     stubThreadShowApi({
       "v1.threads.:id.$get": vi.fn(async () => thread),
-      "v1.threads.:id.timeline.$get": fixtures.makeEmptyTimelineGetMock(),
+      "v1.threads.:id.head-state.$get": fixtures.makeEmptyHeadStateGetMock(),
       "v1.threads.:id.execution-profile.$get": async () => ({
         lastRequested: null,
         overrides: { model: null, reasoningLevel: null },
@@ -82,13 +84,13 @@ describe("thread execution profile output", () => {
   it("propagates non-404 profile errors", async () => {
     stubThreadShowApi({
       "v1.threads.:id.$get": vi.fn(async () => thread),
-      "v1.threads.:id.timeline.$get": fixtures.makeEmptyTimelineGetMock(),
+      "v1.threads.:id.head-state.$get": fixtures.makeEmptyHeadStateGetMock(),
       "v1.threads.:id.execution-profile.$get": async () =>
         jsonResponse(500, { code: "internal", message: "database locked" }),
     });
-    await expect(runCommand(["thread", "show", thread.id], register)).rejects.toThrow(
-      "process.exit:1",
-    );
+    await expect(
+      runCommand(["thread", "show", thread.id], register),
+    ).rejects.toThrow("process.exit:1");
     expect(
       collectLogLines(vi.mocked(console.error)).some((line) =>
         line.includes("database locked"),

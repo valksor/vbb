@@ -75,7 +75,7 @@ function withRepo(body) {
   };
 }
 
-test(
+void test(
   "counts a modified file as added plus removed lines",
   withRepo((repo) => {
     repo.write("src/a.ts", "a\nb\nc\n");
@@ -91,7 +91,7 @@ test(
   }),
 );
 
-test(
+void test(
   "does not count a file the fork added",
   withRepo((repo) => {
     repo.write("src/a.ts", "a\n");
@@ -104,7 +104,7 @@ test(
   }),
 );
 
-test(
+void test(
   "does not count fork-owned files",
   withRepo((repo) => {
     repo.write("src/x.fork.ts", "a\n");
@@ -128,7 +128,7 @@ test(
   }),
 );
 
-test(
+void test(
   "lists regenerated files separately and leaves them out of the total",
   withRepo((repo) => {
     repo.write("pnpm-lock.yaml", "a\n");
@@ -149,7 +149,7 @@ test(
   }),
 );
 
-test(
+void test(
   "budget gate exits 1 only when the total is over the budget",
   withRepo((repo) => {
     repo.write("src/a.ts", "a\nb\nc\n");
@@ -173,7 +173,7 @@ test(
   }),
 );
 
-test(
+void test(
   "reports upstream commits that touch a copy after its recorded base",
   withRepo((repo) => {
     repo.write("plugins/tasks/a.ts", "1\n");
@@ -204,7 +204,7 @@ test(
   }),
 );
 
-test(
+void test(
   "exits 2 when the copies file is missing, invalid, or names an unknown commit",
   withRepo((repo) => {
     repo.write("src/a.ts", "a\n");
@@ -229,7 +229,7 @@ test(
   }),
 );
 
-test(
+void test(
   "exits 2 without a stack trace when the upstream ref does not resolve",
   withRepo((repo) => {
     repo.write("plugins/a/a.ts", "1\n");
@@ -242,7 +242,7 @@ test(
   }),
 );
 
-test(
+void test(
   "exits 2 without a stack trace when --base does not resolve",
   withRepo((repo) => {
     repo.write("src/a.ts", "a\n");
@@ -254,7 +254,7 @@ test(
   }),
 );
 
-test(
+void test(
   "rejects a ref that starts with a dash instead of passing it to git",
   withRepo((repo) => {
     repo.write("src/a.ts", "a\n");
@@ -273,7 +273,7 @@ test(
   }),
 );
 
-test(
+void test(
   "counts a file deleted from upstream",
   withRepo((repo) => {
     repo.write("src/gone.ts", "a\nb\n");
@@ -287,7 +287,7 @@ test(
   }),
 );
 
-test(
+void test(
   "reports non-ASCII paths unquoted",
   withRepo((repo) => {
     repo.write("a→b.txt", "a\n");
@@ -302,7 +302,7 @@ test(
   }),
 );
 
-test(
+void test(
   "lists binary files with a zero count",
   withRepo((repo) => {
     repo.write("img.bin", Buffer.from([0, 1, 2, 3]));
@@ -315,7 +315,7 @@ test(
   }),
 );
 
-test(
+void test(
   "sorts largest first and limits the human list with --top",
   withRepo((repo) => {
     repo.write("small.ts", "a\n");
@@ -335,7 +335,7 @@ test(
   }),
 );
 
-test(
+void test(
   "rejects unknown arguments and non-integer numbers with exit 2",
   withRepo((repo) => {
     repo.write("src/a.ts", "a\n");
@@ -354,7 +354,7 @@ test(
   }),
 );
 
-test(
+void test(
   "counts a renamed upstream file under its new path",
   withRepo((repo) => {
     repo.write("src/old.ts", "1\n2\n3\n4\n5\n6\n7\n8\n");

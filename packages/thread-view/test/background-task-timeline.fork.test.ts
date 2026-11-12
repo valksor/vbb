@@ -35,6 +35,7 @@ function buildTimeline(
       includeNestedRows: options.includeNestedRows ?? true,
       includeDiagnosticOperations: false,
       summarizeShellCommands: true,
+      omitSettledDelegationChildRows: false,
       isLatestPage: true,
       threadStatus: "idle",
       threadName: "",

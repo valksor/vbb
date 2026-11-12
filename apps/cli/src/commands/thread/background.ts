@@ -214,10 +214,7 @@ export function registerBackgroundCommand(
             throw new Error("--tail-bytes and --raw require --task.");
           }
           const sdk = createCliBbSdk(getUrl());
-          const timeline = await sdk.threads.timeline({
-            threadId,
-            summaryOnly: "true",
-          });
+          const timeline = await sdk.threads.timeline({ threadId });
           if (opts.task === undefined) {
             await listBackgroundTasks(timeline, threadId, opts);
             return;

@@ -81,6 +81,7 @@ function buildTimelineRows(
       includeNestedRows: true,
       includeDiagnosticOperations: false,
       summarizeShellCommands: true,
+      omitSettledDelegationChildRows: false,
       isLatestPage: true,
       threadStatus,
       threadName: "",

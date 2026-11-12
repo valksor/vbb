@@ -19,14 +19,14 @@ import {
   parseInstallArgs,
 } from "./install-local-vps-service.fork.mjs";
 
-test("pure: service installer accepts only an absolute data directory", () => {
+void test("pure: service installer accepts only an absolute data directory", () => {
   assert.deepEqual(parseInstallArgs(["--data-dir", "/srv/bb"]), {
     dataDir: "/srv/bb",
   });
   assert.throws(() => parseInstallArgs(["--data-dir", "data"]), /absolute/u);
 });
 
-test("fixture: service installer canonicalizes a symlinked data directory", async (t) => {
+void test("fixture: service installer canonicalizes a symlinked data directory", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "bb-vps-install-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const target = path.join(root, "target");
@@ -40,7 +40,7 @@ test("fixture: service installer canonicalizes a symlinked data directory", asyn
   );
 });
 
-test("pure: unit launches the current release with writable home workspaces", () => {
+void test("pure: unit launches the current release with writable home workspaces", () => {
   const unit = createSystemdUnit({
     homeDir: "/home/alice",
     dataDir: "/srv/bb",
@@ -62,7 +62,7 @@ test("pure: unit launches the current release with writable home workspaces", ()
   );
 });
 
-test(
+void test(
   "fixture: systemd service policy writes a representative home checkout",
   {
     skip:
@@ -105,7 +105,7 @@ test(
   },
 );
 
-test("pure: environment and lingering diagnostics are copy-pasteable", () => {
+void test("pure: environment and lingering diagnostics are copy-pasteable", () => {
   assert.equal(createEnvironmentFile("/srv/bb"), 'BB_DATA_DIR="/srv/bb"\n');
   assert.equal(
     createEnvironmentFile("/srv/bb data"),

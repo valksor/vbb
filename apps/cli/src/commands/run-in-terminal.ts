@@ -121,7 +121,7 @@ export async function runCommandInTerminal(
     await readRunCommandText(invocation.commandSource, deps.stdin),
   );
   const client = await resolveRunInTerminalDaemonClient(invocation, deps);
-  const target = await resolveRunTarget(
+  const target = resolveRunTarget(
     await fetchWorkspaceOpenTargets(client),
     invocation.targetId,
   );

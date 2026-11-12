@@ -19,15 +19,15 @@ const unixSocketPathByteLimit = process.platform === "darwin" ? 104 : 108;
 
 export function withUnixSocketAddress<T>(
   socketPath: string,
-  use: (address: string) => T,
+  run: (address: string) => T,
 ): T {
   if (Buffer.byteLength(socketPath) < unixSocketPathByteLimit) {
-    return use(socketPath);
+    return run(socketPath);
   }
   const previousCwd = process.cwd();
   process.chdir(dirname(socketPath));
   try {
-    return use(basename(socketPath));
+    return run(basename(socketPath));
   } finally {
     process.chdir(previousCwd);
   }
