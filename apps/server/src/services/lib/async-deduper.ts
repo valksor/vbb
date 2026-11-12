@@ -6,6 +6,10 @@ export interface AsyncRerunner<TKey> {
   run(key: TKey, task: () => Promise<void>): Promise<void>;
 }
 
+export interface SettleableAsyncRerunner<TKey> extends AsyncRerunner<TKey> {
+  settled(): Promise<void>;
+}
+
 export function createAsyncDeduper<TKey, TValue>(): AsyncDeduper<TKey, TValue> {
   const pendingByKey = new Map<TKey, Promise<TValue>>();
 
@@ -54,7 +58,7 @@ export function createKeyedLock<TKey>(): <TValue>(
   return (key, operation) => runSerialized(locks, key, operation);
 }
 
-export function createAsyncRerunner<TKey>(): AsyncRerunner<TKey> {
+export function createAsyncRerunner<TKey>(): SettleableAsyncRerunner<TKey> {
   type Task = () => Promise<void>;
   type State = {
     nextTask: Task | null;
@@ -110,6 +114,13 @@ export function createAsyncRerunner<TKey>(): AsyncRerunner<TKey> {
       };
       void drain(task).then(resolveCompletion, rejectCompletion);
       return completion;
+    },
+    async settled() {
+      while (pendingByKey.size > 0) {
+        await Promise.allSettled(
+          [...pendingByKey.values()].map((state) => state.promise),
+        );
+      }
     },
   };
 }

@@ -13,7 +13,6 @@ import {
   listStoredTurnCompletedKeys,
   listThreadEnvironmentAssignmentsOnHost,
   MissingStoredTurnStartedError,
-  ThreadHistoryNotHotError,
 } from "@bb/db";
 import type {
   AcceptedDaemonEvent,
@@ -27,6 +26,7 @@ import {
   type HostDaemonEventBatchResponse,
   type HostDaemonEventEnvelope,
   type HostDaemonInternalSchema,
+  type HostDaemonDeferredEvent,
   type HostDaemonRejectedEvent,
 } from "@bb/host-daemon-contract";
 import {
@@ -38,10 +38,6 @@ import {
 } from "@bb/domain";
 import type { Hono } from "hono";
 import { ApiError } from "../errors.js";
-import {
-  threadHistoryNotHotApiError,
-  throwUnlessHistoryReady,
-} from "../services/threads/cold-storage.js";
 import type {
   AppDeps,
   LoggedPendingInteractionWorkSessionDeps,
@@ -805,6 +801,7 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
   const { post } = typedRoutes<HostDaemonInternalSchema>(app, {
     onValidationError: (msg) => new ApiError(400, "invalid_request", msg),
   });
+  const lastDeferredStateByThreadId = new Map<string, string>();
 
   post(
     "/session/events",
@@ -885,24 +882,88 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
           };
         })
         .map((entry) => preserveTerminalProvisioningStatus(deps, entry));
-      const eventInputs = labelledEntries.map((entry) => {
+      const deferredThreadIds = new Set<string>();
+      const deletedThreadIds = new Set<string>();
+      const deferredStates: Array<{ state: string; threadId: string }> = [];
+      for (const threadId of new Set(
+        ownedEntries.map((entry) => entry.envelope.threadId),
+      )) {
+        const restore = deps.coldStorage.requestForAppend(threadId);
+        if (restore.state === "ready") {
+          lastDeferredStateByThreadId.delete(threadId);
+          continue;
+        }
+        if (restore.state === "deleted") {
+          lastDeferredStateByThreadId.delete(threadId);
+          deletedThreadIds.add(threadId);
+          continue;
+        }
+        deferredThreadIds.add(threadId);
+        deferredStates.push({ state: restore.state, threadId });
+      }
+      if (deferredStates.length > 0) {
+        const changed = deferredStates.filter(
+          ({ state, threadId }) =>
+            lastDeferredStateByThreadId.get(threadId) !== state,
+        );
+        for (const { state, threadId } of deferredStates) {
+          lastDeferredStateByThreadId.set(threadId, state);
+        }
+        deps.logger[changed.length > 0 ? "info" : "debug"](
+          { deferredThreads: deferredStates, sessionId: session.id },
+          "Deferred daemon events for threads whose history is not hot; the daemon retries them",
+        );
+      }
+      const deletedRejectedEvents: HostDaemonRejectedEvent[] = ownedEntries
+        .filter((entry) => deletedThreadIds.has(entry.envelope.threadId))
+        .map((entry) => ({
+          eventIndex: entry.eventIndex,
+          reason: "thread_deleted",
+          threadId: entry.envelope.threadId,
+        }));
+      if (deletedRejectedEvents.length > 0) {
+        deps.logger.warn(
+          {
+            rejectedEvents: summarizeRejectedDaemonEvents(
+              deletedRejectedEvents,
+            ),
+            sessionId: session.id,
+          },
+          "Rejected daemon events for deleted threads whose history is not hot",
+        );
+      }
+      const deferredEvents: HostDaemonDeferredEvent[] = ownedEntries
+        .filter((entry) => deferredThreadIds.has(entry.envelope.threadId))
+        .map((entry) => ({
+          eventIndex: entry.eventIndex,
+          reason: "history_not_ready",
+          threadId: entry.envelope.threadId,
+        }));
+      const appendEntries = labelledEntries.filter(
+        (entry) =>
+          !deferredThreadIds.has(entry.envelope.threadId) &&
+          !deletedThreadIds.has(entry.envelope.threadId),
+      );
+      const appendExecutionReports = executionReports.filter(
+        (report) =>
+          !deferredThreadIds.has(report.threadId) &&
+          !deletedThreadIds.has(report.threadId),
+      );
+      const eventInputs = appendEntries.map((entry) => {
         return toStoredEvent({
           envelope: entry.envelope,
           environmentId: entry.environmentId,
         });
       });
-      for (const threadId of new Set(eventInputs.map((input) => input.threadId))) {
-        throwUnlessHistoryReady(await deps.coldStorage.waitForAppend(threadId));
-      }
-      const postableEvents = labelledEntries.map((entry) => entry.envelope);
+      const postableEvents = appendEntries.map((entry) => entry.envelope);
       let appendResult: AppendDaemonEventsResult;
       try {
         appendResult = deps.db.transaction(
           (tx) => {
             const result = appendDaemonEventsInTransaction(tx, eventInputs);
             recordForkIngestInTransaction(tx, deps, {
-              entries: labelledEntries,
-              executionReports,
+              entries: appendEntries,
+              executionReports: appendExecutionReports,
               result,
             });
             return result;
@@ -920,9 +981,6 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
             "Rejected daemon event before turn/started",
           );
           throw new ApiError(409, "invalid_request", error.message);
-        }
-        if (error instanceof ThreadHistoryNotHotError) {
-          throw threadHistoryNotHotApiError(deps.db, error);
         }
         throw error;
       }
@@ -977,7 +1035,7 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
                 "Missing inserted event index for accepted daemon event",
               );
             }
-            const entry = entries[inputIndex];
+            const entry = appendEntries[inputIndex];
             if (entry === undefined) {
               throw new Error("Missing daemon event entry for accepted event");
             }
@@ -988,7 +1046,8 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
             };
           },
         ),
-        rejectedEvents,
+        rejectedEvents: [...rejectedEvents, ...deletedRejectedEvents],
+        deferredEvents,
       };
       const body = JSON.stringify(response);
       return context.body(body, 200, {

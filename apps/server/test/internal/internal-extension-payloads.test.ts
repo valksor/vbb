@@ -261,6 +261,7 @@ describe("extension payload ingest validation", () => {
           { eventIndex: 2 },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       const rows = storedRows(harness, thread.id);
       expect(rows.map((row) => row.type)).toEqual([
@@ -560,6 +561,7 @@ describe("extension kind ownership at ingest", () => {
           { eventIndex: 2 },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       const foreignRows = storedRows(harness, other.id);
       expect(foreignRows.map((row) => row.type)).toEqual([

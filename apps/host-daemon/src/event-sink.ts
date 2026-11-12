@@ -25,6 +25,7 @@ export interface EventSinkInput {
 export interface EventPostResult {
   acceptedEvents: HostDaemonEventBatchResponse["acceptedEvents"];
   rejectedEvents: HostDaemonEventBatchResponse["rejectedEvents"];
+  deferredEvents: HostDaemonEventBatchResponse["deferredEvents"];
 }
 
 export interface CreateEventSinkOptions {
@@ -45,6 +46,16 @@ interface QueuedEvent {
   envelope: HostDaemonEventEnvelope;
   immediate: boolean;
   queuedAt: number;
+}
+
+interface DeliveryOutcome {
+  delivered: number;
+  deferred: readonly QueuedEvent[];
+}
+
+interface ThreadHold {
+  nextDelayMs: number;
+  until: number;
 }
 
 interface RejectedEventSummary {
@@ -123,6 +134,8 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
   let tickTimer: ReturnType<typeof setTimeout> | null = null;
   let tickDueAt = Number.POSITIVE_INFINITY;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  const holds = new Map<string, ThreadHold>();
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
   let failedPosts = 0;
   let disposed = false;
   let backedUpSinceMs: number | null = null;
@@ -155,6 +168,37 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
       tickTimer = null;
       tickDueAt = Number.POSITIVE_INFINITY;
     }
+  }
+
+  function isHeld(threadId: string): boolean {
+    const hold = holds.get(threadId);
+    return hold !== undefined && hold.until > now();
+  }
+
+  function clearHoldTimer(): void {
+    if (holdTimer !== null) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+  }
+
+  function scheduleHoldWake(): void {
+    clearHoldTimer();
+    if (disposed || holds.size === 0) {
+      return;
+    }
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const hold of holds.values()) {
+      earliest = Math.min(earliest, hold.until);
+    }
+    holdTimer = setTimeout(
+      () => {
+        holdTimer = null;
+        scheduleTick(false);
+        scheduleHoldWake();
+      },
+      Math.max(0, earliest - now()),
+    );
   }
 
   function clearRetry(): void {
@@ -240,7 +284,9 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
     lastPostAt = postedAt;
   }
 
-  async function deliverBatch(batch: readonly QueuedEvent[]): Promise<number> {
+  async function deliverBatch(
+    batch: readonly QueuedEvent[],
+  ): Promise<DeliveryOutcome> {
     let response: EventPostResult;
     const postedAt = now();
     try {
@@ -254,7 +300,7 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
           runtimeErrorLogFields(normalized),
           "Failed to post daemon events; keeping events queued for retry",
         );
-        return 0;
+        return { delivered: 0, deferred: [] };
       }
 
       const [offending] = batch;
@@ -267,17 +313,37 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
           },
           "Dropped a daemon event the server will never accept",
         );
-        return 1;
+        return { delivered: 1, deferred: [] };
       }
 
       const midpoint = Math.floor(batch.length / 2);
-      const deliveredFromFirstHalf = await deliverBatch(
-        batch.slice(0, midpoint),
-      );
-      if (deliveredFromFirstHalf < midpoint) {
-        return deliveredFromFirstHalf;
+      const firstHalf = await deliverBatch(batch.slice(0, midpoint));
+      if (firstHalf.delivered < midpoint) {
+        return firstHalf;
       }
-      return midpoint + (await deliverBatch(batch.slice(midpoint)));
+      const deferredThreadIds = new Set(
+        firstHalf.deferred.map((queued) => queued.envelope.threadId),
+      );
+      const remaining = batch.slice(midpoint);
+      const heldBack = remaining.filter((queued) =>
+        deferredThreadIds.has(queued.envelope.threadId),
+      );
+      const postable = remaining.filter(
+        (queued) => !deferredThreadIds.has(queued.envelope.threadId),
+      );
+      const secondHalf: DeliveryOutcome =
+        postable.length === 0
+          ? { delivered: 0, deferred: [] }
+          : await deliverBatch(postable);
+      const firstUndelivered = postable[secondHalf.delivered];
+      const delivered =
+        firstUndelivered === undefined
+          ? batch.length
+          : midpoint + remaining.indexOf(firstUndelivered);
+      return {
+        delivered,
+        deferred: [...firstHalf.deferred, ...heldBack, ...secondHalf.deferred],
+      };
     }
 
     logPostedBatch(batch, postedAt);
@@ -289,22 +355,45 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
         "Server rejected daemon events",
       );
     }
-    return batch.length;
+    const deferred: QueuedEvent[] = [];
+    for (const { eventIndex } of response.deferredEvents) {
+      const queued = batch[eventIndex];
+      if (queued !== undefined) {
+        deferred.push(queued);
+      }
+    }
+    if (deferred.length > 0) {
+      options.logger.debug(
+        {
+          threadIds: [
+            ...new Set(deferred.map((queued) => queued.envelope.threadId)),
+          ],
+        },
+        "Server deferred daemon events until thread history is restored; keeping them queued",
+      );
+    }
+    return { delivered: batch.length, deferred };
   }
 
   function takeEligibleBatch(): QueuedEvent[] {
     const batch: QueuedEvent[] = [];
     const waiting: QueuedEvent[] = [];
     for (const queued of queue) {
-      (inFlightByThreadId.has(queued.envelope.threadId) ? waiting : batch).push(
-        queued,
-      );
+      (inFlightByThreadId.has(queued.envelope.threadId) ||
+      isHeld(queued.envelope.threadId)
+        ? waiting
+        : batch
+      ).push(queued);
     }
     queue.splice(0, queue.length, ...waiting);
     return batch;
   }
 
-  function settleBatch(batch: readonly QueuedEvent[], delivered: number): void {
+  function settleBatch(
+    batch: readonly QueuedEvent[],
+    outcome: DeliveryOutcome,
+  ): void {
+    const { delivered, deferred } = outcome;
     for (const queued of batch) {
       const remaining =
         (inFlightByThreadId.get(queued.envelope.threadId) ?? 1) - 1;
@@ -314,14 +403,40 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
         inFlightByThreadId.set(queued.envelope.threadId, remaining);
       }
     }
-    if (delivered < batch.length) {
-      failedPosts += 1;
-      if (!disposed) {
-        queue.unshift(...batch.slice(delivered));
+    const deferredThreadIds = new Set(
+      deferred.map((queued) => queued.envelope.threadId),
+    );
+    for (const queued of batch.slice(0, delivered)) {
+      if (!deferredThreadIds.has(queued.envelope.threadId)) {
+        holds.delete(queued.envelope.threadId);
       }
+    }
+    for (const threadId of deferredThreadIds) {
+      const delayMs =
+        holds.get(threadId)?.nextDelayMs ?? INITIAL_RETRY_DELAY_MS;
+      holds.set(threadId, {
+        nextDelayMs: Math.min(delayMs * 2, MAX_RETRY_DELAY_MS),
+        until: now() + delayMs,
+      });
+    }
+    const deferredSet = new Set(deferred);
+    const requeued = batch.filter(
+      (queued, index) => index >= delivered || deferredSet.has(queued),
+    );
+    const failed = delivered < batch.length;
+    if (failed) {
+      failedPosts += 1;
+    }
+    if (requeued.length > 0 && !disposed) {
+      queue.unshift(...requeued);
+    }
+    if (failed || (requeued.length > 0 && disposed)) {
       return;
     }
-    if (queue.length === 0 && inFlightByThreadId.size === 0) {
+    const waitingOnLiveWork =
+      inFlightByThreadId.size > 0 ||
+      queue.some((queued) => !holds.has(queued.envelope.threadId));
+    if (!waitingOnLiveWork) {
       backedUpSinceMs = null;
       backpressureLogged = false;
       retryDelayMs = INITIAL_RETRY_DELAY_MS;
@@ -347,10 +462,10 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
     const post: Promise<void> = deliverBatch(batch)
       .catch((error: unknown) => {
         logFlushFailure(error);
-        return 0;
+        return { delivered: 0, deferred: [] };
       })
-      .then((delivered) => {
-        settleBatch(batch, delivered);
+      .then((outcome) => {
+        settleBatch(batch, outcome);
       })
       .finally(() => {
         inFlightPosts.delete(post);
@@ -361,10 +476,12 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
             queue.some(
               (queued) =>
                 queued.immediate &&
-                !inFlightByThreadId.has(queued.envelope.threadId),
+                !inFlightByThreadId.has(queued.envelope.threadId) &&
+                !isHeld(queued.envelope.threadId),
             ),
           );
         }
+        scheduleHoldWake();
       });
     inFlightPosts.add(post);
   }
@@ -415,6 +532,7 @@ export function createEventSink(options: CreateEventSinkOptions): EventSink {
       disposed = true;
       clearTick();
       clearRetry();
+      clearHoldTimer();
       await Promise.all(inFlightPosts);
       queue.length = 0;
     },

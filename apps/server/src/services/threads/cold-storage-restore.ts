@@ -1,6 +1,6 @@
 import { fork, type ChildProcess, type Serializable } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { realpathSync, statfsSync } from "node:fs";
 import { chmod, mkdir, readdir, realpath, rm, statfs } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import {
@@ -30,7 +30,12 @@ export type ColdRestoreState =
       threadId: string;
       totalRows: number;
     }
-  | { retryable: true; state: "busy"; threadId: string }
+  | {
+      reason: "another_restore" | "unavailable";
+      retryable: true;
+      state: "busy";
+      threadId: string;
+    }
   | {
       category: RestoreFailureCategory;
       kind: RestoreFailureKind;
@@ -311,23 +316,38 @@ export function createColdStorageRestoreCoordinator(args: {
       if (staging) await cleanup(staging, job.threadId);
     }
   }
+  function hasRestoreSpace(threadId: string): boolean {
+    const descriptor = archive(threadId);
+    if (descriptor === undefined) return false;
+    try {
+      const free = availableBytes(statfsSync(dirname(args.databasePath)));
+      const needed = neededBytes(descriptor.uncompressedBytes);
+      return free !== null && needed !== null && free >= needed;
+    } catch {
+      return false;
+    }
+  }
   function request(
     threadId: string,
     options: { retry?: boolean } = {},
   ): ColdRestoreState {
-    if (disposed || recovery !== undefined)
-      return { retryable: true, state: "busy", threadId };
     const current = inspect(threadId);
-    if (current.state !== "ready" && isThreadGone(args.db, threadId))
-      return { state: "deleted", threadId };
-    if (current.state === "ready" || current.state === "restoring")
-      return current;
+    if (current.state === "ready") return current;
+    if (disposed || recovery !== undefined)
+      return {
+        reason: "unavailable",
+        retryable: true,
+        state: "busy",
+        threadId,
+      };
+    if (isThreadGone(args.db, threadId)) return { state: "deleted", threadId };
+    if (current.state === "restoring") return current;
     if (
       current.state === "failed" &&
       !options.retry &&
       (current.kind === "permanent" ||
-        current.nextRetryAt === null ||
-        now() < current.nextRetryAt)
+        (current.nextRetryAt !== null && now() < current.nextRetryAt)) &&
+      !(current.category === "insufficient_space" && hasRestoreSpace(threadId))
     )
       return current;
     if (
@@ -335,16 +355,28 @@ export function createColdStorageRestoreCoordinator(args: {
         .list()
         .some((job) => job.state === "running" && job.threadId !== threadId)
     )
-      return { retryable: true, state: "busy", threadId };
+      return {
+        reason: "another_restore",
+        retryable: true,
+        state: "busy",
+        threadId,
+      };
     const descriptor = archive(threadId);
+    const unsaved = failures.get(threadId);
     if (
       descriptor?.state === "restoring" &&
       (options.retry || current.state === "failed") &&
-      failures.has(threadId)
+      unsaved !== undefined
     ) {
       args.db
         .update(coldThreadArchives)
-        .set({ state: "failed", updatedAt: now() })
+        .set({
+          lastFailure: unsaved.category,
+          lastFailureKind: unsaved.kind,
+          nextRetryAt: unsaved.nextRetryAt,
+          state: "failed",
+          updatedAt: now(),
+        })
         .where(eq(coldThreadArchives.threadId, threadId))
         .run();
       failures.delete(threadId);
@@ -475,6 +507,7 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 const CHILD_EXIT_CODE = "COLD_RESTORE_CHILD_EXIT";
+const CHILD_STDERR_LIMIT = 2_048;
 interface RestoreFailure {
   category: RestoreFailureCategory;
   kind: RestoreFailureKind;
@@ -579,10 +612,15 @@ function neededBytes(bytes: number): number | null {
   const total = BigInt(bytes) * 6n + 16n * 1024n * 1024n;
   return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
 }
-async function freeBytes(path: string): Promise<number | null> {
-  const fs = await statfs(path);
+function availableBytes(fs: {
+  bavail: number | bigint;
+  bsize: number | bigint;
+}): number | null {
   const total = BigInt(fs.bavail) * BigInt(fs.bsize);
   return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
+}
+async function freeBytes(path: string): Promise<number | null> {
+  return availableBytes(await statfs(path));
 }
 function pageLimit(db: DbConnection): number {
   const value = db.$client.pragma("max_page_count", { simple: true });
@@ -742,7 +780,7 @@ function childRun(args: {
         args.signal.reason ?? new Error("History restoration was canceled."),
       );
     const stderrData = (chunk: Buffer | string) => {
-      stderr = (stderr + chunk).slice(-16384);
+      stderr = (stderr + chunk).slice(-CHILD_STDERR_LIMIT);
     };
     const receive = (value: unknown) => {
       if (terminal !== undefined) return;

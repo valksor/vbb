@@ -23,6 +23,7 @@ import {
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { assertProviderAcceptsPromptActions } from "../providers/provider-plan-command.js";
 import { ApiError } from "../../errors.js";
+import { requireThreadHistoryReady } from "./cold-storage.js";
 import { ensureHostSessionReadyForWork } from "../hosts/host-lifecycle.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import {
@@ -366,7 +367,7 @@ function assertProjectWorkspaceCompatibility(
 }
 
 function requireLiveSourceThread(
-  deps: Pick<ThreadCreateDeps, "db">,
+  deps: Pick<ThreadCreateDeps, "coldStorage" | "db">,
   args: {
     projectId: string;
     sourceThreadId: string;
@@ -397,6 +398,7 @@ function requireLiveSourceThread(
       "sourceThreadId must reference a non-deleted thread",
     );
   }
+  requireThreadHistoryReady(deps.coldStorage, sourceThread.id);
   return sourceThread;
 }
 

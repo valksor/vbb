@@ -43,6 +43,7 @@ import {
   createClientTurnRequestId,
   parseStoredTurnRequestEvent,
 } from "./thread-events.js";
+import { requireThreadAppendReady } from "./append-readiness.js";
 import { parseStoredEvent } from "./thread-data.js";
 import {
   buildExecutionOptions,
@@ -422,6 +423,7 @@ export async function editThreadMessage(
     thread: Thread;
   },
 ): Promise<EditMessageResponse> {
+  requireThreadAppendReady(deps, args.thread.id);
   const fingerprint = requestFingerprint(args.payload);
   const committed = findCommittedOperation(deps.db, {
     operationId: args.payload.operationId,

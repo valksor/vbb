@@ -350,6 +350,7 @@ describe("internal event and tool-call routes", () => {
       ).toEqual({
         acceptedEvents: [{ eventIndex: 0, sequence: 1, threadId: thread.id }],
         rejectedEvents: [],
+        deferredEvents: [],
       });
     } finally {
       await server.close();
@@ -384,6 +385,7 @@ describe("internal event and tool-call routes", () => {
           threadId: thread.id,
         })),
         rejectedEvents: [],
+        deferredEvents: [],
       });
     });
   });
@@ -576,6 +578,7 @@ describe("internal event and tool-call routes", () => {
           { eventIndex: 2, threadId: thread.id },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       expect(
         harness.db.select().from(threads).where(eq(threads.id, thread.id)).get()

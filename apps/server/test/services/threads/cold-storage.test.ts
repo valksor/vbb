@@ -19,11 +19,14 @@ import {
   createConnection,
   bumpThreadEventRewriteGeneration,
   coldThreadArchives,
+  createPendingInteraction,
+  createQueuedThreadMessage,
   deleteThreadEventSuffixInTransaction,
   environments,
   events,
   getStoredProviderSession,
   retainedEventOutputs,
+  threads,
   unarchiveThread,
   upsertHost,
 } from "@bb/db";
@@ -320,6 +323,7 @@ async function createHotThreadFixture() {
   const archiveDirectory = join(dataDir, "cold-history", thread.id);
   return {
     archiveDirectory,
+    dataDir,
     db,
     dispose: async () => {
       await service.dispose();
@@ -861,7 +865,7 @@ describe("cold storage", () => {
       await service.archiveThread(thread.id);
       expect(() =>
         db.transaction((tx) => appendThreadEventInTransaction(tx, coldAppend)),
-      ).toThrow("Thread history restoration is in progress");
+      ).toThrow("The thread's history is not loaded");
       expect(
         db.select().from(events).where(eq(events.threadId, thread.id)).all(),
       ).toHaveLength(1);
@@ -875,7 +879,7 @@ describe("cold storage", () => {
             coldAppend,
           ]),
         ),
-      ).toThrow("Thread history restoration is in progress");
+      ).toThrow("The thread's history is not loaded");
       expect(
         db.select().from(events).where(eq(events.threadId, hotThread.id)).all(),
       ).toHaveLength(1);
@@ -1594,6 +1598,185 @@ describe("cold storage", () => {
       } finally {
         await fixture.dispose();
       }
+    });
+
+    describe("settledness", () => {
+      type HotFixture = Awaited<ReturnType<typeof createHotThreadFixture>>;
+      const unsettledConditions: {
+        apply: (fixture: HotFixture) => void;
+        name: string;
+      }[] = [
+        {
+          name: "an active thread",
+          apply: (fixture) =>
+            fixture.db
+              .update(threads)
+              .set({ status: "active" })
+              .where(eq(threads.id, fixture.thread.id))
+              .run(),
+        },
+        {
+          name: "a pending interaction",
+          apply: (fixture) => {
+            createPendingInteraction(fixture.db, {
+              originKind: "plugin",
+              payload: JSON.stringify({ kind: "plugin", title: "Confirm" }),
+              pluginId: "plugin-settled",
+              rendererId: "renderer-settled",
+              threadId: fixture.thread.id,
+              turnId: null,
+            });
+          },
+        },
+        {
+          name: "an open background task",
+          apply: (fixture) => {
+            fixture.db
+              .insert(events)
+              .values({
+                createdAt: 6,
+                data: JSON.stringify({
+                  providerThreadId: "serial-provider",
+                  item: {
+                    description: "Command bg-1",
+                    foreground: false,
+                    id: "bg-1",
+                    skipTranscript: false,
+                    status: "pending",
+                    taskStatus: "running",
+                    taskType: "local_bash",
+                    type: "backgroundTask",
+                  },
+                }),
+                environmentId: null,
+                id: "serial-background-task",
+                itemId: "bg-1",
+                itemKind: "backgroundTask",
+                parentToolCallId: null,
+                providerThreadId: "serial-provider",
+                scopeKind: "turn",
+                sequence: 6,
+                threadId: fixture.thread.id,
+                turnId: "serial-turn",
+                type: "item/started",
+              })
+              .run();
+          },
+        },
+        {
+          name: "a queued message",
+          apply: (fixture) => {
+            createQueuedThreadMessage(fixture.db, noopNotifier, {
+              content: [{ type: "text", text: "Queued", mentions: [] }],
+              model: "gpt-5",
+              payload: { kind: "inline" },
+              permissionMode: "full",
+              reasoningLevel: "medium",
+              sendAt: null,
+              senderThreadId: null,
+              serviceTier: "default",
+              systemNotice: null,
+              threadId: fixture.thread.id,
+              waitingOn: null,
+            });
+          },
+        },
+      ];
+
+      it.each(unsettledConditions)(
+        "yields before any file work for $name",
+        async ({ apply }) => {
+          const fixture = await createHotThreadFixture();
+          try {
+            apply(fixture);
+            const baseline = fixture.readEvents();
+            const stages: ColdMoveStage[] = [];
+            fixture.onStage((stage) => {
+              stages.push(stage);
+            });
+
+            await expect(
+              fixture.service.archiveThread(fixture.thread.id),
+            ).resolves.toEqual({ status: "yielded" });
+
+            expect(stages).toEqual([]);
+            expect(fixture.readArchive()).toBeUndefined();
+            expect(await fixture.listArchiveFiles()).toEqual([]);
+            expect(fixture.readEvents()).toEqual(baseline);
+          } finally {
+            await fixture.dispose();
+          }
+        },
+      );
+
+      it.each(unsettledConditions)(
+        "yields at commit and removes the file when $name appears after verification",
+        async ({ apply }) => {
+          const fixture = await createHotThreadFixture();
+          try {
+            const baseline = fixture.readEvents();
+            fixture.onStage((stage) => {
+              if (stage === "verified") apply(fixture);
+            });
+
+            await expect(
+              fixture.service.archiveThread(fixture.thread.id),
+            ).resolves.toEqual({ status: "yielded" });
+
+            expect(fixture.readArchive()).toBeUndefined();
+            expect(await fixture.listArchiveFiles()).toEqual([]);
+            expect(
+              fixture
+                .readEvents()
+                .filter((row) => baseline.some((kept) => kept.id === row.id)),
+            ).toEqual(baseline);
+          } finally {
+            await fixture.dispose();
+          }
+        },
+      );
+
+      it("yields an unarchived settled thread before any file work", async () => {
+        const fixture = await createHotThreadFixture();
+        try {
+          fixture.db
+            .update(threads)
+            .set({ archivedAt: null })
+            .where(eq(threads.id, fixture.thread.id))
+            .run();
+          const baseline = fixture.readEvents();
+          const stages: ColdMoveStage[] = [];
+          fixture.onStage((stage) => {
+            stages.push(stage);
+          });
+
+          await expect(
+            fixture.service.archiveThread(fixture.thread.id),
+          ).resolves.toEqual({ status: "yielded" });
+
+          expect(stages).toEqual([]);
+          expect(fixture.readArchive()).toBeUndefined();
+          expect(await fixture.listArchiveFiles()).toEqual([]);
+          expect(existsSync(join(fixture.dataDir, "cold-history"))).toBe(false);
+          expect(fixture.readEvents()).toEqual(baseline);
+        } finally {
+          await fixture.dispose();
+        }
+      });
+
+      it("still moves a settled archived thread", async () => {
+        const fixture = await createHotThreadFixture();
+        try {
+          await expect(
+            fixture.service.archiveThread(fixture.thread.id),
+          ).resolves.toMatchObject({ status: "moved" });
+
+          expect(fixture.readArchive()).toMatchObject({ state: "cold" });
+          expect(await fixture.listArchiveFiles()).toHaveLength(1);
+        } finally {
+          await fixture.dispose();
+        }
+      });
     });
 
     const mutationPaths: {

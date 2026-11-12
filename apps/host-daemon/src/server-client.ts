@@ -526,6 +526,7 @@ export function createServerClient(
       return {
         acceptedEvents: parsed.acceptedEvents,
         rejectedEvents: parsed.rejectedEvents,
+        deferredEvents: parsed.deferredEvents,
       };
     },
 

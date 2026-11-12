@@ -41,6 +41,7 @@ import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import type { ServerAppDeps } from "./types.js";
 import { ApiError, createServerErrorHandler } from "./errors.js";
+import { threadHistoryNotHotApiError } from "./services/threads/cold-storage.js";
 import { registerEnvironmentRoutes } from "./routes/environments.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerHostRoutes } from "./routes/hosts.js";
@@ -546,7 +547,11 @@ export function createApp(
       await compressApiJson(context, next);
     });
   });
-  app.onError(createServerErrorHandler(deps.logger));
+  app.onError(
+    createServerErrorHandler(deps.logger, (error) =>
+      threadHistoryNotHotApiError(deps.db, error),
+    ),
+  );
   app.get("/health", async (context) => {
     const serverMove = await readServerMoveHealth({
       dataDir: deps.config.dataDir,

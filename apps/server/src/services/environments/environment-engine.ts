@@ -142,6 +142,10 @@ import {
 } from "../threads/thread-startup-store.js";
 import { advanceThreadProvisioning } from "../threads/thread-provisioning.js";
 import {
+  partitionByInspectedReadiness,
+  requestAppendRestores,
+} from "../threads/append-readiness.js";
+import {
   finalizeStoppedThreadInTransaction,
   finalizeStoppedThreadPostCommit,
   requestThreadStopForCurrentState,
@@ -1511,6 +1515,7 @@ interface EnvironmentProvisionWriteDeps extends EnvironmentProvisionReadDeps {
 }
 
 interface EnvironmentProvisionTransactionDeps extends EnvironmentProvisionWriteDeps {
+  coldStorage: AppDeps["coldStorage"];
   db: DbTransaction;
   logger: AppDeps["logger"];
   pendingInteractions: AppDeps["pendingInteractions"];
@@ -1665,15 +1670,25 @@ function shouldPreserveThreadProvisionCancellationOutcome(
   });
 }
 
+interface EnvironmentProvisioningFailureOutcome {
+  failed: ThreadLifecycleOutcome[];
+  skippedThreadIds: string[];
+}
+
 function recordEnvironmentProvisioningFailureInTransaction(
   deps: EnvironmentProvisionTransactionDeps,
   args: FailEnvironmentProvisioningDurablyArgs,
-): ThreadLifecycleOutcome[] {
+): EnvironmentProvisioningFailureOutcome {
   const environment = getEnvironment(deps.db, args.environmentId);
   if (!environment) {
-    return [];
+    return { failed: [], skippedThreadIds: [] };
   }
-  const liveThreads = listLiveEnvironmentThreads(deps, environment.id);
+  const { deferred, ready: liveThreads } = partitionByInspectedReadiness(deps, {
+    items: listLiveEnvironmentThreads(deps, environment.id),
+    operation: "environment-provisioning-failure",
+    threadIdOf: (thread) => thread.id,
+  });
+  const skippedThreadIds = deferred.map((thread) => thread.id);
   const failureThreads = liveThreads.filter(
     (thread) =>
       !shouldPreserveThreadProvisionCancellationOutcome(deps, {
@@ -1682,14 +1697,16 @@ function recordEnvironmentProvisioningFailureInTransaction(
       }),
   );
   if (failureThreads.length === 0 && liveThreads.length > 0) {
-    if (environment.status === "destroyed") return [];
+    if (environment.status === "destroyed") {
+      return { failed: [], skippedThreadIds };
+    }
     const outcome = applyLoggedEnvironmentLifecycleEventInTransaction(deps, {
       environmentId: environment.id,
       event: { type: "provision.cancelled" },
     });
     if (outcome.applied)
       deps.hub.notifyEnvironment(environment.id, outcome.changes);
-    return [];
+    return { failed: [], skippedThreadIds };
   }
 
   const failureOutcome = applyLoggedEnvironmentLifecycleEventInTransaction(
@@ -1733,7 +1750,7 @@ function recordEnvironmentProvisioningFailureInTransaction(
     }
   }
 
-  return failed;
+  return { failed, skippedThreadIds };
 }
 
 export function settleEnvironmentProvisionCommandResult(
@@ -1857,7 +1874,7 @@ function settleEnvironmentProvisionOutcome(
     return { postCommitActions };
   }
 
-  const failed = recordEnvironmentProvisioningFailureInTransaction(args.deps, {
+  const { failed, skippedThreadIds } = recordEnvironmentProvisioningFailureInTransaction(args.deps, {
     environmentId: args.command.environmentId,
     failureReason: args.report.errorMessage,
     provisioningId:
@@ -1871,6 +1888,9 @@ function settleEnvironmentProvisionOutcome(
       metadata: { durationMs: Date.now() - args.execution.createdAt },
     },
   });
+  if (skippedThreadIds.length > 0) {
+    postCommitActions.push({ run: (deps) => requestAppendRestores(deps, skippedThreadIds) });
+  }
   for (const outcome of failed) {
     postCommitActions.push({
       run: async (deps) => {
@@ -1997,7 +2017,7 @@ function interruptUnrecoverableEnvironmentProvisioning(
   }
 
   const now = Date.now();
-  const failed = deps.db.transaction(
+  const { failed, skippedThreadIds } = deps.db.transaction(
     (tx) => {
       return recordEnvironmentProvisioningFailureInTransaction(
         {
@@ -2021,6 +2041,7 @@ function interruptUnrecoverableEnvironmentProvisioning(
     },
     { behavior: "immediate" },
   );
+  requestAppendRestores(deps, skippedThreadIds);
   for (const outcome of failed) {
     finishThreadLifecycleInBackground(deps, outcome);
     const thread = getThread(deps.db, outcome.threadId);
@@ -2390,7 +2411,16 @@ function recoverEnvironmentProvisionRequest(
     : null;
 }
 
-export async function advanceEnvironmentProvisioning(
+export function advanceEnvironmentProvisioning(
+  deps: CommandResultSideEffectsDeps,
+  args: AdvanceEnvironmentProvisioningArgs,
+): Promise<void> {
+  return deps.lifecycleDedupers.track(
+    advanceEnvironmentProvisioningOnce(deps, args),
+  );
+}
+
+async function advanceEnvironmentProvisioningOnce(
   deps: CommandResultSideEffectsDeps,
   args: AdvanceEnvironmentProvisioningArgs,
 ): Promise<void> {
@@ -2509,7 +2539,8 @@ export async function advanceEnvironmentProvisioning(
         await runCreate(deps, record, row, creation, signal);
       },
     });
-    void operation.done
+    void deps.lifecycleDedupers.track(
+      operation.done
       .then(async () => {
         const current =
           row.ownerThreadId === null
@@ -2525,7 +2556,8 @@ export async function advanceEnvironmentProvisioning(
           { environmentId: row.id, error },
           "Environment advancement failed",
         ),
-      );
+      ),
+    );
     if (environment.status === "creating") return;
   }
   if (environment.status === "error") {

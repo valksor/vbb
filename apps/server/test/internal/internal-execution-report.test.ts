@@ -107,6 +107,7 @@ describe("executed in the thread execution profile", () => {
             threadId: foreignThread.id,
           },
         ],
+        deferredEvents: [],
       });
       expect(await readExecuted(harness, foreignThread.id)).toBeNull();
     } finally {
@@ -180,6 +181,4 @@ describe("executed in the thread execution profile", () => {
       await harness.cleanup();
     }
   });
-
-
 });

@@ -1,3 +1,4 @@
+import { ThreadHistoryNotHotError } from "@bb/db";
 import { ProjectAttachmentError } from "@bb/domain";
 import type { ErrorHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -87,12 +88,25 @@ interface FailedRequest {
   path: string;
 }
 
-export function createServerErrorHandler(logger: ServerLogger): ErrorHandler {
+export type ThreadHistoryNotHotErrorMapper = (
+  error: ThreadHistoryNotHotError,
+) => ApiError;
+
+export function createServerErrorHandler(
+  logger: ServerLogger,
+  mapThreadHistoryNotHot?: ThreadHistoryNotHotErrorMapper,
+): ErrorHandler {
   return (error, context) =>
-    errorToResponse(error, logger, {
-      method: context.req.method,
-      path: context.req.path,
-    });
+    errorToResponse(
+      error instanceof ThreadHistoryNotHotError && mapThreadHistoryNotHot
+        ? mapThreadHistoryNotHot(error)
+        : error,
+      logger,
+      {
+        method: context.req.method,
+        path: context.req.path,
+      },
+    );
 }
 
 function errorToResponse(

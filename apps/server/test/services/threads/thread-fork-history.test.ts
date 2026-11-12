@@ -20,8 +20,12 @@ import {
 } from "@bb/domain";
 import { copyForkSourceHistory } from "../../../src/services/threads/thread-fork-history.js";
 import { discardInterruptedForkHistoryCopies } from "../../../src/services/threads/thread-create.js";
-import { withTestHarness } from "../../helpers/test-app.js";
+import { testLogger, withTestHarness } from "../../helpers/test-app.js";
 import { NotificationHub } from "../../../src/ws/hub.js";
+import { createColdStorageService } from "../../../src/services/threads/cold-storage.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const TURN_COUNT = 60;
 
@@ -137,6 +141,26 @@ function observeForkSequences(db: DbConnection, forkId: string) {
   };
 }
 
+async function createStandaloneColdStorage(
+  db: ReturnType<typeof createMigratedConnection>,
+) {
+  const dataDir = await mkdtemp(join(tmpdir(), "bb-fork-history-"));
+  const coldStorage = createColdStorageService({
+    dataDir,
+    databasePath: join(dataDir, "bb.db"),
+    db,
+    logger: testLogger,
+    notifyHistoryRewritten: () => {},
+  });
+  return {
+    coldStorage,
+    async dispose() {
+      await coldStorage.dispose();
+      await rm(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
 describe("fork history copy", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -144,12 +168,14 @@ describe("fork history copy", () => {
 
   it("copies a long history in slices that let the event loop run", async () => {
     const db = createMigratedConnection();
+    const cold = await createStandaloneColdStorage(db);
+    const { coldStorage } = cold;
     const { fork, historyEndSequence, source } = seedSource(db);
     sliceEveryBatch();
     const observer = observeForkSequences(db, fork.id);
 
     await copyForkSourceHistory(
-      { db, hub: new NotificationHub() },
+      { coldStorage, db, hub: new NotificationHub() },
       { fork, historyEndSequence, sourceThreadId: source.id },
     );
     observer.stop();
@@ -170,11 +196,14 @@ describe("fork history copy", () => {
         providerThreadId: null,
       })),
     );
+    await cold.dispose();
     db.$client.close();
   });
 
   it("fails when the fork receives other events while its history is copied", async () => {
     const db = createMigratedConnection();
+    const cold = await createStandaloneColdStorage(db);
+    const { coldStorage } = cold;
     const { fork, historyEndSequence, source } = seedSource(db);
     sliceEveryBatch();
     let intruded = false;
@@ -203,15 +232,17 @@ describe("fork history copy", () => {
 
     await expect(
       copyForkSourceHistory(
-        { db, hub: new NotificationHub() },
+        { coldStorage, db, hub: new NotificationHub() },
         { fork, historyEndSequence, sourceThreadId: source.id },
       ),
     ).rejects.toMatchObject({
       body: { code: "fork_history_changed" },
     });
     expect(intruded).toBe(true);
+    await cold.dispose();
     db.$client.close();
   });
+
   it("deletes a fork left half-copied by a crash on the next boot sweep", async () => {
     await withTestHarness(async (harness) => {
       const { fork, historyEndSequence, source } = seedSource(harness.db);

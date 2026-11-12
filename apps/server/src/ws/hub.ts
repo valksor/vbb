@@ -1023,6 +1023,12 @@ export class NotificationHub implements DbNotifier {
     cancelTimer(this.pendingDaemonDisconnects, sessionId);
   }
 
+  cancelAllPendingDaemonDisconnects(): void {
+    for (const sessionId of [...this.pendingDaemonDisconnects.keys()]) {
+      cancelTimer(this.pendingDaemonDisconnects, sessionId);
+    }
+  }
+
   requestHostOnlineRpc(args: {
     hostId: string;
     message: HostDaemonOnlineRpcRequestMessage;

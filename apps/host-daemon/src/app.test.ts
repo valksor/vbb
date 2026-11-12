@@ -178,6 +178,7 @@ function createFetchRecorder(
       return Response.json({
         acceptedEvents: [],
         rejectedEvents: [],
+        deferredEvents: [],
       });
     }
     if (url.pathname === "/internal/session/interactive-request") {

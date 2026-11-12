@@ -2,7 +2,10 @@ import {
   coldArchiveObsoleteFiles,
   coldThreadArchives,
   events,
+  getActivePendingInteractionForThread,
   getThreadEventRewriteGeneration,
+  listOpenBackgroundTaskItemRowsForThread,
+  queuedThreadMessages,
   retainedEventOutputs,
   threads,
   type DbConnection,
@@ -38,7 +41,7 @@ import {
   notExists,
   notInArray,
 } from "drizzle-orm";
-import type { ThreadEventType } from "@bb/domain";
+import type { ThreadEventType, ThreadStatus } from "@bb/domain";
 import { ApiError } from "../../errors.js";
 import {
   COLD_ARCHIVE_FORMAT_VERSION,
@@ -57,6 +60,7 @@ import {
   resolveColdArchivePath,
   restoreFailureFromRow,
   type ColdRestoreState,
+  type RestoreFailureCategory,
 } from "./cold-storage-restore.js";
 
 const COLD_ARCHIVE_DIRECTORY = "cold-history";
@@ -71,6 +75,11 @@ const HOT_RETAINED_EVENT_TYPES = [
   "client/thread/start",
   "client/turn/start",
 ] as const satisfies readonly ThreadEventType[];
+
+const SETTLED_THREAD_STATUSES: ReadonlySet<ThreadStatus> = new Set([
+  "idle",
+  "error",
+]);
 
 export type ColdMoveStage = "row-written" | "published" | "verified";
 
@@ -111,6 +120,33 @@ function obsoleteFileRetryDelayMs(attempts: number): number {
     OBSOLETE_FILE_RETRY_MAX_MS,
     OBSOLETE_FILE_RETRY_BASE_MS * 2 ** Math.min(attempts - 1, 16),
   );
+}
+
+function isThreadSettledForColdMove(
+  db: DbQueryConnection,
+  threadId: string,
+): boolean {
+  const thread = db
+    .select({ status: threads.status })
+    .from(threads)
+    .where(eq(threads.id, threadId))
+    .get();
+  if (thread === undefined || !SETTLED_THREAD_STATUSES.has(thread.status)) {
+    return false;
+  }
+  if (getActivePendingInteractionForThread(db, threadId) !== null) {
+    return false;
+  }
+  const queuedMessage = db
+    .select({ id: queuedThreadMessages.id })
+    .from(queuedThreadMessages)
+    .where(eq(queuedThreadMessages.threadId, threadId))
+    .limit(1)
+    .get();
+  if (queuedMessage !== undefined) {
+    return false;
+  }
+  return listOpenBackgroundTaskItemRowsForThread(db, { threadId }).length === 0;
 }
 
 class ColdMoveYielded extends Error {
@@ -225,6 +261,16 @@ function* iterateThreadEvents(
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
+}
+
+function obsoleteFileFailureLabel(error: unknown): string {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? error.code
+      : undefined;
+  return typeof code === "string" && /^[A-Z][A-Z0-9_]{1,31}$/.test(code)
+    ? code
+    : "unknown";
 }
 
 function isMissingPathError(error: unknown): boolean {
@@ -595,7 +641,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
             .update(coldArchiveObsoleteFiles)
             .set({
               deleteAttempts: attempts,
-              lastError: error instanceof Error ? error.message : String(error),
+              lastError: obsoleteFileFailureLabel(error),
               nextAttemptAt: timestamp + obsoleteFileRetryDelayMs(attempts),
             })
             .where(eq(coldArchiveObsoleteFiles.relativePath, row.relativePath))
@@ -681,7 +727,8 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
           if (
             liveThread === undefined ||
             liveThread.deletedAt !== null ||
-            liveThread.archivedAt === null
+            liveThread.archivedAt === null ||
+            !isThreadSettledForColdMove(tx, threadId)
           ) {
             throw new ColdMoveYielded();
           }
@@ -798,12 +845,18 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
       return { status: "busy" };
     }
     const liveThread = args.db
-      .select({ deletedAt: threads.deletedAt })
+      .select({ archivedAt: threads.archivedAt, deletedAt: threads.deletedAt })
       .from(threads)
       .where(eq(threads.id, threadId))
       .get();
     if (liveThread === undefined || liveThread.deletedAt !== null) {
       return { status: "thread-unavailable" };
+    }
+    if (
+      liveThread.archivedAt === null ||
+      !isThreadSettledForColdMove(args.db, threadId)
+    ) {
+      return { status: "yielded" };
     }
     const controller = new AbortController();
     let finish: (() => void) | undefined;
@@ -957,6 +1010,30 @@ export type ThreadHistoryNotReadyState = Exclude<
   { state: "ready" }
 >;
 
+function permanentFailureMessage(category: RestoreFailureCategory): string {
+  switch (category) {
+    case "archive_missing":
+      return "The stored history file is missing and the history cannot be restored.";
+    case "conflict":
+      return "The stored history conflicts with rows already in the database. The archive is kept.";
+    default:
+      return "The stored history could not be verified. The archive is kept.";
+  }
+}
+
+function retryableFailureMessage(
+  category: RestoreFailureCategory,
+  retryAfterSeconds: number,
+): string {
+  if (category !== "insufficient_space") {
+    return "History restoration failed. The history remains stored; retry this request later.";
+  }
+  if (retryAfterSeconds === 0) {
+    return "History restoration failed because the disk is full. The history remains stored. Free disk space, then retry this request.";
+  }
+  return `History restoration failed because the disk is full. The history remains stored. The server retries automatically in ${retryAfterSeconds} seconds; free disk space before then.`;
+}
+
 export function historyNotReadyError(
   restore: ThreadHistoryNotReadyState,
   nowMs: number = Date.now(),
@@ -968,8 +1045,17 @@ export function historyNotReadyError(
       return new ApiError(
         503,
         "restore_busy",
-        "Another thread's history is being restored; retry this request shortly.",
-        { details: { state: "busy", threadId: restore.threadId }, retryable: true },
+        restore.reason === "unavailable"
+          ? "History restoration is temporarily unavailable; retry this request shortly."
+          : "Another thread's history is being restored; retry this request shortly.",
+        {
+          details: {
+            reason: restore.reason,
+            state: "busy",
+            threadId: restore.threadId,
+          },
+          retryable: true,
+        },
       );
     case "failed": {
       const details = {
@@ -981,7 +1067,7 @@ export function historyNotReadyError(
         return new ApiError(
           409,
           "history_unavailable",
-          "The stored history could not be verified. The archive is kept.",
+          permanentFailureMessage(restore.category),
           { details, retryable: false },
         );
       }
@@ -992,13 +1078,20 @@ export function historyNotReadyError(
       return new ApiError(
         503,
         "restore_failed",
-        restore.category === "insufficient_space"
-          ? "History restoration failed because the disk is full. The history remains stored. Free disk space, then retry this request."
-          : "History restoration failed. The history remains stored; retry this request later.",
+        retryableFailureMessage(restore.category, retryAfterSeconds),
         { details: { ...details, retryAfterSeconds }, retryable: true },
       );
     }
     case "cold":
+      return new ApiError(
+        503,
+        "restore_in_progress",
+        "The thread's history is not loaded; retry this request.",
+        {
+          details: { state: "cold", threadId: restore.threadId },
+          retryable: true,
+        },
+      );
     case "restoring":
       return new ApiError(
         503,

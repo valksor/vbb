@@ -289,6 +289,7 @@ export function ungroupHostDaemonEvents(
 }
 
 const hostDaemonEventRejectionReasonSchema = z.enum([
+  "thread_deleted",
   "thread_not_owned_by_host",
 ]);
 
@@ -303,6 +304,17 @@ export type HostDaemonRejectedEvent = z.infer<
   typeof hostDaemonRejectedEventSchema
 >;
 
+const hostDaemonDeferredEventSchema = z
+  .object({
+    eventIndex: z.number().int().nonnegative(),
+    threadId: z.string().min(1),
+    reason: z.enum(["history_not_ready"]),
+  })
+  .strict();
+export type HostDaemonDeferredEvent = z.infer<
+  typeof hostDaemonDeferredEventSchema
+>;
+
 export const hostDaemonEventBatchResponseSchema = z
   .object({
     acceptedEvents: z.array(
@@ -315,6 +327,7 @@ export const hostDaemonEventBatchResponseSchema = z
         .strict(),
     ),
     rejectedEvents: z.array(hostDaemonRejectedEventSchema),
+    deferredEvents: z.array(hostDaemonDeferredEventSchema),
   })
   .strict();
 export type HostDaemonEventBatchResponse = z.infer<

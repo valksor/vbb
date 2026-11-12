@@ -8,6 +8,8 @@ import {
   getHighWaterMarks,
   getLastStoredProviderThreadId,
   listQueuedThreadMessages,
+  markThreadDeleted,
+  noopNotifier,
 } from "@bb/db";
 import { threadScope, turnScope } from "@bb/domain";
 import {
@@ -88,7 +90,7 @@ function setupEventRoute(
 }
 
 describe("internal event append ownership", () => {
-  it("waits for cold history before durably acknowledging daemon events", async () => {
+  it("defers daemon events for cold history without acknowledging them and accepts them once it restores", async () => {
     const { environment, harness, session, thread } = await setupEventRoute({
       fileBackedDb: true,
     });
@@ -105,47 +107,61 @@ describe("internal event append ownership", () => {
       }
       markThreadArchived(harness.db, thread.id);
       await harness.deps.coldStorage.archiveThread(thread.id);
-      let acknowledged = false;
-      const ingress = postEventBatch({
+      const batch: HostDaemonEventEnvelope[] = [
+        {
+          threadId: thread.id,
+          event: {
+            type: "system/error",
+            threadId: thread.id,
+            scope: threadScope(),
+            message: "accepted after history restores",
+          },
+        },
+      ];
+
+      const deferred = await postEventBatch({
         harness,
         sessionId: session.id,
-        events: [
+        events: batch,
+      });
+
+      expect(deferred.status).toBe(200);
+      await expect(readJson(deferred)).resolves.toEqual({
+        acceptedEvents: [],
+        rejectedEvents: [],
+        deferredEvents: [
           {
+            eventIndex: 0,
+            reason: "history_not_ready",
             threadId: thread.id,
-            event: {
-              type: "system/error",
-              threadId: thread.id,
-              scope: threadScope(),
-              message: "accepted after history restores",
-            },
           },
         ],
-      }).then((response) => {
-        acknowledged = true;
-        return response;
       });
-      await expect
-        .poll(
-          () =>
-            harness.db
-              .select({ state: coldThreadArchives.state })
-              .from(coldThreadArchives)
-              .where(eq(coldThreadArchives.threadId, thread.id))
-              .get()?.state,
-          { interval: 10, timeout: 15_000 },
-        )
-        .toBe("restoring");
-      expect(acknowledged).toBe(false);
+      expect(
+        harness.db
+          .select({ state: coldThreadArchives.state })
+          .from(coldThreadArchives)
+          .where(eq(coldThreadArchives.threadId, thread.id))
+          .get()?.state,
+      ).toBe("restoring");
       expect(listEvents(harness.db, { threadId: thread.id })).toEqual([]);
 
-      const response = await ingress;
+      await expect(
+        harness.deps.coldStorage.waitForHistory(thread.id),
+      ).resolves.toEqual({ state: "ready" });
+      const accepted = await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: batch,
+      });
 
-      expect(response.status).toBe(200);
-      await expect(readJson(response)).resolves.toEqual({
+      expect(accepted.status).toBe(200);
+      await expect(readJson(accepted)).resolves.toEqual({
         acceptedEvents: [
           { eventIndex: 0, sequence: 4_097, threadId: thread.id },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       expect(
         listEvents(harness.db, { threadId: thread.id }).map(
@@ -157,7 +173,7 @@ describe("internal event append ownership", () => {
     }
   }, 45_000);
 
-  it("rejects an ingest retry until repaired cold history explicitly restores", async () => {
+  it("keeps deferring ingest until repaired cold history explicitly restores", async () => {
     const { environment, harness, session, thread } = await setupEventRoute({
       fileBackedDb: true,
     });
@@ -181,7 +197,10 @@ describe("internal event append ownership", () => {
         .where(eq(coldThreadArchives.threadId, thread.id))
         .get();
       if (archive === undefined) throw new Error("Archive descriptor missing.");
-      const archivePath = join(harness.config.dataDir, requireArchiveRelativePath(archive));
+      const archivePath = join(
+        harness.config.dataDir,
+        requireArchiveRelativePath(archive),
+      );
       const archiveBytes = await readFile(archivePath);
       const retainedRows = harness.db
         .select()
@@ -202,26 +221,39 @@ describe("internal event append ownership", () => {
       ];
 
       await writeFile(archivePath, "corrupt archive");
+      const firstAttempt = await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: batch,
+      });
+      expect(firstAttempt.status).toBe(200);
+      await expect(readJson(firstAttempt)).resolves.toMatchObject({
+        acceptedEvents: [],
+        deferredEvents: [{ eventIndex: 0, threadId: thread.id }],
+      });
+      await expect(
+        harness.deps.coldStorage.waitForHistory(thread.id),
+      ).resolves.toMatchObject({ state: "failed" });
       const failedResponse = await postEventBatch({
         harness,
         sessionId: session.id,
         events: batch,
       });
-
-      expect(failedResponse.ok).toBe(false);
-      expect(failedResponse.status).toBe(409);
-      const failedBody = await readJson(failedResponse);
-      expect(failedBody).toMatchObject({
-        code: "history_unavailable",
-        retryable: false,
+      expect(failedResponse.status).toBe(200);
+      await expect(readJson(failedResponse)).resolves.toEqual({
+        acceptedEvents: [],
+        rejectedEvents: [],
+        deferredEvents: [
+          {
+            eventIndex: 0,
+            reason: "history_not_ready",
+            threadId: thread.id,
+          },
+        ],
       });
-      expect(failedBody).not.toHaveProperty("acceptedEvents");
-      await expect(
-        harness.deps.coldStorage.waitForHistory(thread.id),
-      ).resolves.toMatchObject({ state: "failed" });
-      expect(
-        harness.deps.coldStorage.inspect(thread.id),
-      ).toMatchObject({ state: "failed" });
+      expect(harness.deps.coldStorage.inspect(thread.id)).toMatchObject({
+        state: "failed",
+      });
       expect(listEvents(harness.db, { threadId: thread.id })).toEqual([]);
       expect(
         harness.db
@@ -248,10 +280,9 @@ describe("internal event append ownership", () => {
 
       expect(retriedResponse.status).toBe(200);
       await expect(readJson(retriedResponse)).resolves.toEqual({
-        acceptedEvents: [
-          { eventIndex: 0, sequence: 4, threadId: thread.id },
-        ],
+        acceptedEvents: [{ eventIndex: 0, sequence: 4, threadId: thread.id }],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       const restoredAndAppended = listEvents(harness.db, {
         threadId: thread.id,
@@ -271,86 +302,254 @@ describe("internal event append ownership", () => {
     }
   }, 45_000);
 
-  it("rejects ingest as retryable when cold history commits after the append wait", async () => {
-    const { environment, harness, session, thread } = await setupEventRoute({
-      fileBackedDb: true,
-    });
+  it("appends a mixed batch's hot events and defers only the cold thread's, in order", async () => {
+    const { environment, harness, project, session, thread } =
+      await setupEventRoute({ fileBackedDb: true });
     try {
+      const hotThread = thread;
+      const coldThread = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+        status: "active",
+      });
       for (let sequence = 1; sequence <= 3; sequence += 1) {
         seedEvent(harness.deps, {
           data: { message: `baseline ${sequence}` },
           environmentId: environment.id,
           scope: threadScope(),
           sequence,
-          threadId: thread.id,
+          threadId: coldThread.id,
           type: "system/error",
         });
       }
-      const baseline = listEvents(harness.db, { threadId: thread.id });
-      const batch: HostDaemonEventEnvelope[] = [
-        {
-          threadId: thread.id,
-          event: {
-            type: "system/error",
-            threadId: thread.id,
-            scope: threadScope(),
-            message: "ingest racing a committed move",
-          },
+      const baseline = listEvents(harness.db, { threadId: coldThread.id });
+      markThreadArchived(harness.db, coldThread.id);
+      await expect(
+        harness.deps.coldStorage.archiveThread(coldThread.id),
+      ).resolves.toMatchObject({ status: "moved" });
+      const errorEvent = (threadId: string, message: string) => ({
+        threadId,
+        event: {
+          type: "system/error" as const,
+          threadId,
+          scope: threadScope(),
+          message,
         },
+      });
+      const batch: HostDaemonEventEnvelope[] = [
+        errorEvent(hotThread.id, "hot one"),
+        errorEvent(coldThread.id, "cold one"),
+        errorEvent(hotThread.id, "hot two"),
+        errorEvent(coldThread.id, "cold two"),
       ];
-      markThreadArchived(harness.db, thread.id);
-      const waitForAppend = harness.deps.coldStorage.waitForAppend;
-      harness.deps.coldStorage.waitForAppend = async (...args) => {
-        const state = await waitForAppend(...args);
-        await expect(
-          harness.deps.coldStorage.archiveThread(thread.id),
-        ).resolves.toMatchObject({ status: "moved" });
-        return state;
-      };
 
-      const rejected = await postEventBatch({
+      const mixed = await postEventBatch({
         harness,
         sessionId: session.id,
         events: batch,
       });
-      harness.deps.coldStorage.waitForAppend = waitForAppend;
 
-      expect(rejected.status).toBe(503);
-      const rejectedBody = await readJson(rejected);
-      expect(rejectedBody).toMatchObject({
-        code: "restore_in_progress",
-        retryable: true,
+      expect(mixed.status).toBe(200);
+      await expect(readJson(mixed)).resolves.toEqual({
+        acceptedEvents: [
+          { eventIndex: 0, sequence: 1, threadId: hotThread.id },
+          { eventIndex: 2, sequence: 2, threadId: hotThread.id },
+        ],
+        rejectedEvents: [],
+        deferredEvents: [
+          {
+            eventIndex: 1,
+            reason: "history_not_ready",
+            threadId: coldThread.id,
+          },
+          {
+            eventIndex: 3,
+            reason: "history_not_ready",
+            threadId: coldThread.id,
+          },
+        ],
       });
-      expect(rejectedBody).not.toHaveProperty("acceptedEvents");
-      expect(listEvents(harness.db, { threadId: thread.id })).toEqual([]);
+      expect(
+        listEvents(harness.db, { threadId: hotThread.id }).map(
+          (row) => row.data,
+        ),
+      ).toEqual(['{"message":"hot one"}', '{"message":"hot two"}']);
+      expect(listEvents(harness.db, { threadId: coldThread.id })).toEqual([]);
+
+      await expect(
+        harness.deps.coldStorage.waitForHistory(coldThread.id),
+      ).resolves.toEqual({ state: "ready" });
+      const retried = await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [batch[1]!, batch[3]!],
+      });
+
+      expect(retried.status).toBe(200);
+      await expect(readJson(retried)).resolves.toEqual({
+        acceptedEvents: [
+          { eventIndex: 0, sequence: 4, threadId: coldThread.id },
+          { eventIndex: 1, sequence: 5, threadId: coldThread.id },
+        ],
+        rejectedEvents: [],
+        deferredEvents: [],
+      });
+      const restored = listEvents(harness.db, { threadId: coldThread.id });
+      expect(restored.slice(0, baseline.length)).toEqual(baseline);
+      expect(restored.slice(baseline.length).map((row) => row.data)).toEqual([
+        '{"message":"cold one"}',
+        '{"message":"cold two"}',
+      ]);
+    } finally {
+      await harness.cleanup();
+    }
+  }, 45_000);
+
+  it("stores a hot thread's events and rejects a soft-deleted cold thread's events per event", async () => {
+    const { environment, harness, project, session, thread } =
+      await setupEventRoute({ fileBackedDb: true });
+    try {
+      const deletedColdThread = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+        status: "active",
+      });
+      seedEvent(harness.deps, {
+        data: { message: "baseline" },
+        environmentId: environment.id,
+        scope: threadScope(),
+        sequence: 1,
+        threadId: deletedColdThread.id,
+        type: "system/error",
+      });
+      markThreadArchived(harness.db, deletedColdThread.id);
+      await expect(
+        harness.deps.coldStorage.archiveThread(deletedColdThread.id),
+      ).resolves.toMatchObject({ status: "moved" });
+      markThreadDeleted(harness.db, noopNotifier, {
+        threadId: deletedColdThread.id,
+      });
+      const errorEvent = (threadId: string, message: string) => ({
+        threadId,
+        event: {
+          type: "system/error" as const,
+          threadId,
+          scope: threadScope(),
+          message,
+        },
+      });
+
+      const response = await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          errorEvent(thread.id, "hot one"),
+          errorEvent(deletedColdThread.id, "deleted one"),
+          errorEvent(thread.id, "hot two"),
+          errorEvent(deletedColdThread.id, "deleted two"),
+        ],
+      });
+
+      expect(response.status).toBe(200);
+      await expect(readJson(response)).resolves.toEqual({
+        acceptedEvents: [
+          { eventIndex: 0, sequence: 1, threadId: thread.id },
+          { eventIndex: 2, sequence: 2, threadId: thread.id },
+        ],
+        rejectedEvents: [
+          {
+            eventIndex: 1,
+            reason: "thread_deleted",
+            threadId: deletedColdThread.id,
+          },
+          {
+            eventIndex: 3,
+            reason: "thread_deleted",
+            threadId: deletedColdThread.id,
+          },
+        ],
+        deferredEvents: [],
+      });
+      expect(
+        listEvents(harness.db, { threadId: thread.id }).map((row) => row.data),
+      ).toEqual(['{"message":"hot one"}', '{"message":"hot two"}']);
       expect(
         harness.db
           .select({ state: coldThreadArchives.state })
           .from(coldThreadArchives)
-          .where(eq(coldThreadArchives.threadId, thread.id))
+          .where(eq(coldThreadArchives.threadId, deletedColdThread.id))
           .get(),
       ).toEqual({ state: "cold" });
+    } finally {
+      await harness.cleanup();
+    }
+  }, 45_000);
 
-      expect(
-        harness.deps.coldStorage.request(thread.id, { retry: true }),
-      ).toMatchObject({ state: "restoring" });
+  it("reports deferred and accepted indexes in the posted batch even when earlier events are rejected", async () => {
+    const { environment, harness, project, session, thread } =
+      await setupEventRoute({ fileBackedDb: true });
+    try {
+      const coldThread = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+        status: "active",
+      });
+      seedEvent(harness.deps, {
+        data: { message: "baseline" },
+        environmentId: environment.id,
+        scope: threadScope(),
+        sequence: 1,
+        threadId: coldThread.id,
+        type: "system/error",
+      });
+      markThreadArchived(harness.db, coldThread.id);
       await expect(
-        harness.deps.coldStorage.waitForHistory(thread.id),
-      ).resolves.toEqual({ state: "ready" });
-      const reposted = await postEventBatch({
+        harness.deps.coldStorage.archiveThread(coldThread.id),
+      ).resolves.toMatchObject({ status: "moved" });
+      const errorEvent = (threadId: string, message: string) => ({
+        threadId,
+        event: {
+          type: "system/error" as const,
+          threadId,
+          scope: threadScope(),
+          message,
+        },
+      });
+
+      const response = await postEventBatch({
         harness,
         sessionId: session.id,
-        events: batch,
+        events: [
+          errorEvent("thr_missing", "rejected one"),
+          errorEvent("thr_missing", "rejected two"),
+          errorEvent(coldThread.id, "cold"),
+          errorEvent(thread.id, "hot"),
+        ],
       });
 
-      expect(reposted.status).toBe(200);
-      await expect(readJson(reposted)).resolves.toEqual({
-        acceptedEvents: [{ eventIndex: 0, sequence: 4, threadId: thread.id }],
-        rejectedEvents: [],
+      expect(response.status).toBe(200);
+      await expect(readJson(response)).resolves.toEqual({
+        acceptedEvents: [{ eventIndex: 3, sequence: 1, threadId: thread.id }],
+        rejectedEvents: [
+          {
+            eventIndex: 0,
+            reason: "thread_not_owned_by_host",
+            threadId: "thr_missing",
+          },
+          {
+            eventIndex: 1,
+            reason: "thread_not_owned_by_host",
+            threadId: "thr_missing",
+          },
+        ],
+        deferredEvents: [
+          {
+            eventIndex: 2,
+            reason: "history_not_ready",
+            threadId: coldThread.id,
+          },
+        ],
       });
-      const restored = listEvents(harness.db, { threadId: thread.id });
-      expect(restored.slice(0, baseline.length)).toEqual(baseline);
-      expect(restored.map((row) => row.sequence)).toEqual([1, 2, 3, 4]);
     } finally {
       await harness.cleanup();
     }
@@ -639,6 +838,7 @@ describe("internal event append ownership", () => {
           },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       expect(
         harness.db
@@ -715,6 +915,7 @@ describe("internal event append ownership", () => {
           },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       expect(
         harness.db
@@ -939,6 +1140,7 @@ describe("internal event append ownership", () => {
             threadId: "thr_missing",
           },
         ],
+        deferredEvents: [],
       });
       expect(getThread(harness.db, thread.id)?.title).not.toBe(
         "First owned rename",
@@ -1007,6 +1209,7 @@ describe("internal event append ownership", () => {
           },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       expect(getThread(harness.db, childThread.id)?.status).toBe("error");
 

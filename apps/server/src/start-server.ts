@@ -568,6 +568,16 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     );
   }
 
+  const BACKGROUND_WORK_SETTLE_TIMEOUT_MS = 5_000;
+  const settleBackgroundWorkBeforeClose = async (): Promise<void> => {
+    if (!(await lifecycleDedupers.settled(BACKGROUND_WORK_SETTLE_TIMEOUT_MS))) {
+      logger.warn(
+        {},
+        "Background lifecycle work did not settle before shutdown",
+      );
+    }
+  };
+
   let shutdownPromise: Promise<void> | null = null;
   const runShutdown = (): Promise<void> => {
     if (shutdownPromise) {
@@ -575,6 +585,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     }
     shutdownPromise = (async () => {
       hub.stopClientChangeNotifications();
+      hub.cancelAllPendingDaemonDisconnects();
       serverMove.dispose();
       appUpdate.dispose();
       providerModelCatalogPrewarm?.stop();
@@ -587,6 +598,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
         clearInterval(sweepInterval);
       }
       pluginCatalogService.stopPeriodicRefresh();
+      await settleBackgroundWorkBeforeClose();
       await coldStorage.dispose();
       await pluginService.stopPeriodicUpdateChecks();
       if (pendingServerMove === null) {

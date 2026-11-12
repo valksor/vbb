@@ -94,6 +94,7 @@ import {
 } from "./thread-startup-store.js";
 import { cancelAbandonedProviderCreations } from "./thread-environment-providers.js";
 import { scheduleThreadProvisioningAdvance } from "./thread-provisioning.js";
+import { partitionByAppendReadiness } from "./append-readiness.js";
 import { isPreStartThreadStatus } from "./thread-status.js";
 import { settleDanglingBackgroundTasksForStoppedThreadInTransaction } from "./background-task-reconciliation.js";
 import { abortPluginToolCallsForThreads } from "../plugins/plugin-tool-calls.js";
@@ -1180,7 +1181,12 @@ export function interruptActiveThreadsForHost(
       ? "host-connection-lost"
       : args.reason;
   const results: InterruptedActiveThreadResult[] = [];
-  for (const threadId of threadIds) {
+  const { ready: readyThreadIds } = partitionByAppendReadiness(deps, {
+    items: [...threadIds],
+    operation: "interrupt-active-threads",
+    threadIdOf: (threadId) => threadId,
+  });
+  for (const threadId of readyThreadIds) {
     const interruptedTurnId = getActiveStoredTurnId(deps.db, threadId);
     const outcome = runThreadLifecycleTransaction(deps, threadId, {
       type: "daemon.lost",

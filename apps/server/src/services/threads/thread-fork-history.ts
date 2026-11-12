@@ -16,6 +16,7 @@ import {
 import type { Thread, ThreadEvent, ThreadEventType } from "@bb/domain";
 import type { AppDeps } from "../../types.js";
 import { ApiError } from "../../errors.js";
+import { requireThreadHistoryReady } from "./cold-storage.js";
 import { parseStoredEvent } from "./thread-data.js";
 import { parseStoredTurnRequestEvent } from "./thread-events.js";
 import { resolveTurnProviderCheckpointId } from "./thread-edit-message.js";
@@ -346,13 +347,14 @@ function yieldToEventLoop(): Promise<void> {
 }
 
 export async function copyForkSourceHistory(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "coldStorage" | "db" | "hub">,
   args: {
     fork: Pick<Thread, "environmentId" | "id">;
     historyEndSequence: number;
     sourceThreadId: string;
   },
 ): Promise<void> {
+  requireThreadHistoryReady(deps.coldStorage, args.sourceThreadId);
   const rows = (
     await selectInheritedForkEventRows(deps, {
       historyEndSequence: args.historyEndSequence,

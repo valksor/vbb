@@ -458,6 +458,7 @@ describe("createServerClient", () => {
             },
           ],
           rejectedEvents: [],
+          deferredEvents: [],
         }),
         {
           headers: {
@@ -496,6 +497,7 @@ describe("createServerClient", () => {
         },
       ],
       rejectedEvents: [],
+      deferredEvents: [],
     });
   });
 

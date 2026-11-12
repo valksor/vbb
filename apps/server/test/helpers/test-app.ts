@@ -162,6 +162,8 @@ export function createTestDb(): DbConnection {
   return db;
 }
 
+const BACKGROUND_WORK_SETTLE_TIMEOUT_MS = 500;
+
 export async function createTestAppHarness(
   overrides: TestAppHarnessConfigOverrides = {},
 ): Promise<TestAppHarness> {
@@ -415,6 +417,8 @@ export async function createTestAppHarness(
     serverMove,
     async cleanup(): Promise<void> {
       clearAllThreadProvisionSchedules();
+      hub.cancelAllPendingDaemonDisconnects();
+      await lifecycleDedupers.settled(BACKGROUND_WORK_SETTLE_TIMEOUT_MS);
       setPluginEnvironmentProviderBridge(undefined);
       await pluginService.stop();
       await walCheckpointer.stop();

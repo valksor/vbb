@@ -36,6 +36,7 @@ function acceptingPostEvents() {
       threadId: event.threadId,
     })),
     rejectedEvents: [],
+    deferredEvents: [],
   }));
 }
 
@@ -54,6 +55,7 @@ describe("event sink", () => {
       async () => ({
         acceptedEvents: [],
         rejectedEvents: [],
+        deferredEvents: [],
       }),
     );
     const sink = createEventSink({
@@ -121,6 +123,7 @@ describe("event sink", () => {
           threadId: event.threadId,
         })),
         rejectedEvents: [],
+        deferredEvents: [],
       }));
     const sink = createEventSink({
       isSessionOpen: () => true,
@@ -151,6 +154,7 @@ describe("event sink", () => {
             threadId: "thr_1",
           },
         ],
+        deferredEvents: [],
       }),
     );
     const sink = createEventSink({
@@ -231,6 +235,7 @@ describe("event sink", () => {
             threadId: event.threadId,
           })),
           rejectedEvents: [],
+          deferredEvents: [],
         };
       },
     );
@@ -269,6 +274,7 @@ describe("event sink", () => {
             threadId: event.threadId,
           })),
           rejectedEvents: [],
+          deferredEvents: [],
         };
       },
     );
@@ -320,6 +326,7 @@ describe("event sink", () => {
           threadId: event.threadId,
         })),
         rejectedEvents: [],
+        deferredEvents: [],
       }));
     const sink = createEventSink({
       isSessionOpen: () => true,
@@ -357,6 +364,7 @@ describe("event sink", () => {
           threadId: event.threadId,
         })),
         rejectedEvents: [],
+        deferredEvents: [],
       }));
     const sink = createEventSink({
       isSessionOpen: () => true,
@@ -504,7 +512,11 @@ describe("event sink automatic retries", () => {
     expect(postEvents).toHaveBeenLastCalledWith([
       { threadId: "thr_2", event: systemErrorEvent("thr_2") },
     ]);
-    request.resolve({ acceptedEvents: [], rejectedEvents: [] });
+    request.resolve({
+      acceptedEvents: [],
+      rejectedEvents: [],
+      deferredEvents: [],
+    });
     await flush;
     expect(postEvents).toHaveBeenCalledTimes(3);
     expect(sink.listUndeliveredThreadIds()).toEqual([]);
@@ -584,7 +596,11 @@ describe("event sink stream tick", () => {
     expect(postedDeltas(postEvents)).toEqual([["thr_1:a"], ["thr_2:x"]]);
     expect(sink.listUndeliveredThreadIds()).toEqual(["thr_1"]);
 
-    slow.resolve({ acceptedEvents: [], rejectedEvents: [] });
+    slow.resolve({
+      acceptedEvents: [],
+      rejectedEvents: [],
+      deferredEvents: [],
+    });
     await vi.advanceTimersByTimeAsync(50);
     expect(postedDeltas(postEvents)).toEqual([
       ["thr_1:a"],
@@ -593,5 +609,307 @@ describe("event sink stream tick", () => {
     ]);
     expect(sink.listUndeliveredThreadIds()).toEqual([]);
     await sink.dispose();
+  });
+});
+
+describe("event sink deferred events", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function postDeferringThread(
+    coldThreadId: string,
+    coldPosts: { open: boolean },
+  ) {
+    return vi.fn<CreateEventSinkOptions["postEvents"]>(async (events) => {
+      const deferredEvents = coldPosts.open
+        ? []
+        : events.flatMap((event, eventIndex) =>
+            event.threadId === coldThreadId
+              ? [
+                  {
+                    eventIndex,
+                    reason: "history_not_ready" as const,
+                    threadId: event.threadId,
+                  },
+                ]
+              : [],
+          );
+      return {
+        acceptedEvents: events.flatMap((event, eventIndex) =>
+          deferredEvents.some((deferred) => deferred.eventIndex === eventIndex)
+            ? []
+            : [
+                {
+                  eventIndex,
+                  sequence: eventIndex + 1,
+                  threadId: event.threadId,
+                },
+              ],
+        ),
+        rejectedEvents: [],
+        deferredEvents,
+      };
+    });
+  }
+
+  it("requeues only the deferred thread's events and delivers the others at once", async () => {
+    const cold = { open: false };
+    const postEvents = postDeferringThread("thr_cold", cold);
+    const sink = createEventSink({
+      isSessionOpen: () => true,
+      logger: createLogger(),
+      postEvents,
+    });
+
+    sink.emit({ threadId: "thr_cold", event: systemErrorEvent("thr_cold") });
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+    await sink.flush();
+
+    expect(postEvents).toHaveBeenCalledTimes(1);
+    expect(sink.listUndeliveredThreadIds()).toEqual(["thr_cold"]);
+
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+    await sink.flush();
+    expect(postEvents).toHaveBeenCalledTimes(2);
+    expect(postEvents).toHaveBeenLastCalledWith([
+      { threadId: "thr_hot", event: systemErrorEvent("thr_hot") },
+    ]);
+    expect(sink.listUndeliveredThreadIds()).toEqual(["thr_cold"]);
+  });
+
+  it("retries the deferred events later in their original order, behind newer ones", async () => {
+    const cold = { open: false };
+    const postEvents = postDeferringThread("thr_cold", cold);
+    const sink = createEventSink({
+      isSessionOpen: () => true,
+      logger: createLogger(),
+      postEvents,
+    });
+    const first = { ...systemErrorEvent("thr_cold"), message: "first" };
+    const second = { ...systemErrorEvent("thr_cold"), message: "second" };
+    const third = { ...systemErrorEvent("thr_cold"), message: "third" };
+
+    sink.emit({ threadId: "thr_cold", event: first });
+    sink.emit({ threadId: "thr_cold", event: second });
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+    await sink.flush();
+    sink.emit({ threadId: "thr_cold", event: third });
+    await sink.flush();
+    expect(postEvents).toHaveBeenCalledTimes(1);
+
+    cold.open = true;
+    await vi.advanceTimersByTimeAsync(1_200);
+
+    expect(postEvents).toHaveBeenCalledTimes(2);
+    expect(postEvents).toHaveBeenLastCalledWith([
+      { threadId: "thr_cold", event: first },
+      { threadId: "thr_cold", event: second },
+      { threadId: "thr_cold", event: third },
+    ]);
+    expect(sink.listUndeliveredThreadIds()).toEqual([]);
+  });
+
+  it("backs the hold off while the history stays unavailable and does not stall other threads", async () => {
+    const cold = { open: false };
+    const postEvents = postDeferringThread("thr_cold", cold);
+    const sink = createEventSink({
+      isSessionOpen: () => true,
+      logger: createLogger(),
+      postEvents,
+    });
+
+    sink.emit({ threadId: "thr_cold", event: systemErrorEvent("thr_cold") });
+    await sink.flush();
+    expect(postEvents).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1_200);
+    expect(postEvents).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(postEvents).toHaveBeenCalledTimes(2);
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(postEvents).toHaveBeenCalledTimes(3);
+    expect(postEvents).toHaveBeenLastCalledWith([
+      { threadId: "thr_hot", event: systemErrorEvent("thr_hot") },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(postEvents).toHaveBeenCalledTimes(4);
+  });
+
+  it("never drops a deferred event when the batch also fails permanently for another thread", async () => {
+    const postEvents = vi.fn<CreateEventSinkOptions["postEvents"]>(
+      async (events) => {
+        if (events.some((event) => event.threadId === "thr_bad")) {
+          throw permanentRejection("never accepted");
+        }
+        return {
+          acceptedEvents: [],
+          rejectedEvents: [],
+          deferredEvents: events.map((event, eventIndex) => ({
+            eventIndex,
+            reason: "history_not_ready" as const,
+            threadId: event.threadId,
+          })),
+        };
+      },
+    );
+    const sink = createEventSink({
+      isSessionOpen: () => true,
+      logger: createLogger(),
+      postEvents,
+    });
+
+    sink.emit({ threadId: "thr_cold", event: systemErrorEvent("thr_cold") });
+    sink.emit({ threadId: "thr_bad", event: systemErrorEvent("thr_bad") });
+    await sink.flush();
+
+    expect(sink.listUndeliveredThreadIds()).toEqual(["thr_cold"]);
+  });
+  it("keeps a deferred thread's later events behind its earlier ones when bisection separates them around its restore", async () => {
+    const cold = { open: false };
+    const stored: string[] = [];
+    const postEvents = vi.fn<CreateEventSinkOptions["postEvents"]>(
+      async (events) => {
+        if (events.some((event) => event.threadId === "thr_bad")) {
+          throw permanentRejection("never accepted");
+        }
+        const acceptedEvents: EventPostResult["acceptedEvents"] = [];
+        const deferredEvents: EventPostResult["deferredEvents"] = [];
+        for (const [eventIndex, event] of events.entries()) {
+          if (event.threadId === "thr_cold" && !cold.open) {
+            deferredEvents.push({
+              eventIndex,
+              reason: "history_not_ready",
+              threadId: event.threadId,
+            });
+            continue;
+          }
+          if (event.event.type === "system/error")
+            stored.push(event.event.message);
+          acceptedEvents.push({
+            eventIndex,
+            sequence: stored.length,
+            threadId: event.threadId,
+          });
+        }
+        if (deferredEvents.length > 0 && events.length === 1) {
+          cold.open = true;
+        }
+        return { acceptedEvents, rejectedEvents: [], deferredEvents };
+      },
+    );
+    const sink = createEventSink({
+      isSessionOpen: () => true,
+      logger: createLogger(),
+      postEvents,
+    });
+    const first = { ...systemErrorEvent("thr_cold"), message: "cold-first" };
+    const second = { ...systemErrorEvent("thr_cold"), message: "cold-second" };
+    const live = { ...systemErrorEvent("thr_hot"), message: "hot" };
+
+    sink.emit({ threadId: "thr_cold", event: first });
+    sink.emit({ threadId: "thr_bad", event: systemErrorEvent("thr_bad") });
+    sink.emit({ threadId: "thr_cold", event: second });
+    sink.emit({ threadId: "thr_hot", event: live });
+    await sink.flush();
+
+    expect(stored).toEqual(["hot"]);
+    expect(sink.listUndeliveredThreadIds()).toEqual(["thr_cold"]);
+
+    await vi.advanceTimersByTimeAsync(1_200);
+
+    expect(stored).toEqual(["hot", "cold-first", "cold-second"]);
+    expect(sink.listUndeliveredThreadIds()).toEqual([]);
+  });
+
+  it("resets the retry delay once only a held thread is left waiting", async () => {
+    const livePosts: number[] = [];
+    let failLivePosts = 1;
+    const postEvents = vi.fn<CreateEventSinkOptions["postEvents"]>(
+      async (events) => {
+        if (events.some((event) => event.threadId === "thr_hot")) {
+          livePosts.push(Date.now());
+          if (failLivePosts > 0) {
+            failLivePosts -= 1;
+            throw new Error("offline");
+          }
+        }
+        const deferredEvents = events.flatMap((event, eventIndex) =>
+          event.threadId === "thr_cold"
+            ? [
+                {
+                  eventIndex,
+                  reason: "history_not_ready" as const,
+                  threadId: event.threadId,
+                },
+              ]
+            : [],
+        );
+        return {
+          acceptedEvents: events.flatMap((event, eventIndex) =>
+            event.threadId === "thr_cold"
+              ? []
+              : [{ eventIndex, sequence: eventIndex + 1, threadId: event.threadId }],
+          ),
+          rejectedEvents: [],
+          deferredEvents,
+        };
+      },
+    );
+    const sink = createEventSink({
+      isSessionOpen: () => true,
+      logger: createLogger(),
+      postEvents,
+    });
+
+    sink.emit({ threadId: "thr_cold", event: systemErrorEvent("thr_cold") });
+    await sink.flush();
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(livePosts).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(750);
+    expect(livePosts).toHaveLength(2);
+
+    failLivePosts = 1;
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(livePosts).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(749);
+    expect(livePosts).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(livePosts).toHaveLength(4);
+  });
+
+  it("does not warn about a backed-up queue while only a held thread waits", async () => {
+    const logger = createLogger();
+    const cold = { open: false };
+    const postEvents = postDeferringThread("thr_cold", cold);
+    const sink = createEventSink({
+      isSessionOpen: () => true,
+      logger,
+      postEvents,
+    });
+
+    sink.emit({ threadId: "thr_cold", event: systemErrorEvent("thr_cold") });
+    await sink.flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+    sink.emit({ threadId: "thr_hot", event: systemErrorEvent("thr_hot") });
+    await sink.flush();
+
+    expect(logger.warn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      "Daemon event queue is backing up; delivery may be stalled",
+    );
   });
 });

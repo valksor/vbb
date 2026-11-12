@@ -196,6 +196,7 @@ describe("presentation icon ingest validation", () => {
           { eventIndex: 3 },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       const rows = storedRows(harness, thread.id);
       expect(rows.map((row) => row.type)).toEqual([
@@ -347,6 +348,7 @@ describe("presentation icon ingest validation on thread-scoped item snapshots", 
           { eventIndex: 4 },
         ],
         rejectedEvents: [],
+        deferredEvents: [],
       });
       const rows = storedRows(harness, thread.id);
       expect(rows.map((row) => [row.type, storedGlyph(row)])).toEqual([

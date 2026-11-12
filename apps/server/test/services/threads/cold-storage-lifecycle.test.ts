@@ -373,7 +373,7 @@ describe("cold archive file lifecycle", () => {
             expect(fixture.registry()).toEqual([
               expect.objectContaining({
                 deleteAttempts: 1,
-                lastError: expect.any(String),
+                lastError: "EACCES",
                 nextAttemptAt: 10 + 60_000,
                 relativePath: path,
               }),
