@@ -1430,7 +1430,10 @@ The bundled Storage & retention plugin is disabled by default
 (`bb plugin enable bb--storage-retention`). Configure it in its sidebar panel,
 where every setting saves immediately, or with `bb storage retention`, which
 previews until `--save --yes`. It keeps its policy and latest run in its own
-storage; there are no general app settings for retention.
+storage; there are no general app settings for retention. Cold storage for
+archived history is a separate core server setting (Settings → Archived
+threads); see "Cold storage for archived history" in
+`docs/configuration.fork.md`.
 
 | Setting                                              | Default | Flag                                                                          |
 | ---------------------------------------------------- | ------- | ----------------------------------------------------------------------------- |

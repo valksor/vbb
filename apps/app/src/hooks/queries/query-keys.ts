@@ -57,6 +57,7 @@ const SYSTEM_MACHINE_PROVIDERS_QUERY_KEY = "systemMachineProviders";
 const MACHINE_ENVIRONMENT_QUERY_KEY = "machine-environment";
 const SYSTEM_CONFIG_QUERY_KEY = "systemConfig";
 const SYSTEM_AI_SERVICES_QUERY_KEY = "systemAiServices";
+const COLD_STORAGE_QUERY_KEY = "coldStorage";
 const UI_PREFERENCES_QUERY_KEY = "uiPreferences";
 const SYSTEM_THEME_QUERY_KEY = "systemTheme";
 export const SYSTEM_EXECUTION_OPTIONS_QUERY_KEY = "systemExecutionOptions";
@@ -412,6 +413,10 @@ type AllMachineEnvironmentQueryKeyPrefix = readonly [
 ];
 type SystemConfigQueryKey = readonly [typeof SYSTEM_CONFIG_QUERY_KEY];
 type SystemAiServicesQueryKey = readonly [typeof SYSTEM_AI_SERVICES_QUERY_KEY];
+type ColdStorageStatusQueryKey = readonly [
+  typeof COLD_STORAGE_QUERY_KEY,
+  "status",
+];
 type UiPreferencesQueryKey = readonly [typeof UI_PREFERENCES_QUERY_KEY];
 type SystemThemeQueryKey = readonly [typeof SYSTEM_THEME_QUERY_KEY, string];
 type AllSystemThemesQueryKeyPrefix = readonly [typeof SYSTEM_THEME_QUERY_KEY];
@@ -1001,6 +1006,10 @@ export function systemConfigQueryKey(): SystemConfigQueryKey {
 
 export function systemAiServicesQueryKey(): SystemAiServicesQueryKey {
   return [SYSTEM_AI_SERVICES_QUERY_KEY];
+}
+
+export function coldStorageStatusQueryKey(): ColdStorageStatusQueryKey {
+  return [COLD_STORAGE_QUERY_KEY, "status"];
 }
 
 export function uiPreferencesQueryKey(): UiPreferencesQueryKey {

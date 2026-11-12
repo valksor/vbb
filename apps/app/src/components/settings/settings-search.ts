@@ -293,7 +293,16 @@ export const SETTINGS_SEARCH_INDEX: Record<
   },
   archived: {
     keywords: ["archive", "restore", "unarchive"],
-    settings: [],
+    settings: [
+      {
+        title: "Move archived history to cold storage",
+        keywords: ["cold storage", "database size", "history", "bb.db"],
+      },
+      {
+        title: "Move archived history after",
+        keywords: ["cold storage", "retention", "days"],
+      },
+    ],
   },
 };
 

@@ -36,6 +36,9 @@ This index lists every command path that the core CLI registers, including alias
 - `bb settings cli-command show`
 - `bb settings cli-command install`
 - `bb settings cli-command remove`
+- `bb settings cold-storage`
+- `bb settings cold-storage show`
+- `bb settings cold-storage set`
 - `bb settings general`
 - `bb settings replay-onboarding`
 - `bb settings completed-turns`

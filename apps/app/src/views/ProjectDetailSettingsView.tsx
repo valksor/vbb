@@ -31,10 +31,8 @@ import {
   type ProjectSourceDeleteDialogTarget,
 } from "@/components/dialogs/ProjectSourceDeleteDialog";
 import { MachineStatusDot } from "@/components/machines/MachineStatusDot";
-import {
-  formatGitRemote,
-  pluralize,
-} from "@/components/settings/ProjectsSettingsSection";
+import { formatGitRemote } from "@/components/settings/ProjectsSettingsSection";
+import { pluralize } from "@/lib/pluralize";
 import { PageShell } from "@/components/ui/page-shell.js";
 import {
   SettingsBadge,
@@ -72,8 +70,7 @@ import {
 const CHECKOUTS_DESCRIPTION =
   "Where this project lives on each machine. A machine needs a checkout before it can run threads for this project.";
 
-const DEFAULTS_DESCRIPTION =
-  `What new threads in this project start with. ${BRAND_PRODUCT} remembers the last options you used here.`;
+const DEFAULTS_DESCRIPTION = `What new threads in this project start with. ${BRAND_PRODUCT} remembers the last options you used here.`;
 
 interface CheckoutRowProps {
   host: Host;

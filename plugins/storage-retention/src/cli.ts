@@ -219,41 +219,6 @@ export function registerCli(
               return state;
             }),
         }),
-        "cold status": cliCommand({
-          summary:
-            "Show cold storage status: eligible, cold and pending threads, last failure, bytes moved and restored, and file sizes",
-          run: () =>
-            output(() => bb.sdk.experimental_coldStorage.status()),
-        }),
-        "cold settings": cliCommand({
-          summary:
-            "Show the cold storage settings, or update them with --enabled and --move-after (the Storage & retention page is the main control)",
-          options: {
-            enabled: {
-              type: "string",
-              description: "Move archived history to cold storage: true or false",
-            },
-            "move-after": {
-              type: "string",
-              description:
-                "Days an archived thread's history stays in the database (1-3650), or never",
-            },
-          },
-          run: ({ options }) =>
-            output(async () => {
-              const enabled =
-                options.enabled === undefined
-                  ? undefined
-                  : booleanSetting(options.enabled, false, "enabled");
-              const moveAfterDays = days(options["move-after"], undefined);
-              if (enabled === undefined && moveAfterDays === undefined)
-                return bb.sdk.experimental_coldStorage.settings();
-              return bb.sdk.experimental_coldStorage.updateSettings({
-                ...(enabled === undefined ? {} : { enabled }),
-                ...(moveAfterDays === undefined ? {} : { moveAfterDays }),
-              });
-            }),
-        }),
         usage: cliCommand({
           summary:
             "Read cached machine usage; --rescan starts a background scan, rerun to see results",

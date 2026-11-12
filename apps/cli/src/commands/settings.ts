@@ -39,6 +39,7 @@ import {
 } from "../command-result.js";
 import { columnWidths, printBorderlessTable } from "../table.js";
 import { resolveMachineHostId, resolveMachineTargetOption } from "./machine.js";
+import { registerColdStorageSettingsCommands } from "./settings-cold-storage.fork.js";
 import { BRAND_CLI, BRAND_NPX } from "@bb/config/brand";
 
 interface JsonOptions {
@@ -407,6 +408,8 @@ export function registerSettingsCommands(
         printJsonResult(result);
       }),
     );
+
+  registerColdStorageSettingsCommands(settings, getUrl);
 
   const aiServices = settings
     .command("ai-services")

@@ -2,12 +2,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { PERSONAL_PROJECT_ID, type Host, type ProviderInfo } from "@bb/domain";
 import type {
+  ColdStorageStatusResponse,
   SidebarBootstrapResponse,
   SystemAiServicesResponse,
   SystemVersionResponse,
 } from "@bb/server-contract";
 import type { ProviderCliStatusResponse } from "@bb/host-daemon-contract";
 import {
+  coldStorageStatusQueryKey,
   hostProviderCliStatusQueryKey,
   hostsQueryKey,
   machineEnvironmentQueryKey,
@@ -68,6 +70,29 @@ const STORY_GLOBAL_VARIABLES = [
   },
   { name: "SENTRY_DSN", value: null, secret: true as const, note: null },
 ];
+
+const STORY_COLD_STORAGE_STATUS: ColdStorageStatusResponse = {
+  autoVacuumMode: "none",
+  coldThreadCount: 12,
+  eligibleCount: 3,
+  enabled: false,
+  lastFailure: null,
+  moveAfterDays: 30,
+  movedBytes: 482_344_960,
+  nextRetryAt: null,
+  pendingMoveCount: 0,
+  restoredBytes: 1_048_576,
+  returnedBytes: 0,
+  storage: {
+    databaseBytes: 1_288_490_188,
+    databaseFreelistBytes: 301_989_888,
+    databaseWalBytes: 4_194_304,
+    liveColdArchiveBytes: 96_468_992,
+    liveColdArchiveFiles: 12,
+    obsoleteColdArchiveBytes: 0,
+    obsoleteColdArchiveFiles: 0,
+  },
+};
 
 const STORY_AI_SERVICES: SystemAiServicesResponse = {
   selections: {
@@ -331,6 +356,10 @@ function createSettingsStoryQueryClient(hosts: Host[] = SETTINGS_STORY_HOSTS) {
   queryClient.setQueryData(sidebarNavigationQueryKey(), sidebarNavigation);
   queryClient.setQueryData(pluginMarketplacesQueryKey(), []);
   queryClient.setQueryData(systemAiServicesQueryKey(), STORY_AI_SERVICES);
+  queryClient.setQueryData(
+    coldStorageStatusQueryKey(),
+    STORY_COLD_STORAGE_STATUS,
+  );
   queryClient.setQueryData(machineEnvironmentQueryKey(null), {
     builtInGit: STORY_GIT_HEALTH,
     variables: STORY_GLOBAL_VARIABLES,

@@ -272,7 +272,7 @@ vbb thread-list prefs reset projectGroups
 
 Cold storage moves an archived thread's stored events out of the main database
 into a compressed file under `<data dir>/cold-history/`, after a retention
-period. It is a server setting that the Storage & retention page edits.
+period. It is a core server setting that Settings → Archived threads edits.
 
 | Setting | Default | Value |
 | --- | --- | --- |
@@ -282,7 +282,7 @@ period. It is a server setting that the Storage & retention page edits.
 The values live in the `app_settings_values` table under `coldStoragePolicy`.
 Read them with `GET /api/v1/cold-storage/settings`, change them with
 `PATCH /api/v1/cold-storage/settings` (SDK `experimental_coldStorage`, CLI
-`bb storage cold settings`), and read the counts, failures and file sizes with
+`bb settings cold-storage set`), and read the counts, failures and file sizes with
 `GET /api/v1/cold-storage/status`. A request with an unknown key, a day count
 outside 1 to 3650, or a non-boolean `enabled` fails with HTTP 400 and changes
 nothing. Cold history does not expire on its own, and reading it restores it

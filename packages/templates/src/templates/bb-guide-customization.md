@@ -68,6 +68,7 @@ bb settings completed-turns [provider-id] [collapse|flat|default]
 bb settings experiment <key> <value>
 bb settings usage [--machine <id-or-name>] [--refresh]
 bb settings cli-command [install|remove]
+bb settings cold-storage [show|set] Archived-history cold storage; see bb guide maintenance
 bb settings version [--force]
 bb settings reload Reload bb-managed configuration
 

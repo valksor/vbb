@@ -35,14 +35,14 @@ import {
 import { selectHosts, useHosts } from "@/hooks/queries/host-queries";
 import { useSidebarNavigation } from "@/hooks/queries/sidebar-navigation-query";
 import { useQuickCreateProject } from "@/hooks/useQuickCreateProject";
+import { pluralize } from "@/lib/pluralize";
 import { getSettingsProjectRoutePath } from "@/lib/route-paths";
 import {
   SortableSettingsRowList,
   useSortableSettingsRow,
 } from "./sortable-settings-rows";
 
-const PROJECTS_SECTION_DESCRIPTION =
-  `Repositories ${BRAND_PRODUCT} can work in. Drag to change the order projects appear in the sidebar.`;
+const PROJECTS_SECTION_DESCRIPTION = `Repositories ${BRAND_PRODUCT} can work in. Drag to change the order projects appear in the sidebar.`;
 
 export function formatGitRemote(url: string): string {
   const sshMatch = /^[^@]+@([^:]+):(.+?)(?:\.git)?$/.exec(url);
@@ -76,10 +76,6 @@ export function buildProjectReorderRequest(
     previousProjectId: order[to - 1] ?? null,
     nextProjectId: order[to + 1] ?? null,
   };
-}
-
-export function pluralize(count: number, singular: string): string {
-  return `${count} ${count === 1 ? singular : `${singular}s`}`;
 }
 
 interface ProjectSummary {

@@ -11,7 +11,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Toaster, toast } from "sonner";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { makeHostResponse } from "@get-bb/plugin-sdk/testing";
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { policySchema, storageRpc } from "./src/contract.js";
 import { makeSystemConfig } from "../../apps/app/src/test/fixtures/system-config.js";
@@ -25,44 +24,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type ColdStatus = Awaited<
-  ReturnType<BbPluginApi["sdk"]["experimental_coldStorage"]["status"]>
->;
-const COLD_STATUS: ColdStatus = {
-  autoVacuumMode: "incremental",
-  coldThreadCount: 3,
-  eligibleCount: 5,
-  enabled: false,
-  lastFailure: null,
-  moveAfterDays: 7,
-  movedBytes: 2048,
-  nextRetryAt: null,
-  pendingMoveCount: 5,
-  restoredBytes: 1024,
-  returnedBytes: 4096,
-  storage: {
-    databaseBytes: 10 * 1024 * 1024,
-    databaseFreelistBytes: 512,
-    databaseWalBytes: 1024,
-    liveColdArchiveBytes: 3 * 1024,
-    liveColdArchiveFiles: 3,
-    obsoleteColdArchiveBytes: 100,
-    obsoleteColdArchiveFiles: 1,
-  },
-};
-
-function fixture(
-  subPath = "host_test",
-  coldOverrides: Partial<ColdStatus> = {},
-) {
-  let cold: ColdStatus = { ...COLD_STATUS, ...coldOverrides };
-  const coldStatus = vi.fn(async () => cold);
-  const updateCold = vi.fn(
-    async (update: { enabled?: boolean; moveAfterDays?: number | null }) => {
-      cold = { ...cold, ...update };
-      return { enabled: cold.enabled, moveAfterDays: cold.moveAfterDays };
-    },
-  );
+function fixture(subPath = "host_test") {
   let state: State = {
     policy: {
       archiveAfterDays: null,
@@ -204,10 +166,6 @@ function fixture(
       },
       sdk: {
         subscribe: () => () => {},
-        experimental_coldStorage: {
-          status: coldStatus,
-          updateSettings: updateCold,
-        },
         hosts: {
           list: async () => [
             makeHostResponse({
@@ -233,8 +191,6 @@ function fixture(
     reports,
     network,
     entryCleanups,
-    coldStatus,
-    updateCold,
   };
 }
 
@@ -1025,199 +981,19 @@ it("removes a whole development group from one confirmation", async () => {
     }),
   );
 });
-it("shows the cold storage control and field with their defaults and the eligible count before activation", async () => {
+it("renders no cold storage section; the controls live in core settings", async () => {
   const { slot } = fixture("");
   const page = within(slot.container);
-  const control = await page.findByRole("switch", {
-    name: "Move archived history to cold storage",
+  await page.findByRole("switch", {
+    name: "Delete development data when its checkout is removed",
   });
-  expect(control.getAttribute("aria-checked")).toBe("false");
+  expect(page.queryByText("Cold storage")).toBeNull();
   expect(
-    page.getByRole("combobox", { name: "Move archived history after" })
-      .textContent,
-  ).toContain("1 week");
-  expect(page.getByText("5 archived threads are ready to move once this is on.")).toBeTruthy();
-  expect(
-    page.getByText(
-      /Cold history stays available indefinitely and opens automatically when it is read\./,
-    ),
-  ).toBeTruthy();
-});
-
-it("turns cold storage on and keeps the saved state", async () => {
-  const { slot, updateCold } = fixture("");
-  const page = within(slot.container);
-  const control = await page.findByRole("switch", {
-    name: "Move archived history to cold storage",
-  });
-  fireEvent.click(control);
-  await waitFor(() => expect(updateCold).toHaveBeenCalledWith({ enabled: true }));
-  await waitFor(() => expect(control.getAttribute("aria-checked")).toBe("true"));
-  expect(page.getByText("5 archived threads are ready to move.")).toBeTruthy();
-});
-
-it("restores the previous cold storage setting and reports a failed save", async () => {
-  const { slot, updateCold } = fixture("");
-  const page = within(slot.container);
-  const control = await page.findByRole("switch", {
-    name: "Move archived history to cold storage",
-  });
-  updateCold.mockRejectedValueOnce(new Error("Retention must be 1 to 3650 days"));
-  fireEvent.click(control);
-  await waitFor(() =>
-    expect(
-      document.querySelector("[data-sonner-toast]")?.textContent,
-    ).toContain("Retention must be 1 to 3650 days"),
-  );
-  expect(control.getAttribute("aria-checked")).toBe("false");
-});
-
-it("saves a new retention period and Never through the field", async () => {
-  const { slot, updateCold } = fixture("");
-  const page = within(slot.container);
-  const field = await page.findByRole("combobox", {
-    name: "Move archived history after",
-  });
-  Object.assign(window.HTMLElement.prototype, {
-    hasPointerCapture: () => false,
-    releasePointerCapture: () => {},
-    scrollIntoView: () => {},
-  });
-  fireEvent.keyDown(field, { key: "ArrowDown" });
-  fireEvent.keyDown(await screen.findByRole("option", { name: "Never" }), {
-    key: "Enter",
-  });
-  await waitFor(() =>
-    expect(updateCold).toHaveBeenCalledWith({ moveAfterDays: null }),
-  );
-  await waitFor(() => expect(field.textContent).toContain("Never"));
-});
-
-it("shows the cold storage status values and the failure with its retry time", async () => {
-  const { slot } = fixture("", {
-    lastFailure: { attempts: 2, category: "insufficient_space", threadId: "thr_full" },
-    nextRetryAt: Date.now() + 10 * 60_000,
-  });
-  const page = within(slot.container);
-  await page.findByRole("switch", { name: "Move archived history to cold storage" });
-  const rows = Object.fromEntries(
-    [...slot.container.querySelectorAll("dt")].map((term) => [
-      term.textContent,
-      term.nextElementSibling?.textContent,
-    ]),
-  );
-  expect(rows).toMatchObject({
-    "Due now (excluding retries waiting)": "5 threads",
-    "In cold storage": "3 threads",
-    "History moved": "2 KB",
-    "History restored": "1 KB",
-    "Returned to disk": "4 KB",
-    "Database file": "10 MB",
-    "Database write-ahead log": "1 KB",
-    "Reusable database pages": "512 B",
-    "Cold archive files": "3 files · 3 KB",
-    "Obsolete files awaiting deletion": "1 file · 100 B",
-    "Database auto vacuum": "Incremental",
-  });
-  expect(rows["Last failure"]).toContain("Not enough disk space");
-  expect(rows["Last failure"]).toContain("thr_full");
-  expect(rows["Last failure"]).toContain("attempt 2");
-  expect(rows["Last failure"]).toMatch(/retry in (9|10)m/);
-  expect(slot.container.textContent).not.toContain("does not shrink");
-});
-
-it("explains that moving history does not shrink a database without auto vacuum", async () => {
-  const { slot } = fixture("", { autoVacuumMode: "none" });
-  const page = within(slot.container);
-  await page.findByRole("switch", { name: "Move archived history to cold storage" });
-  expect(slot.container.textContent).toContain(
-    "Moving history frees reusable pages but does not shrink the database file. Shrinking it needs a VACUUM of the stopped database after a checked backup.",
-  );
-  expect(slot.container.textContent).toContain("Off");
-});
-
-it("names the switch by its visible label and describes it with the eligible count", async () => {
-  const { slot } = fixture("");
-  const page = within(slot.container);
-  const control = await page.findByRole("switch", {
-    name: "Move archived history to cold storage",
-  });
-  const describedBy = control.getAttribute("aria-describedby");
-  expect(describedBy).toBeTruthy();
-  expect(
-    document.getElementById(describedBy ?? "")?.textContent,
-  ).toBe("5 archived threads are ready to move once this is on.");
-  expect(control.hasAttribute("aria-label")).toBe(false);
-});
-
-it("labels the due-now count apart from the ready-to-move count", async () => {
-  const { slot } = fixture("", { eligibleCount: 5, pendingMoveCount: 2 });
-  const page = within(slot.container);
-  await page.findByRole("switch", { name: "Move archived history to cold storage" });
-  expect(page.getByText("5 archived threads are ready to move once this is on.")).toBeTruthy();
-  const rows = Object.fromEntries(
-    [...slot.container.querySelectorAll("dt")].map((term) => [
-      term.textContent,
-      term.nextElementSibling?.textContent,
-    ]),
-  );
-  expect(rows["Due now (excluding retries waiting)"]).toBe("2 threads");
-  expect(rows["Ready to move now"]).toBeUndefined();
-});
-
-it("shows retry pending instead of a retry time in the past", async () => {
-  const { slot } = fixture("", {
-    lastFailure: { attempts: 1, category: "io_error", threadId: "thr_old" },
-    nextRetryAt: Date.now() - 5 * 60_000,
-  });
-  const page = within(slot.container);
-  await page.findByRole("switch", { name: "Move archived history to cold storage" });
-  const failure = [...slot.container.querySelectorAll("dt")].find(
-    (term) => term.textContent === "Last failure",
-  )?.nextElementSibling?.textContent;
-  expect(failure).toContain("retry pending");
-  expect(failure).not.toMatch(/retry in/);
-});
-
-it("links the failing thread id to the thread", async () => {
-  const { slot } = fixture("", {
-    lastFailure: { attempts: 1, category: "io_error", threadId: "thr_failed" },
-    nextRetryAt: Date.now() + 60_000,
-  });
-  const page = within(slot.container);
-  fireEvent.click(await page.findByRole("button", { name: "thr_failed" }));
-  expect(slot.navigateCalls).toContainEqual(
-    expect.objectContaining({ method: "toThread", threadId: "thr_failed" }),
-  );
-});
-
-it("discards a status response that was requested before the last save", async () => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  try {
-    const { slot, coldStatus, updateCold } = fixture("");
-    const page = within(slot.container);
-    const control = await page.findByRole("switch", {
+    page.queryByRole("switch", {
       name: "Move archived history to cold storage",
-    });
-    const stale = { ...COLD_STATUS, enabled: false };
-    let release: (value: ColdStatus) => void = () => {};
-    coldStatus.mockImplementationOnce(
-      () =>
-        new Promise<ColdStatus>((resolve) => {
-          release = resolve;
-        }),
-    );
-    act(() => {
-      vi.advanceTimersByTime(15_000);
-    });
-    fireEvent.click(control);
-    await waitFor(() => expect(updateCold).toHaveBeenCalledWith({ enabled: true }));
-    await waitFor(() => expect(control.getAttribute("aria-checked")).toBe("true"));
-    await act(async () => {
-      release(stale);
-    });
-    expect(control.getAttribute("aria-checked")).toBe("true");
-  } finally {
-    vi.useRealTimers();
-  }
+    }),
+  ).toBeNull();
+  expect(
+    page.queryByRole("combobox", { name: "Move archived history after" }),
+  ).toBeNull();
 });

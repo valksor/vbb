@@ -31,6 +31,7 @@ import {
   useResolveThreadTitle,
 } from "@/components/thread/ThreadTitleMentions";
 import { CHILD_THREAD_NOUN } from "@/lib/child-thread-copy";
+import { ColdStorageSettings } from "./ColdStorageSettings.fork";
 
 const ALL_PROJECTS = "all";
 const ARCHIVED_THREAD_SEARCH_LIMIT = 50;
@@ -192,6 +193,8 @@ export function ArchivedThreadsSettingsSection() {
           Find and restore archived threads from across your projects.
         </p>
       </div>
+
+      <ColdStorageSettings />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-56 flex-1">

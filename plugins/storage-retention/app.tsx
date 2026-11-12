@@ -3,7 +3,6 @@ import {
   Fragment,
   useCallback,
   useEffect,
-  useId,
   useRef,
   useState,
   type ReactNode,
@@ -72,22 +71,6 @@ type Machine = Awaited<
 const PANEL = "storage";
 const ARCHIVE_PRESETS = [7, 14, 30, 60, 90, 180, 365];
 const DELETE_PRESETS = [7, 30, 90, 180, 365];
-const COLD_PRESETS = [1, 3, 7, 14, 30, 60, 90, 180, 365];
-const COLD_STATUS_POLL_MS = 15_000;
-const COLD_FAILURE_LABELS = {
-  database_error: "Database error",
-  insufficient_space: "Not enough disk space",
-  io_error: "Disk error",
-  unknown: "Unknown error",
-} as const;
-const AUTO_VACUUM_LABELS = {
-  full: "Full",
-  incremental: "Incremental",
-  none: "Off",
-} as const;
-type ColdStorageStatus = Awaited<
-  ReturnType<ReturnType<typeof useSdk>["experimental_coldStorage"]["status"]>
->;
 function bytes(value: number) {
   if (value < 1024) return `${value} B`;
   const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), 4);
@@ -109,15 +92,6 @@ function duration(days: number) {
 }
 function plural(count: number, noun: string, nouns = `${noun}s`) {
   return `${count.toLocaleString()} ${count === 1 ? noun : nouns}`;
-}
-function until(timestamp: number) {
-  const minutes = Math.max(1, Math.round((timestamp - Date.now()) / 60_000));
-  if (minutes < 60) return `in ${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `in ${hours}h` : `in ${Math.round(hours / 24)}d`;
-}
-function retryText(timestamp: number) {
-  return timestamp > Date.now() ? `retry ${until(timestamp)}` : "retry pending";
 }
 function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -1835,7 +1809,6 @@ function StoragePage({
                 </div>
               )}
             </section>
-            <ColdStorageSection />
           </>
         )}
       </div>
@@ -2205,193 +2178,6 @@ function RetentionField({
     </div>
   );
 }
-function StatusRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-4 px-4 py-2">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-right text-xs">{children}</dd>
-    </div>
-  );
-}
-
-function ColdStorageSection() {
-  const sdk = useSdk();
-  const navigate = useBbNavigate();
-  const switchLabelId = useId();
-  const switchDescriptionId = useId();
-  const requestSequence = useRef(0);
-  const [status, setStatus] = useState<ColdStorageStatus | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const savePending = useRef(false);
-  const refresh = useCallback(async () => {
-    requestSequence.current += 1;
-    const sequence = requestSequence.current;
-    try {
-      const next = await sdk.experimental_coldStorage.status();
-      if (sequence !== requestSequence.current) return;
-      if (!savePending.current) setStatus(next);
-      setLoadError(null);
-    } catch (error) {
-      if (sequence !== requestSequence.current) return;
-      setLoadError(message(error));
-    }
-  }, [sdk]);
-  useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => void refresh(), COLD_STATUS_POLL_MS);
-    return () => clearInterval(timer);
-  }, [refresh]);
-  async function save(
-    label: string,
-    update: { enabled?: boolean; moveAfterDays?: number | null },
-  ) {
-    if (status === null || savePending.current) return;
-    const previous = status;
-    savePending.current = true;
-    requestSequence.current += 1;
-    setSaving(true);
-    setStatus({ ...status, ...update });
-    try {
-      await sdk.experimental_coldStorage.updateSettings(update);
-      savePending.current = false;
-      await refresh();
-    } catch (error) {
-      setStatus(previous);
-      toast.error("Couldn’t save setting", {
-        description: `${label} · ${message(error)}`,
-      });
-    } finally {
-      savePending.current = false;
-      setSaving(false);
-    }
-  }
-  const failure = status?.lastFailure ?? null;
-  return (
-    <section className="space-y-3">
-      <SectionHeading
-        title="Cold storage"
-        description="Move the stored history of archived threads out of the main database. Changes save automatically."
-        badge={status === null ? undefined : status.enabled ? "On" : "Off"}
-      />
-      {status === null ? (
-        <p className="text-xs text-muted-foreground">
-          {loadError === null
-            ? "Loading cold storage status…"
-            : `Couldn’t load cold storage status · ${loadError}`}
-        </p>
-      ) : (
-        <div className="divide-y divide-border rounded-lg border border-border bg-card">
-          <label className="flex items-center justify-between gap-4 px-4 py-3">
-            <span>
-              <span id={switchLabelId} className="block text-sm font-medium">
-                Move archived history to cold storage
-              </span>
-              <span className="block text-xs text-muted-foreground">
-                Cold history stays available indefinitely and opens
-                automatically when it is read.
-              </span>
-              <span
-                id={switchDescriptionId}
-                className="mt-1 block text-xs text-foreground"
-              >
-                {status.eligibleCount === 0
-                  ? "No archived threads are ready to move."
-                  : `${plural(status.eligibleCount, "archived thread")} ${status.eligibleCount === 1 ? "is" : "are"} ready to move${status.enabled ? "." : " once this is on."}`}
-              </span>
-            </span>
-            <Switch
-              aria-describedby={switchDescriptionId}
-              aria-labelledby={switchLabelId}
-              checked={status.enabled}
-              disabled={saving}
-              onCheckedChange={(checked) =>
-                void save("Move archived history to cold storage", {
-                  enabled: checked,
-                })
-              }
-            />
-          </label>
-          <RetentionField
-            label="Move archived history after"
-            description="Counted from archiving or the last time the history was read."
-            presets={COLD_PRESETS}
-            value={status.moveAfterDays}
-            disabled={saving}
-            onChange={(value) =>
-              void save("Move archived history after", {
-                moveAfterDays: value,
-              })
-            }
-          />
-          <dl className="divide-y divide-border">
-            <StatusRow label="Due now (excluding retries waiting)">
-              {plural(status.pendingMoveCount, "thread")}
-            </StatusRow>
-            <StatusRow label="In cold storage">
-              {plural(status.coldThreadCount, "thread")}
-            </StatusRow>
-            <StatusRow label="Last failure">
-              {failure === null ? (
-                "None"
-              ) : (
-                <>
-                  {COLD_FAILURE_LABELS[failure.category]} · thread{" "}
-                  <button
-                    className="hover:text-foreground hover:underline"
-                    onClick={() => navigate.toThread(failure.threadId)}
-                  >
-                    {failure.threadId}
-                  </button>
-                  {` · attempt ${failure.attempts}`}
-                  {status.nextRetryAt === null
-                    ? ""
-                    : ` · ${retryText(status.nextRetryAt)}`}
-                </>
-              )}
-            </StatusRow>
-            <StatusRow label="History moved">{bytes(status.movedBytes)}</StatusRow>
-            <StatusRow label="History restored">
-              {bytes(status.restoredBytes)}
-            </StatusRow>
-            <StatusRow label="Returned to disk">
-              {bytes(status.returnedBytes)}
-            </StatusRow>
-            <StatusRow label="Database file">
-              {bytes(status.storage.databaseBytes)}
-            </StatusRow>
-            <StatusRow label="Database write-ahead log">
-              {bytes(status.storage.databaseWalBytes)}
-            </StatusRow>
-            <StatusRow label="Reusable database pages">
-              {bytes(status.storage.databaseFreelistBytes)}
-            </StatusRow>
-            <StatusRow label="Cold archive files">
-              {`${plural(status.storage.liveColdArchiveFiles, "file")} · ${bytes(status.storage.liveColdArchiveBytes)}`}
-            </StatusRow>
-            <StatusRow label="Obsolete files awaiting deletion">
-              {`${plural(status.storage.obsoleteColdArchiveFiles, "file")} · ${bytes(status.storage.obsoleteColdArchiveBytes)}`}
-            </StatusRow>
-            <StatusRow label="Database auto vacuum">
-              {AUTO_VACUUM_LABELS[status.autoVacuumMode]}
-            </StatusRow>
-          </dl>
-          {status.autoVacuumMode === "none" && (
-            <p
-              role="note"
-              className="px-4 py-2.5 text-xs leading-snug text-subtle-foreground"
-            >
-              Moving history frees reusable pages but does not shrink the
-              database file. Shrinking it needs a VACUUM of the stopped
-              database after a checked backup.
-            </p>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
 function ProjectWorktrees({
   report,
 }: {
