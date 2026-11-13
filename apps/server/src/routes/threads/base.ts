@@ -453,7 +453,12 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   patch(routes.update, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     if (payload.spaceId !== undefined) {
-      assertThreadFamilySpaceUpdateAllowed(deps, thread, payload.spaceId);
+      assertThreadFamilySpaceUpdateAllowed(
+        deps,
+        thread,
+        payload.spaceId,
+        "parentThreadId" in payload,
+      );
     }
     if (payload.parentThreadId) {
       assertValidParentThread(deps, {

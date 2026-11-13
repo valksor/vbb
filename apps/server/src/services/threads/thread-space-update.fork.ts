@@ -50,7 +50,15 @@ export function assertThreadFamilySpaceUpdateAllowed(
   deps: Pick<AppDeps, "db">,
   thread: Pick<Thread, "environmentId" | "id" | "projectId" | "spaceId">,
   spaceId: string | null,
+  reparents: boolean,
 ): void {
+  if (reparents) {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "Change a thread's Space and its parent in separate requests",
+    );
+  }
   assertThreadSpaceUpdateAllowed(deps, thread, spaceId);
   if (spaceId === thread.spaceId) {
     return;

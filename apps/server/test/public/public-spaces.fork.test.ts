@@ -807,6 +807,36 @@ describe("thread Space routes", () => {
         return { root, child, grandchild, sibling };
       }
 
+      it("rejects a request that changes both the Space and the parent, and changes nothing", async () => {
+        await withTestHarness(async (harness) => {
+          const { project } = seedHostProject(harness);
+          const space = seedSpace(harness, "Reparent");
+          const { root, child, sibling } = seedFamily(harness, project.id);
+
+          const response = await patchThread(harness, child.id, {
+            spaceId: space.id,
+            parentThreadId: sibling.id,
+          });
+
+          expect(response.status).toBe(400);
+          expect(await readJson(response)).toMatchObject({
+            message: "Change a thread's Space and its parent in separate requests",
+          });
+          expect(getThread(harness.db, child.id)).toMatchObject({
+            spaceId: null,
+            parentThreadId: root.id,
+          });
+          const parentOnly = await patchThread(harness, child.id, {
+            parentThreadId: sibling.id,
+          });
+          expect(parentOnly.status).toBe(200);
+          const spaceOnly = await patchThread(harness, child.id, {
+            spaceId: space.id,
+          });
+          expect(spaceOnly.status).toBe(200);
+        });
+      });
+
       it("moves a root and all its descendants into a Space, deletes their summaries and notifies each", async () => {
         await withTestHarness(async (harness) => {
           const { project } = seedHostProject(harness);
