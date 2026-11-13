@@ -384,7 +384,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     defineCli({
       name: "ai",
       summary:
-        "Manage bb cloud AI for titles, commit messages, and voice input",
+        "Manage bb cloud AI for titles, commit messages, Space summaries, and voice input",
       description: `bb cloud writes thread titles and commit messages and transcribes voice input for signed-in bb accounts. It is on by default; turn it off with \`bb ai off\`. Choose which tasks use it with \`bb settings ai-services set\`.`,
       commands: {
         status: cliCommand({
@@ -420,7 +420,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
         }),
         on: cliCommand({
           summary:
-            "Turn bb cloud on for thread titles, commit messages, and voice input",
+            "Turn bb cloud on for thread titles, commit messages, Space summaries, and voice input",
           options: { json: JSON_OPTION },
           async run(input) {
             const view = await setEnabled(true);
@@ -430,7 +430,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
             return {
               exitCode: 0,
               stdout: view.status.ready
-                ? "bb cloud is on and ready for thread titles, commit messages, and voice input."
+                ? "bb cloud is on and ready for thread titles, commit messages, Space summaries, and voice input."
                 : `bb cloud is on but not ready: ${view.status.message}`,
             };
           },

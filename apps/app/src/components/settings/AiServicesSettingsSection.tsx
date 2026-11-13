@@ -48,6 +48,13 @@ const AI_TASK_ROWS: readonly AiTaskRow[] = [
     testTask: "commit-message",
   },
   {
+    task: "space-summary",
+    label: "Space summaries",
+    hint: "Summarize each Space thread after a turn so other threads in the Space see what it did. Sends the thread's final reply to the selected service, one call per finished turn.",
+    offDescription: "Space threads get no summaries.",
+    testTask: "space-summary",
+  },
+  {
     task: "voice",
     label: "Voice input",
     hint: "Transcribes the microphone in the composer.",
@@ -204,7 +211,7 @@ export function AiServicesSettingsSection() {
   return (
     <SettingsSection
       title="AI services"
-      description="Choose services for thread titles, commit messages, and voice input. Automatic prefers bb cloud, then other available services. A service you choose stays selected."
+      description="Choose services for thread titles, commit messages, Space summaries, and voice input. Automatic prefers bb cloud, then other available services. A service you choose stays selected."
     >
       <div className="space-y-5">
         {AI_TASK_ROWS.map((row) => {

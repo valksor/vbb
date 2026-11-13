@@ -100,6 +100,7 @@ const STORY_AI_SERVICES: SystemAiServicesResponse = {
   selections: {
     "thread-title": { mode: "automatic" },
     "commit-message": { mode: "automatic" },
+    "space-summary": { mode: "automatic" },
     voice: { mode: "automatic" },
   },
   services: [
@@ -107,7 +108,7 @@ const STORY_AI_SERVICES: SystemAiServicesResponse = {
       id: "bb",
       displayName: "bb cloud",
       pluginId: "bb-ai",
-      tasks: ["thread-title", "commit-message", "voice"],
+      tasks: ["thread-title", "commit-message", "space-summary", "voice"],
       automaticRank: 0,
       status: { ready: true },
     },
@@ -115,7 +116,7 @@ const STORY_AI_SERVICES: SystemAiServicesResponse = {
       id: "codex",
       displayName: "Codex",
       pluginId: "provider-codex",
-      tasks: ["thread-title", "commit-message"],
+      tasks: ["thread-title", "commit-message", "space-summary"],
       automaticRank: 1,
       status: { ready: false, message: "Run `codex login` to sign in" },
     },

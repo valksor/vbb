@@ -122,6 +122,7 @@ function aiServices(
     selections: {
       "thread-title": selection,
       "commit-message": { mode: "automatic" },
+      "space-summary": { mode: "automatic" },
       voice: { mode: "automatic" },
     },
     services: [],

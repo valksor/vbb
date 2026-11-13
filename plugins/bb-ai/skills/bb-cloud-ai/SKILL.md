@@ -20,12 +20,12 @@ Automatic skips it, and nothing is sent to getbb.app. It has no settings page.
 - `bb ai status [--json]` shows the account, whether bb cloud is on and ready,
   and today's usage.
 - `bb ai usage [--json]` shows today's spend against the limit and when it
-  resets (00:00 UTC). Titles, commit messages, and voice input share one
+  resets (00:00 UTC). Titles, commit messages, Space summaries, and voice input share one
   budget.
 - Sign in with `bb account login`. Signed out, bb cloud is not ready and
   Automatic skips it.
 - Which service handles each task is a core setting:
-  `bb settings ai-services set <thread-title|commit-message|voice> bb` picks bb
+  `bb settings ai-services set <thread-title|commit-message|space-summary|voice> bb` picks bb
   cloud, `automatic` tries bb cloud first, then other compatible
   registered services by plugin id and service id in lexicographic order, and `off` turns the
   task off. `bb settings ai-services test thread-title` runs a sample.

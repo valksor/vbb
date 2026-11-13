@@ -532,7 +532,7 @@ Resume interrupted threads after a restart is available in Settings → General 
 
 Thread titles (and the branch names built from them), commit messages, and
 voice transcripts come from AI services that plugins register. Each task
-(`thread-title`, `commit-message`, `voice`) is `automatic` (default), `off`,
+(`thread-title`, `commit-message`, `space-summary`, `voice`) is `automatic` (default), `off`,
 or a service id; set it in Settings → AI services or with
 `bb settings ai-services set <task> <value> [--plugin <plugin-id>]` (see
 `bb guide customization`). Automatic tries bb cloud (the `bb-ai` plugin, for a

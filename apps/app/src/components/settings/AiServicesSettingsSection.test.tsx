@@ -17,6 +17,7 @@ const VIEW: SystemAiServicesResponse = {
       pluginId: "my-openrouter",
       serviceId: "openrouter-helper",
     },
+    "space-summary": { mode: "off" },
     voice: { mode: "service", pluginId: "gone-plugin", serviceId: "gone" },
   },
   services: [
@@ -24,7 +25,7 @@ const VIEW: SystemAiServicesResponse = {
       id: "codex",
       displayName: "Codex",
       pluginId: "provider-codex",
-      tasks: ["thread-title", "commit-message", "voice"],
+      tasks: ["thread-title", "commit-message", "space-summary", "voice"],
       automaticRank: 2,
       status: { ready: false, message: "Run `codex login` to sign in" },
     },
@@ -32,7 +33,7 @@ const VIEW: SystemAiServicesResponse = {
       id: "bb",
       displayName: "bb cloud",
       pluginId: "bb-ai",
-      tasks: ["thread-title", "commit-message"],
+      tasks: ["thread-title", "commit-message", "space-summary"],
       automaticRank: 0,
       status: { ready: true },
     },
@@ -119,6 +120,38 @@ describe("AiServicesSettingsSection", () => {
       screen.getByRole("button", { name: "Voice input" }).textContent,
     ).toContain("Unavailable plugin");
     expect(screen.getByText(/Using bb cloud\./u)).toBeTruthy();
+  });
+
+  it("lists Space summaries and saves a service picked for it", async () => {
+    const requests = stubFetch();
+    const { wrapper } = createQueryClientTestHarness();
+    render(<AiServicesSettingsSection />, { wrapper });
+
+    const trigger = await screen.findByRole("button", {
+      name: "Space summaries",
+    });
+    await vi.waitFor(() => expect(trigger.textContent).toContain("Off"));
+    expect(
+      screen.getByText(
+        "Summarize each Space thread after a turn so other threads in the Space see what it did. Sends the thread's final reply to the selected service, one call per finished turn.",
+      ),
+    ).toBeTruthy();
+    fireEvent.pointerDown(trigger, { button: 0 });
+    expect(
+      await screen.findByRole("menuitem", { name: /^bb cloud/u }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /^OpenRouter/u })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^bb cloud/u }));
+
+    await vi.waitFor(() => {
+      const put = requests.find(
+        (request) => request.url === "/api/v1/system/ai-services/selection",
+      );
+      expect(JSON.parse(put?.body ?? "null")).toEqual({
+        task: "space-summary",
+        selection: { mode: "service", pluginId: "bb-ai", serviceId: "bb" },
+      });
+    });
   });
 
   it("offers only services that handle the task and saves the choice", async () => {

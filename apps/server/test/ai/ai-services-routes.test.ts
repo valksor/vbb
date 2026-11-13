@@ -176,6 +176,7 @@ describe("AI services routes", () => {
       expect(getAiServiceSelections(harness.db)).toEqual({
         "thread-title": { mode: "automatic" },
         "commit-message": { mode: "automatic" },
+        "space-summary": { mode: "automatic" },
         voice: { mode: "automatic" },
       });
     });
@@ -204,6 +205,32 @@ describe("AI services routes", () => {
       });
       expect(text.completeCalls).toHaveLength(1);
       expect(text.completeCalls[0]?.prompt).toContain("dark mode toggle");
+    });
+  });
+
+  it("lists space-summary for text services and runs its sample as a summary", async () => {
+    await withTestHarness({}, async (harness) => {
+      const { text } = registerServices(harness);
+      const view = systemAiServicesResponseSchema.parse(
+        await readJson(
+          await harness.app.request("/api/v1/system/ai-services"),
+        ),
+      );
+      expect(view.selections["space-summary"]).toEqual({ mode: "automatic" });
+      expect(
+        view.services.find((service) => service.id === "helper")?.tasks,
+      ).toContain("space-summary");
+      expect(
+        view.services.find((service) => service.id === "listener")?.tasks,
+      ).not.toContain("space-summary");
+
+      const response = await postTest(harness, { task: "space-summary" });
+
+      expect(response.status).toBe(200);
+      expect(
+        testAiServiceResponseSchema.parse(await readJson(response)),
+      ).toMatchObject({ ok: true, serviceId: "helper" });
+      expect(text.completeCalls[0]?.prompt).toContain("Final reply:");
     });
   });
 

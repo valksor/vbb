@@ -62,6 +62,7 @@ import {
   type ThreadLifecycleOutcome,
 } from "../services/threads/lifecycle/run.js";
 import { finishThreadLifecycle } from "../services/threads/lifecycle/finish.js";
+import { scheduleSpaceThreadSummaryAfterTurn } from "../services/spaces/space-summary.fork.js";
 import { deferAfterResponse } from "../services/lib/response-deferral.js";
 import { runtimeErrorLogFields } from "../services/lib/error-log-fields.js";
 import { dropSettledThreadSessionOptionSelections } from "../services/threads/thread-session-options.js";
@@ -445,6 +446,9 @@ async function applyEventEffects(
         });
         const idle =
           ended.disposition === "applied" && outcome.thread?.status === "idle";
+        if (idle) {
+          scheduleSpaceThreadSummaryAfterTurn(deps, entry.threadId);
+        }
         const idleFollowUp = idle
           ? idleFollowUpForTurnEnd(plan, {
               status: event.status,

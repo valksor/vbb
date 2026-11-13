@@ -62,6 +62,23 @@ What every thread in a Space receives:
   memories) is shared with every thread in the Space, whatever its project or
   provider. Put nothing in a Space that a thread in it should not see.
 
+Summaries:
+
+  After each turn of a thread in a Space, bb makes one model call that writes a
+  summary of the thread's latest result. The call sends the thread title and
+  the text of the final assistant reply (at most 8000 characters), never tool
+  output, to the AI service chosen for the `space-summary` task. That is one
+  model call per finished turn. The call is skipped when the thread has no
+  final reply or when the title and reply are the same as for the stored
+  summary. Other threads in the Space receive the summary through the section
+  above, and `bb space show` lists it. Summaries are labelled model-generated,
+  and a thread's summary is deleted when the thread leaves the Space or the
+  Space is deleted.
+
+  Turn summaries off with `bb settings ai-services set space-summary off`, or
+  in Settings → AI services. `bb settings ai-services set space-summary
+  <automatic|service-id>` turns them on or picks the service.
+
 Who can edit the brief:
 
   The user and agents in the Space. An edit made from a thread (`bb space

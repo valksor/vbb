@@ -60,8 +60,8 @@ Settings stored server-side apply to every window and survive restarts.
 
 bb settings show
 bb settings ai-services
-bb settings ai-services set <thread-title|commit-message|voice> <automatic|off|service-id> [--plugin <plugin-id>]
-bb settings ai-services test <thread-title|commit-message>
+bb settings ai-services set <thread-title|commit-message|space-summary|voice> <automatic|off|service-id> [--plugin <plugin-id>]
+bb settings ai-services test <thread-title|commit-message|space-summary>
 bb settings general <key> <value>
 bb settings replay-onboarding
 bb settings completed-turns [provider-id] [collapse|flat|default]

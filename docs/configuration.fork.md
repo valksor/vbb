@@ -320,3 +320,18 @@ Once cold storage has moved any history, do not open this data directory with an
 older vbb build or with bb Local. They do not know migrations 0160-0163, so they
 show cold threads as having no history, without an error. Restore a
 pre-activation `.db` backup only with this version or newer.
+
+## Space summaries
+
+The AI task `space-summary` (default `automatic`) writes the summaries that
+other threads in a Space read. After each turn of a thread that is in a Space,
+bb sends the thread title and its final assistant reply, at most 8000
+characters and never tool output, to the selected AI service in one call. It
+keeps the answer, at most 600 characters, as the thread's summary. A summary is
+not rewritten when the title and reply are unchanged. The call is skipped
+for threads outside a Space and for turns without a final reply.
+
+Turn it off in Settings → AI services or with
+`bb settings ai-services set space-summary off`. With it off, no call is made
+and no summary is stored. A summary is deleted when its thread leaves the Space
+or the Space is deleted. See `bb guide spaces`.

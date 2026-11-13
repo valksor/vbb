@@ -55,12 +55,15 @@ export {
 export {
   createSpace,
   deleteSpace,
+  getLatestTurnCompletedSequence,
   getSpaceById,
+  getSpaceThreadSummaryState,
   listSpaces,
   listSpaceThreadSummaries,
   listSpaceThreads,
   normalizeSpaceName,
   updateSpace,
+  upsertSpaceThreadSummary,
   type CreateSpaceInput,
   type CreateSpaceResult,
   type DeleteSpaceInput,
@@ -70,4 +73,5 @@ export {
   type SpaceThreadRow,
   type UpdateSpaceInput,
   type UpdateSpaceResult,
+  type UpsertSpaceThreadSummaryInput,
 } from "./spaces.fork.js";

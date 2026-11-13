@@ -510,6 +510,7 @@ describe("vbb settings commands", () => {
           pluginId: "my-openrouter",
           serviceId: "helper",
         },
+        "space-summary": { mode: "automatic" },
         voice: { mode: "off" },
       },
       services: [
@@ -517,7 +518,7 @@ describe("vbb settings commands", () => {
           id: "codex",
           displayName: "Codex",
           pluginId: "provider-codex",
-          tasks: ["thread-title", "commit-message", "voice"],
+          tasks: ["thread-title", "commit-message", "space-summary", "voice"],
           automaticRank: 0,
           status: { ready: false, message: "Run `codex login`" },
         },
@@ -525,7 +526,7 @@ describe("vbb settings commands", () => {
           id: "helper",
           displayName: "OpenRouter",
           pluginId: "my-openrouter",
-          tasks: ["thread-title", "commit-message"],
+          tasks: ["thread-title", "commit-message", "space-summary"],
           automaticRank: null,
           status: { ready: true },
         },
@@ -573,9 +574,10 @@ describe("vbb settings commands", () => {
       const lines = collectLogLines(vi.mocked(console.log));
       expect(lines[0]).toBe("thread-title    Automatic (nothing ready)");
       expect(lines[1]).toBe("commit-message  OpenRouter");
-      expect(lines[2]).toBe("voice           Off");
+      expect(lines[2]).toBe("space-summary   Automatic (nothing ready)");
+      expect(lines[3]).toBe("voice           Off");
       expect(lines).toContain(
-        "  codex  Codex  plugin provider-codex  [thread-title, commit-message, voice]  Automatic #1  not ready: Run `codex login`",
+        "  codex  Codex  plugin provider-codex  [thread-title, commit-message, space-summary, voice]  Automatic #1  not ready: Run `codex login`",
       );
       expect(lines).toContain(
         "  helper  Other helper  plugin other-plugin  [thread-title, commit-message]  ready",
@@ -594,6 +596,10 @@ describe("vbb settings commands", () => {
         register,
       );
       await runCommand(
+        ["settings", "ai-services", "set", "space-summary", "off"],
+        register,
+      );
+      await runCommand(
         [
           "settings",
           "ai-services",
@@ -609,6 +615,7 @@ describe("vbb settings commands", () => {
       expect(put.mock.calls.map(([request]) => request.json)).toEqual([
         { task: "voice", selection: { mode: "automatic" } },
         { task: "thread-title", selection: { mode: "off" } },
+        { task: "space-summary", selection: { mode: "off" } },
         {
           task: "commit-message",
           selection: {
@@ -658,7 +665,7 @@ describe("vbb settings commands", () => {
       ).rejects.toThrow("process.exit:1");
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining(
-          "Unknown task 'subtitles'. Tasks: thread-title, commit-message, voice",
+          "Unknown task 'subtitles'. Tasks: thread-title, commit-message, space-summary, voice",
         ),
       );
       expect(put).not.toHaveBeenCalled();
@@ -714,7 +721,7 @@ describe("vbb settings commands", () => {
       ).rejects.toThrow("process.exit:1");
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining(
-          "Unknown task 'voice'. Testable tasks: thread-title, commit-message",
+          "Unknown task 'voice'. Testable tasks: thread-title, commit-message, space-summary",
         ),
       );
     });

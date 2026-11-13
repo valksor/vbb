@@ -19,6 +19,11 @@ import {
   sanitizeGeneratedCommitMessage,
 } from "./commit-message.js";
 import { sanitizeGeneratedTitle } from "../threads/title-generation.js";
+import {
+  acceptSpaceSummary,
+  buildSpaceSummaryInput,
+  buildSpaceSummaryPrompt,
+} from "../spaces/space-summary.fork.js";
 
 type AiServicesViewDeps = Pick<
   LoggedWorkSessionDeps,
@@ -47,6 +52,12 @@ const SAMPLE_COMMIT = {
     "+}",
   ].join("\n"),
 };
+
+const SAMPLE_SPACE_SUMMARY = buildSpaceSummaryInput({
+  title: "Add a dark mode toggle to settings",
+  finalOutput:
+    "I added a dark mode toggle to the settings page. It stores each user's choice and applies it on every device. The existing theme tests pass.",
+});
 
 export async function buildAiServicesView(
   deps: AiServicesViewDeps,
@@ -103,6 +114,12 @@ function sampleFor(task: AiTextTask): {
     return {
       prompt: buildCommitMessagePrompt(SAMPLE_COMMIT),
       sanitize: sanitizeGeneratedCommitMessage,
+    };
+  }
+  if (task === "space-summary") {
+    return {
+      prompt: buildSpaceSummaryPrompt(SAMPLE_SPACE_SUMMARY.text),
+      sanitize: acceptSpaceSummary,
     };
   }
   const prompt = buildThreadTitlePrompt(SAMPLE_TITLE_INPUT);

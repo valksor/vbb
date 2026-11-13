@@ -2342,7 +2342,7 @@ export interface BbPluginApi {
   readonly hosts: PluginHosts;
   /**
    * AI services this plugin offers for bb's helper tasks: thread titles,
-   * commit messages, and voice input.
+   * commit messages, Space summaries, and voice input.
    */
   readonly experimental_aiServices: PluginAiServices;
   /**

@@ -6,7 +6,14 @@ import type {
 } from "../connection.js";
 import { createSpaceId } from "../ids.js";
 import type { DbNotifier } from "../notifier.js";
-import { projects, spaces, spaceThreadSummaries, threads } from "../schema.js";
+import {
+  events,
+  projects,
+  spaces,
+  spaceThreadSummaries,
+  threads,
+} from "../schema.js";
+import { isSqliteForeignKeyConstraint } from "../sqlite-errors.js";
 import { notifyThreadSectionListChanged } from "./thread-sections.js";
 
 type SpaceWriteConnection = DbConnection | DbTransaction;
@@ -264,4 +271,71 @@ export function listSpaceThreadSummaries(
   return options.limit === undefined
     ? query.all()
     : query.limit(options.limit).all();
+}
+
+export interface UpsertSpaceThreadSummaryInput {
+  threadId: string;
+  expectedSpaceId: string;
+  summary: string;
+  sourceTurnSeq: number;
+  outputHash: string;
+}
+
+export function getSpaceThreadSummaryState(
+  db: DbQueryConnection,
+  threadId: string,
+): { outputHash: string; sourceTurnSeq: number } | null {
+  return (
+    db
+      .select({
+        outputHash: spaceThreadSummaries.outputHash,
+        sourceTurnSeq: spaceThreadSummaries.sourceTurnSeq,
+      })
+      .from(spaceThreadSummaries)
+      .where(eq(spaceThreadSummaries.threadId, threadId))
+      .get() ?? null
+  );
+}
+
+export function getLatestTurnCompletedSequence(
+  db: DbQueryConnection,
+  threadId: string,
+): number | null {
+  const row = db
+    .select({ sequence: sql<number>`max(${events.sequence})` })
+    .from(events)
+    .where(and(eq(events.threadId, threadId), eq(events.type, "turn/completed")))
+    .get();
+  return row?.sequence ?? null;
+}
+
+export function upsertSpaceThreadSummary(
+  db: DbConnection,
+  input: UpsertSpaceThreadSummaryInput,
+): boolean {
+  try {
+    const result = db.run(sql`
+      INSERT INTO ${spaceThreadSummaries}
+        (thread_id, summary, source_turn_seq, output_hash, updated_at)
+      SELECT ${input.threadId}, ${input.summary}, ${input.sourceTurnSeq},
+        ${input.outputHash}, ${Date.now()}
+      WHERE EXISTS (
+        SELECT 1 FROM ${threads}
+        WHERE ${threads.id} = ${input.threadId}
+          AND ${threads.spaceId} = ${input.expectedSpaceId}
+      )
+      ON CONFLICT (thread_id) DO UPDATE SET
+        summary = excluded.summary,
+        source_turn_seq = excluded.source_turn_seq,
+        output_hash = excluded.output_hash,
+        updated_at = excluded.updated_at
+      WHERE excluded.source_turn_seq > ${spaceThreadSummaries.sourceTurnSeq}
+    `);
+    return result.changes > 0;
+  } catch (error) {
+    if (error instanceof Error && isSqliteForeignKeyConstraint(error)) {
+      return false;
+    }
+    throw error;
+  }
 }
