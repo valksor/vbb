@@ -21,6 +21,15 @@ export async function resolveSpaceReference(
     (space) => space.name.toLowerCase() === value.toLowerCase(),
   );
   if (byFoldedName.length === 1) return byFoldedName[0]!;
+  if (byFoldedName.length > 1) {
+    throw new CliUsageError({
+      code: "space_ambiguous",
+      hint: null,
+      message: `Space name "${value}" is ambiguous; use one of: ${byFoldedName
+        .map((space) => `${space.id} (${space.name})`)
+        .join(", ")}`,
+    });
+  }
   throw new CliUsageError({
     code: "space_not_found",
     hint: `Run \`${BRAND_CLI} space list\` to see the Spaces.`,

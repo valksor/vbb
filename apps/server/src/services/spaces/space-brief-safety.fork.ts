@@ -1,5 +1,13 @@
+export const INVISIBLE_CONTROL_CHARACTER_CLASS =
+  "[\\u200b-\\u200f\\u202a-\\u202e\\u2060\\ufeff]";
+
+const INVISIBLE_CONTROL_CHARACTERS = new RegExp(
+  INVISIBLE_CONTROL_CHARACTER_CLASS,
+  "u",
+);
+
 export function unsafeSpaceBriefReason(value: string): string | null {
-  if (/[​-‏‪-‮⁠﻿]/u.test(value)) {
+  if (INVISIBLE_CONTROL_CHARACTERS.test(value)) {
     return "contains invisible or bidirectional control characters";
   }
   if (/<\/?\s*(system|developer|assistant|tool)(?:\s|>)/iu.test(value)) {

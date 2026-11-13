@@ -29,6 +29,7 @@ export function assertNotSameProviderPathClaim(
     claim !== null &&
     claim.ownerThreadId !== null &&
     claim.teardownStatus === null &&
+    (claim.status === "creating" || claim.status === "provisioning") &&
     claim.environmentProviderId === args.providerId &&
     claim.environmentProviderPluginId === args.pluginId
   ) {

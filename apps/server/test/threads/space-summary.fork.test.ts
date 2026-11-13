@@ -151,6 +151,31 @@ describe("Space thread summaries", () => {
     });
   });
 
+  it("makes no AI call and stores no row for a hidden thread", async () => {
+    await withTestHarness(async (harness) => {
+      const fake = registerFakeAiService(harness.deps.aiServices);
+      const space = seedSpace(harness, "Alpha");
+      const thread = setupSpaceThread(harness, space.id);
+      updateThread(harness.db, noopNotifier, thread.id, {
+        visibility: "hidden",
+      });
+
+      const sequence = completeTurn(harness, {
+        threadId: thread.id,
+        turnId: "turn-1",
+        text: "Shipped it.",
+      });
+      await runSpaceThreadSummary(harness.deps, {
+        threadId: thread.id,
+        sourceTurnSeq: sequence,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(fake.completeCalls).toEqual([]);
+      expect(readSummary(harness, thread.id)).toBeNull();
+    });
+  });
+
   it("writes the summary, turn sequence and hash when the thread goes idle", async () => {
     await withTestHarness(async (harness) => {
       const fake = registerFakeAiService(harness.deps.aiServices, {

@@ -317,6 +317,45 @@ describe("vbb space delete", () => {
     ]);
   });
 
+  it("fails and lists the candidates when a name matches several Spaces only by case", async () => {
+    const del = vi.fn();
+    stubServerApi({
+      "v1.spaces.$get": vi.fn(async () => [
+        makeSpace({ id: "spc_one", name: "Alpha" }),
+        makeSpace({ id: "spc_two", name: "ALPHA" }),
+      ]),
+      "v1.spaces.$delete": del,
+    });
+
+    await expect(
+      runCommand(["space", "delete", "alpha"], registerSpace),
+    ).rejects.toThrow("process.exit:1");
+
+    expect(errors().join("\n")).toContain(
+      'Space name "alpha" is ambiguous; use one of: spc_one (Alpha), spc_two (ALPHA)',
+    );
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it("prefers an exact name over a case-folded match", async () => {
+    const del = vi.fn(async () => ({
+      id: "spc_two",
+      directory: "/data/spaces/spc_two",
+      updatedThreadCount: 0,
+    }));
+    stubServerApi({
+      "v1.spaces.$get": vi.fn(async () => [
+        makeSpace({ id: "spc_one", name: "Alpha" }),
+        makeSpace({ id: "spc_two", name: "alpha" }),
+      ]),
+      "v1.spaces.$delete": del,
+    });
+
+    await runCommand(["space", "delete", "alpha"], registerSpace);
+
+    expect(del).toHaveBeenCalledWith({ json: { id: "spc_two" } });
+  });
+
   it("fails with a hint for an unknown Space", async () => {
     stubServerApi({ "v1.spaces.$get": vi.fn(async () => [makeSpace()]) });
     await expect(

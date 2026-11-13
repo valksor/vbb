@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type {
   DbConnection,
   DbQueryConnection,
@@ -16,13 +16,17 @@ import {
 import { isSqliteForeignKeyConstraint } from "../sqlite-errors.js";
 import { notifyThreadSectionListChanged } from "./thread-sections.js";
 
+export { createSpaceId };
+
 type SpaceWriteConnection = DbConnection | DbTransaction;
 
 export type SpaceRow = typeof spaces.$inferSelect;
 
 export interface CreateSpaceInput {
+  id?: string;
   name: string;
   brief?: string;
+  briefUpdatedBy?: string | null;
 }
 
 export interface UpdateSpaceInput {
@@ -30,6 +34,13 @@ export interface UpdateSpaceInput {
   name?: string;
   brief?: string;
   briefUpdatedBy?: string | null;
+}
+
+export interface ThreadFamilyMember {
+  id: string;
+  projectId: string;
+  environmentId: string | null;
+  spaceId: string | null;
 }
 
 export interface DeleteSpaceInput {
@@ -93,7 +104,7 @@ export function getSpaceById(
   return db.select().from(spaces).where(eq(spaces.id, id)).get() ?? null;
 }
 
-function getSpaceByName(
+export function getSpaceByName(
   db: DbQueryConnection,
   name: string,
 ): SpaceRow | null {
@@ -117,10 +128,10 @@ export function createSpace(
   const space = db
     .insert(spaces)
     .values({
-      id: createSpaceId(),
+      id: input.id ?? createSpaceId(),
       name,
       brief: input.brief ?? "",
-      briefUpdatedBy: null,
+      briefUpdatedBy: input.briefUpdatedBy ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -171,6 +182,58 @@ export function updateSpace(
     },
     { behavior: "immediate" },
   );
+}
+
+export function listThreadFamily(
+  db: DbQueryConnection,
+  rootId: string,
+): ThreadFamilyMember[] {
+  return db.all<ThreadFamilyMember>(sql`
+    WITH RECURSIVE family(id) AS (
+      SELECT id FROM threads WHERE id = ${rootId} AND deleted_at IS NULL
+      UNION
+      SELECT t.id FROM threads t JOIN family ON t.parent_thread_id = family.id
+      WHERE t.deleted_at IS NULL
+    )
+    SELECT t.id AS id, t.project_id AS projectId,
+      t.environment_id AS environmentId, t.space_id AS spaceId
+    FROM threads t JOIN family ON t.id = family.id
+    ORDER BY t.id = ${rootId} DESC, t.id
+  `);
+}
+
+export function moveThreadFamilyToSpace(
+  db: DbConnection,
+  notifier: DbNotifier,
+  rootId: string,
+  spaceId: string | null,
+): ThreadFamilyMember[] {
+  const changed = db.transaction(
+    (tx) => {
+      const members = listThreadFamily(tx, rootId).filter(
+        (member) => member.spaceId !== spaceId,
+      );
+      const ids = members.map((member) => member.id);
+      if (ids.length === 0) {
+        return members;
+      }
+      tx.update(threads)
+        .set({ spaceId, updatedAt: Date.now() })
+        .where(inArray(threads.id, ids))
+        .run();
+      tx.delete(spaceThreadSummaries)
+        .where(inArray(spaceThreadSummaries.threadId, ids))
+        .run();
+      return members;
+    },
+    { behavior: "immediate" },
+  );
+  for (const member of changed) {
+    notifier.notifyThread(member.id, ["title-changed"], {
+      projectId: member.projectId,
+    });
+  }
+  return changed;
 }
 
 export function deleteSpace(
@@ -233,6 +296,7 @@ export function listSpaceThreads(
     .where(
       and(
         eq(threads.spaceId, spaceId),
+        eq(threads.visibility, "visible"),
         isNull(threads.deletedAt),
         options.excludeThreadId === undefined
           ? undefined
@@ -261,6 +325,7 @@ export function listSpaceThreadSummaries(
     .where(
       and(
         eq(threads.spaceId, spaceId),
+        eq(threads.visibility, "visible"),
         isNull(threads.deletedAt),
         options.excludeThreadId === undefined
           ? undefined

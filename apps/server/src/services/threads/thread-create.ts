@@ -739,13 +739,20 @@ export async function createThreadFromRequest(
     sourceThreadId: _requestedSourceThreadId,
     ...requestRest
   } = requestInput;
-  const requestedEnvironment = await resolveCreateThreadEnvironment(deps, {
-    parentThread:
-      forkSourceEnvironmentId !== undefined
-        ? null
-        : (sourceThread ?? parentThread),
+  const requestedEnvironment = resolveSpaceDefaultEnvironment(deps, {
+    environment: await resolveCreateThreadEnvironment(deps, {
+      parentThread:
+        forkSourceEnvironmentId !== undefined
+          ? null
+          : (sourceThread ?? parentThread),
+      projectId: requestInput.projectId,
+      requestedEnvironment: requestInput.environment,
+    }),
+    parentThread,
     projectId: requestInput.projectId,
     requestedEnvironment: requestInput.environment,
+    requestedSpaceId: requestInput.spaceId,
+    sourceThread,
   });
   if (
     requestedEnvironment.type === "provider" &&
@@ -934,4 +941,7 @@ export async function createThreadFromRequest(
   return thread;
 }
 import { validateBranchPromotionPlacement } from "./thread-environment-branch.fork.js";
-import { forkCreateRequestFields } from "./thread-create.fork.js";
+import {
+  forkCreateRequestFields,
+  resolveSpaceDefaultEnvironment,
+} from "./thread-create.fork.js";

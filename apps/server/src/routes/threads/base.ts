@@ -14,6 +14,7 @@ import {
   listThreadMentionRowsByIds,
   listThreadsWithPendingInteractionState,
   markThreadDeleted,
+  moveThreadFamilyToSpace,
   listThreadDeletionTree,
   listPluginThreadMetadata,
   listThreadAncestors,
@@ -65,7 +66,7 @@ import {
 } from "../../services/threads/thread-lifecycle.js";
 import { createThreadFromRequest } from "../../services/threads/thread-create.js";
 import {
-  assertThreadSpaceUpdateAllowed,
+  assertThreadFamilySpaceUpdateAllowed,
   requireSpaceForThread,
 } from "../../services/threads/thread-space-update.fork.js";
 import { createThreadForkFromRequest } from "../../services/threads/thread-fork.js";
@@ -452,7 +453,7 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   patch(routes.update, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     if (payload.spaceId !== undefined) {
-      assertThreadSpaceUpdateAllowed(deps, thread, payload.spaceId);
+      assertThreadFamilySpaceUpdateAllowed(deps, thread, payload.spaceId);
     }
     if (payload.parentThreadId) {
       assertValidParentThread(deps, {
@@ -497,8 +498,8 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
       metadataUpdate.sectionId =
         getThread(deps.db, thread.parentThreadId)?.sectionId ?? null;
     }
-    if (payload.spaceId !== undefined) {
-      metadataUpdate.spaceId = payload.spaceId;
+    if (payload.spaceId !== undefined && payload.spaceId !== thread.spaceId) {
+      moveThreadFamilyToSpace(deps.db, deps.hub, thread.id, payload.spaceId);
     }
     if ("parentThreadId" in payload) {
       metadataUpdate.parentThreadId = payload.parentThreadId;

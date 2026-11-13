@@ -220,6 +220,7 @@ describe("space-workspace environment", () => {
       harness: TestAppHarness,
       hostId: string,
       spaceId: string,
+      status: "creating" | "provisioning" = "provisioning",
     ) {
       const holder = seedThread(harness.deps, {
         projectId: PERSONAL_PROJECT_ID,
@@ -230,7 +231,7 @@ describe("space-workspace environment", () => {
         hostId,
         projectId: PERSONAL_PROJECT_ID,
         path: spacePath(spaceId),
-        status: "provisioning",
+        status,
         environmentProviderId: PROVIDER_ID,
         environmentProviderPluginId: PLUGIN_ID,
         isGitRepo: false,
@@ -295,6 +296,31 @@ describe("space-workspace environment", () => {
         expect(
           liveSpaceEnvironments(harness, host.id).map((row) => row.id),
         ).toEqual([held.id]);
+      });
+    });
+
+    it("also waits while the holder is still creating", async () => {
+      await withTestHarness(async (harness) => {
+        const { host } = seedHostSession(harness.deps, {
+          id: "host-space-creating",
+        });
+        ensurePersonalProject(harness.db);
+        const space = seedSpace(harness, "HolderCreating");
+        await installSpacePlugin();
+        await holdClaim(harness, host.id, space.id, "creating");
+
+        const second = await startSpaceThread(harness, {
+          hostId: host.id,
+          spaceId: space.id,
+          prompt: "second",
+        });
+
+        await vi.waitFor(() => {
+          expect(
+            getPreparingEnvironment(harness.db, second.id)?.statusMessage,
+          ).toBe(WAITING_FOR_PATH_PROVISIONING_MESSAGE);
+        });
+        expect(getThread(harness.db, second.id)?.status).toBe("starting");
       });
     });
 
@@ -369,9 +395,15 @@ describe("space-workspace environment", () => {
       claim: { environmentProviderId: PROVIDER_ID, pluginId: PLUGIN_ID },
       teardownStatus: "running" as const,
     },
+    {
+      name: "the same provider and path in the error status with a stale claim",
+      claim: { environmentProviderId: PROVIDER_ID, pluginId: PLUGIN_ID },
+      teardownStatus: null,
+      holderStatus: "error" as const,
+    },
   ])(
     "still fails when the path claim is held by $name",
-    async ({ claim, teardownStatus }) => {
+    async ({ claim, teardownStatus, holderStatus }) => {
       await withTestHarness(async (harness) => {
         const { host } = seedHostSession(harness.deps, {
           id: "host-space-foreign",
@@ -387,7 +419,7 @@ describe("space-workspace environment", () => {
           hostId: host.id,
           projectId: PERSONAL_PROJECT_ID,
           path: null,
-          status: "provisioning",
+          status: holderStatus ?? "provisioning",
           environmentProviderId: claim.environmentProviderId,
           environmentProviderPluginId: claim.pluginId,
           isGitRepo: false,

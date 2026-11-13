@@ -68,7 +68,13 @@ export async function runSpaceThreadSummary(
   args: ScheduleSpaceThreadSummaryArgs,
 ): Promise<void> {
   const thread = getThread(deps.db, args.threadId);
-  if (thread === null || thread.spaceId === null) return;
+  if (
+    thread === null ||
+    thread.spaceId === null ||
+    thread.visibility !== "visible"
+  ) {
+    return;
+  }
   const expectedSpaceId = thread.spaceId;
   const finalOutput = getLatestTurnFinalOutput(deps.db, args.threadId);
   if (finalOutput === null) return;

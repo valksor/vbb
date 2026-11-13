@@ -1,11 +1,14 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import {
   createSpace,
+  createSpaceId,
   deleteSpace,
   getSpaceById,
+  getSpaceByName,
   listSpaces,
   listSpaceThreads,
   listSpaceThreadSummaries,
+  normalizeSpaceName,
   updateSpace,
 } from "@bb/db";
 import {
@@ -76,16 +79,37 @@ export function registerSpaceRoutes(
   });
 
   post(routes.create, async (context, payload) => {
-    const result = createSpace(deps.db, deps.hub, {
-      name: payload.name,
-      ...(payload.brief === undefined ? {} : { brief: payload.brief }),
-    });
-    if (result.status === "duplicate") {
+    const source = resolveRequestSource(context, plugins.resolveRpcCaller);
+    const callerThreadId =
+      source.kind === "cli" ? source.callerThreadId : null;
+    const brief = payload.brief ?? "";
+    if (callerThreadId !== null && brief.trim().length > 0) {
+      const reason = unsafeSpaceBriefReason(brief.trim());
+      if (reason !== null) {
+        throw new ApiError(
+          400,
+          "invalid_request",
+          `Space brief ${reason}; the Space was not created`,
+        );
+      }
+    }
+    const name = normalizeSpaceName(payload.name);
+    if (name !== null && getSpaceByName(deps.db, name) !== null) {
       throwDuplicateSpaceName();
     }
-    await mkdir(serverSpaceDirectory(dataDir, result.space.id), {
-      recursive: true,
+    const id = createSpaceId();
+    const directory = serverSpaceDirectory(dataDir, id);
+    await mkdir(directory, { recursive: true });
+    const result = createSpace(deps.db, deps.hub, {
+      id,
+      name: payload.name,
+      ...(payload.brief === undefined ? {} : { brief: payload.brief }),
+      briefUpdatedBy: callerThreadId,
     });
+    if (result.status === "duplicate") {
+      await rm(directory, { recursive: true, force: true });
+      throwDuplicateSpaceName();
+    }
     return context.json(toSpaceResponse(dataDir, result.space), 201);
   });
 

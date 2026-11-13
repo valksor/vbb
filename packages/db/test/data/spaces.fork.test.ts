@@ -236,6 +236,31 @@ describe("Space data", () => {
   });
 });
 
+describe("Space membership", () => {
+  it("lists only visible threads and their summaries", () => {
+    const { db, project } = setup();
+    const space = requireCreated(db, "Visible only");
+    const make = (visibility: "visible" | "hidden") =>
+      createThread(db, noopNotifier, {
+        projectId: project.id,
+        providerId: "codex",
+        spaceId: space.id,
+        visibility,
+      });
+    const visible = make("visible");
+    const hidden = make("hidden");
+    addSummary(db, visible.id, 5);
+    addSummary(db, hidden.id, 9);
+
+    expect(listSpaceThreads(db, space.id).map((thread) => thread.id)).toEqual([
+      visible.id,
+    ]);
+    expect(
+      listSpaceThreadSummaries(db, space.id).map((row) => row.threadId),
+    ).toEqual([visible.id]);
+  });
+});
+
 describe("thread spaceId", () => {
   it("sets and clears spaceId through updateThread and deletes the summary row on change", () => {
     const { db, project } = setup();

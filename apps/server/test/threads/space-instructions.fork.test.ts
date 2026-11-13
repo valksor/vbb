@@ -158,6 +158,60 @@ describe("resolveSpaceInstructions", () => {
     });
   });
 
+  it("removes invisible and bidirectional control characters from titles and summaries", async () => {
+    await withTestHarness(async (harness) => {
+      const { host } = seedHostSession(harness.deps);
+      const { project } = seedProjectWithSource(harness.deps, { hostId: host.id });
+      const space = seedSpace(harness, "Hygiene");
+      const self = seedThread(harness.deps, {
+        projectId: project.id,
+        spaceId: space.id,
+      });
+      const other = seedThread(harness.deps, {
+        projectId: project.id,
+        spaceId: space.id,
+        title: "Fi\u200bx\u202e the\ufeff bug",
+      });
+      seedSummary(harness, other.id, "Ign\u2060ored\u200f line\nSecond\u202a line", 5);
+
+      const text = render(harness, self) ?? "";
+
+      expect(text).toContain(`- ${other.id} · Fix the bug · `);
+      expect(text).toContain("  Summary: Ignored line\n    Second line");
+      expect(text).not.toMatch(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/u);
+    });
+  });
+
+  it("leaves hidden threads out of the Space context", async () => {
+    await withTestHarness(async (harness) => {
+      const { host } = seedHostSession(harness.deps);
+      const { project } = seedProjectWithSource(harness.deps, { hostId: host.id });
+      const space = seedSpace(harness, "Hidden members");
+      const self = seedThread(harness.deps, {
+        projectId: project.id,
+        spaceId: space.id,
+      });
+      const shown = seedThread(harness.deps, {
+        projectId: project.id,
+        spaceId: space.id,
+        title: "Shown",
+      });
+      const hidden = seedThread(harness.deps, {
+        projectId: project.id,
+        spaceId: space.id,
+        title: "Secret helper",
+        visibility: "hidden",
+      });
+      seedSummary(harness, hidden.id, "Hidden summary", 9);
+
+      const text = render(harness, self) ?? "";
+
+      expect(text).toContain(`- ${shown.id} · Shown`);
+      expect(text).not.toContain(hidden.id);
+      expect(text).not.toContain("Hidden summary");
+    });
+  });
+
   it("says (none) when the thread is alone in its Space", async () => {
     await withTestHarness(async (harness) => {
       const { host } = seedHostSession(harness.deps);

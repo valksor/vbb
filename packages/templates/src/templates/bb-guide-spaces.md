@@ -30,15 +30,17 @@ Which Space a new thread gets:
   An explicit `--space` (SDK `spaceId`) wins, and the Space must exist.
   Otherwise a child thread (`--parent-thread`) takes its parent's Space, and a
   fork or handoff takes its source thread's Space. A thread with neither has
-  no Space. `bb thread update --space none` removes a thread from its Space.
-  `bb status` prints the Space of the current thread.
+  no Space. `bb thread update --space none` removes a thread from its Space,
+  except a thread without a project (see below). Moving a thread into or out
+  of a Space also moves all its child threads, and removes their stored
+  summaries. `bb status` prints the Space of the current thread.
 
 Threads without a project:
 
-  A thread that is in a Space and has no project uses the `space-workspace`
-  environment (`bb thread spawn --space <id> --environment-provider
-  space-workspace --environment-inputs '{"spaceId":"<id>"}'`). Its working
-  directory is
+  `bb thread spawn --space <id-or-name>` with no project runs in the Space
+  directory: bb gives the thread the `space-workspace` environment. An
+  explicit `--environment`, `--new-environment`, `--machine` or
+  `--environment-provider` is never replaced. The working directory is
   `<data dir>/spaces/<id>` on the thread's machine, where `<data dir>` is that
   machine's bb data directory. All project-less threads of the Space on one
   machine share that one directory and one environment. Removing the
@@ -93,9 +95,11 @@ Who can edit the brief:
 
 Threads without a project:
 
-  A thread with no project that works in its Space directory cannot move to
-  another Space, because its working directory belongs to the Space it started
-  in. Threads that belong to a project move freely.
+  A thread with no project that works in its Space directory can neither move
+  to another Space nor leave its Space, because its working directory belongs
+  to the Space it started in. The same rule applies to a move of a parent
+  thread: when any of its child threads is such a thread, the whole move is
+  refused and nothing changes. Threads that belong to a project move freely.
 
 Deleting a Space:
 

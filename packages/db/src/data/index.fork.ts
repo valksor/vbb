@@ -54,11 +54,15 @@ export {
 } from "./cold-storage-policy.fork.js";
 export {
   createSpace,
+  createSpaceId,
   deleteSpace,
   getLatestTurnCompletedSequence,
   getSpaceById,
+  getSpaceByName,
   getSpaceThreadSummaryState,
   listSpaces,
+  listThreadFamily,
+  moveThreadFamilyToSpace,
   listSpaceThreadSummaries,
   listSpaceThreads,
   normalizeSpaceName,
@@ -71,6 +75,7 @@ export {
   type SpaceRow,
   type SpaceSummaryRow,
   type SpaceThreadRow,
+  type ThreadFamilyMember,
   type UpdateSpaceInput,
   type UpdateSpaceResult,
   type UpsertSpaceThreadSummaryInput,

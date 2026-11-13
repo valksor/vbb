@@ -1,4 +1,4 @@
-import { getEnvironment, getSpaceById } from "@bb/db";
+import { getEnvironment, getSpaceById, listThreadFamily } from "@bb/db";
 import { PERSONAL_PROJECT_ID, type Thread } from "@bb/domain";
 import { ApiError } from "../../errors.js";
 import type { AppDeps } from "../../types.js";
@@ -12,10 +12,17 @@ export function requireSpaceForThread(
   }
 }
 
+function spaceChangeRefusal(spaceId: string | null): string {
+  return spaceId === null
+    ? "A thread without a project works in its Space directory and cannot leave its Space"
+    : "A thread without a project works in its Space directory and cannot move to another Space";
+}
+
 export function assertThreadSpaceUpdateAllowed(
   deps: Pick<AppDeps, "db">,
-  thread: Pick<Thread, "environmentId" | "projectId" | "spaceId">,
+  thread: Pick<Thread, "environmentId" | "id" | "projectId" | "spaceId">,
   spaceId: string | null,
+  requestedThreadId: string = thread.id,
 ): void {
   if (spaceId !== null) {
     requireSpaceForThread(deps, spaceId);
@@ -28,10 +35,29 @@ export function assertThreadSpaceUpdateAllowed(
       ? null
       : getEnvironment(deps.db, thread.environmentId);
   if (environment?.environmentProviderId === "space-workspace") {
+    const message = spaceChangeRefusal(spaceId);
     throw new ApiError(
       400,
       "invalid_request",
-      "A thread without a project works in its Space directory and cannot move to another Space",
+      thread.id === requestedThreadId
+        ? message
+        : `${message} (child thread ${thread.id})`,
     );
+  }
+}
+
+export function assertThreadFamilySpaceUpdateAllowed(
+  deps: Pick<AppDeps, "db">,
+  thread: Pick<Thread, "environmentId" | "id" | "projectId" | "spaceId">,
+  spaceId: string | null,
+): void {
+  assertThreadSpaceUpdateAllowed(deps, thread, spaceId);
+  if (spaceId === thread.spaceId) {
+    return;
+  }
+  for (const member of listThreadFamily(deps.db, thread.id)) {
+    if (member.id !== thread.id) {
+      assertThreadSpaceUpdateAllowed(deps, member, spaceId, thread.id);
+    }
   }
 }

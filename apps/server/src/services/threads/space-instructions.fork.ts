@@ -8,6 +8,7 @@ import {
 } from "@bb/db";
 import type { Thread } from "@bb/domain";
 import type { AppDeps } from "../../types.js";
+import { INVISIBLE_CONTROL_CHARACTER_CLASS } from "../spaces/space-brief-safety.fork.js";
 
 export const SPACE_INSTRUCTIONS_MAX_THREADS = 50;
 export const SPACE_INSTRUCTIONS_MAX_SUMMARIES = 20;
@@ -17,8 +18,14 @@ type SpaceInstructionsDeps = Pick<AppDeps, "db"> & {
   config: Pick<AppDeps["config"], "dataDir">;
 };
 
+const INVISIBLE_CONTROL_CHARACTERS = new RegExp(
+  INVISIBLE_CONTROL_CHARACTER_CLASS,
+  "gu",
+);
+
 function stripMarkers(value: string): string {
   return value
+    .replace(INVISIBLE_CONTROL_CHARACTERS, "")
     .replace(/^[ \t]*#+[ \t]*/gmu, "")
     .replace(/`{3,}|~{3,}/gu, "");
 }

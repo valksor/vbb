@@ -1,7 +1,12 @@
 import { getSpaceById, getThread } from "@bb/db";
-import type { Thread, ThreadWorktreePromotion } from "@bb/domain";
+import {
+  PERSONAL_PROJECT_ID,
+  type Thread,
+  type ThreadWorktreePromotion,
+} from "@bb/domain";
 import { ApiError } from "../../errors.js";
 import type { AppDeps } from "../../types.js";
+import { DEFAULT_ENVIRONMENT_PROVIDER_ID } from "../environments/environment-provider-ids.js";
 import type {
   CreateThreadEnvironment,
   ResolvedCreateThreadEnvironment,
@@ -26,6 +31,58 @@ function environmentSpaceId(
   return inputs.spaceId ?? null;
 }
 
+function inheritedSpaceId(
+  deps: Pick<AppDeps, "db">,
+  args: {
+    parentThreadId: string | null;
+    requestedSpaceId: string | undefined;
+    sourceThread: Pick<Thread, "spaceId"> | null;
+  },
+): string | null {
+  const parentSpaceId =
+    args.parentThreadId === null
+      ? null
+      : (getThread(deps.db, args.parentThreadId)?.spaceId ?? null);
+  return (
+    args.requestedSpaceId ?? parentSpaceId ?? args.sourceThread?.spaceId ?? null
+  );
+}
+
+export function resolveSpaceDefaultEnvironment(
+  deps: Pick<AppDeps, "db">,
+  args: {
+    environment: ResolvedCreateThreadEnvironment;
+    parentThread: { id: string } | null;
+    projectId: string;
+    requestedEnvironment: CreateThreadEnvironment;
+    requestedSpaceId: string | undefined;
+    sourceThread: Pick<Thread, "spaceId"> | null;
+  },
+): ResolvedCreateThreadEnvironment {
+  if (
+    args.projectId !== PERSONAL_PROJECT_ID ||
+    args.requestedEnvironment.type !== "project-default" ||
+    args.environment.type !== "provider" ||
+    args.environment.environmentProviderId !==
+      DEFAULT_ENVIRONMENT_PROVIDER_ID.personalWorkspace
+  ) {
+    return args.environment;
+  }
+  const spaceId = inheritedSpaceId(deps, {
+    parentThreadId: args.parentThread?.id ?? null,
+    requestedSpaceId: args.requestedSpaceId,
+    sourceThread: args.sourceThread,
+  });
+  if (spaceId === null) {
+    return args.environment;
+  }
+  return {
+    ...args.environment,
+    environmentProviderId: SPACE_WORKSPACE_PROVIDER_ID,
+    inputs: { spaceId },
+  };
+}
+
 function resolveCreateSpaceId(
   deps: Pick<AppDeps, "db">,
   args: {
@@ -40,15 +97,7 @@ function resolveCreateSpaceId(
       throw new ApiError(404, "space_not_found", "Space not found");
     }
   }
-  const parentSpaceId =
-    args.parentThreadId === null
-      ? null
-      : (getThread(deps.db, args.parentThreadId)?.spaceId ?? null);
-  const spaceId =
-    args.requestedSpaceId ??
-    parentSpaceId ??
-    args.sourceThread?.spaceId ??
-    null;
+  const spaceId = inheritedSpaceId(deps, args);
   const boundSpaceId = environmentSpaceId(args.environment);
   if (boundSpaceId !== undefined && boundSpaceId !== spaceId) {
     throw new ApiError(
