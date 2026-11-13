@@ -7,6 +7,9 @@ import {
   type MachineEnvironmentList,
 } from "./api/machine-environment.js";
 import {
+  mcpConfigUpdateSchema,
+  type McpConfigUpdate,
+  type McpConfigResponse,
   machineEnvironmentReplaceSchema,
   recordTelemetryEventRequestSchema,
   setAiServiceSelectionRequestSchema,
@@ -1993,6 +1996,18 @@ export const publicApiRoutes = {
   },
 
   system: {
+    mcpConfig: defineRoute({
+      path: "/system/mcp-config",
+      method: "get",
+      request: noRequest(),
+      response: jsonResponse<McpConfigResponse>(),
+    }),
+    updateMcpConfig: defineRoute({
+      path: "/system/mcp-config",
+      method: "put",
+      request: jsonRequest<EmptyInput, McpConfigUpdate>(mcpConfigUpdateSchema),
+      response: jsonResponse<McpConfigResponse>(),
+    }),
     setMachineEnvironmentVariable: defineRoute({
       path: "/settings/machine-environment",
       method: "post",
@@ -2330,7 +2345,4 @@ export type PublicApiSchema = ApiSchemaFromRouteDescriptors<
 >;
 
 export type PublicApiRoutes = Hono<{}, PublicApiSchema, "/">;
-import {
-  forkThreadRoutes,
-  forkTopLevelRoutes,
-} from "./public-api.fork.js";
+import { forkThreadRoutes, forkTopLevelRoutes } from "./public-api.fork.js";

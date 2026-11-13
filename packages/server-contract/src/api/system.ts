@@ -28,6 +28,25 @@ import {
   systemEnvironmentProviderSchema,
   systemEnvironmentProvidersResponseSchema,
 } from "./system-environment-providers.js";
+const mcpConfigRevisionSchema = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .nullable();
+export const mcpConfigResponseSchema = z
+  .object({
+    text: z.string(),
+    sha256: mcpConfigRevisionSchema,
+    validationError: z.string().nullable(),
+  })
+  .strict();
+export type McpConfigResponse = z.infer<typeof mcpConfigResponseSchema>;
+export const mcpConfigUpdateSchema = z
+  .object({
+    text: z.string(),
+    expectedSha256: mcpConfigRevisionSchema,
+  })
+  .strict();
+export type McpConfigUpdate = z.infer<typeof mcpConfigUpdateSchema>;
 export {
   systemEnvironmentProviderSchema,
   systemEnvironmentProvidersResponseSchema,

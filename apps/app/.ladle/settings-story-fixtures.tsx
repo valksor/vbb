@@ -11,6 +11,7 @@ import type {
 import type { ProviderCliStatusResponse } from "@bb/host-daemon-contract";
 import {
   coldStorageStatusQueryKey,
+  mcpConfigQueryKey,
   hostProviderCliStatusQueryKey,
   hostsQueryKey,
   machineEnvironmentQueryKey,
@@ -355,6 +356,11 @@ function createSettingsStoryQueryClient(
   queryClient.setQueryData(hostsQueryKey(), hosts);
   queryClient.setQueryData(hostsQueryKey(true), hosts);
   queryClient.setQueryData(systemConfigQueryKey(), systemConfig);
+  queryClient.setQueryData(mcpConfigQueryKey(), {
+    text: '{\n  "mcpServers": {}\n}\n',
+    sha256: null,
+    validationError: null,
+  });
   queryClient.setQueryData(systemProvidersQueryKey(), systemProviders);
   queryClient.setQueryData(systemVersionQueryKey(), systemVersion);
   queryClient.setQueryData(sidebarNavigationQueryKey(), sidebarNavigation);
@@ -420,6 +426,40 @@ export function SettingsStoryFixtures({
     queryClient.setQueryData(hostsQueryKey(true), hosts);
     queryClient.setQueryData(pluginListQueryKey(true), plugins);
   }, [hosts, plugins, queryClient]);
+  useEffect(() => {
+    const originalFetch = globalThis.fetch;
+    let config = {
+      text: '{\n  "mcpServers": {}\n}\n',
+      sha256: null as string | null,
+      validationError: null,
+    };
+    globalThis.fetch = async (input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      if (
+        new URL(url, window.location.origin).pathname ===
+        "/api/v1/system/mcp-config"
+      ) {
+        if (init?.method === "PUT") {
+          const body = JSON.parse(String(init.body)) as { text: string };
+          config = {
+            text: body.text,
+            sha256: "a".repeat(64),
+            validationError: null,
+          };
+        }
+        return Response.json(config);
+      }
+      return originalFetch(input, init);
+    };
+    return () => {
+      globalThis.fetch = originalFetch;
+    };
+  }, []);
   return (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );

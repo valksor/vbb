@@ -12,6 +12,7 @@ import {
   useClaudeCodePluginEnabled,
 } from "./claude-code-plugin.fork";
 import { ColdStorageSettings } from "./ColdStorageSettings.fork";
+import { McpSettings } from "./McpSettings.fork";
 import { QuickRepliesSetting } from "./QuickRepliesSetting";
 import { getSettingsSectionRoutePath } from "./settings-sections";
 
@@ -86,6 +87,7 @@ export function ValksorSettingsSection(props: ValksorSettingsSectionProps) {
       <SettingsSection title="Composer">
         <QuickRepliesSetting />
       </SettingsSection>
+      <McpSettings />
       <TerminalGroup {...props} />
       <ColdStorageSettings />
       <ClaudeCodeGroup />

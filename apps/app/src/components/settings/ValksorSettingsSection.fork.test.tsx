@@ -7,6 +7,7 @@ import type { InstalledPlugin } from "@bb/server-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   coldStorageStatusQueryKey,
+  mcpConfigQueryKey,
   pluginListQueryKey,
 } from "@/hooks/queries/query-keys";
 import { makeInstalledPlugin } from "@/test/fixtures/plugins";
@@ -81,6 +82,11 @@ function renderValksor({
     queries: { staleTime: Infinity },
   });
   harness.queryClient.setQueryData(pluginListQueryKey(true), plugins);
+  harness.queryClient.setQueryData(mcpConfigQueryKey(), {
+    text: '{"mcpServers":{}}',
+    sha256: null,
+    validationError: null,
+  });
   harness.queryClient.setQueryData(
     coldStorageStatusQueryKey(),
     COLD_STORAGE_STATUS,
@@ -114,6 +120,7 @@ describe("ValksorSettingsSection", () => {
     renderValksor({});
 
     expect(screen.getByText("Quick replies")).not.toBeNull();
+    expect(screen.getByText("MCP servers")).not.toBeNull();
     expect(
       screen.getByText("Move archived history to cold storage"),
     ).not.toBeNull();

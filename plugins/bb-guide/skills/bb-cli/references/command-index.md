@@ -26,6 +26,9 @@ This index lists every command path that the core CLI registers, including alias
 ## settings
 
 - `bb settings`
+- `bb settings mcp`
+- `bb settings mcp show`
+- `bb settings mcp set`
 - `bb settings show`
 - `bb settings mobile-app`
 - `bb settings ai-services`

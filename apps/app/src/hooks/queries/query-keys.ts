@@ -57,6 +57,7 @@ const SYSTEM_PROVIDERS_QUERY_KEY = "systemProviders";
 const SYSTEM_MACHINE_PROVIDERS_QUERY_KEY = "systemMachineProviders";
 const MACHINE_ENVIRONMENT_QUERY_KEY = "machine-environment";
 const SYSTEM_CONFIG_QUERY_KEY = "systemConfig";
+const MCP_CONFIG_QUERY_KEY = "mcpConfig";
 const SYSTEM_AI_SERVICES_QUERY_KEY = "systemAiServices";
 const COLD_STORAGE_QUERY_KEY = "coldStorage";
 const UI_PREFERENCES_QUERY_KEY = "uiPreferences";
@@ -420,6 +421,7 @@ type AllMachineEnvironmentQueryKeyPrefix = readonly [
   typeof MACHINE_ENVIRONMENT_QUERY_KEY,
 ];
 type SystemConfigQueryKey = readonly [typeof SYSTEM_CONFIG_QUERY_KEY];
+type McpConfigQueryKey = readonly [typeof MCP_CONFIG_QUERY_KEY];
 type SystemAiServicesQueryKey = readonly [typeof SYSTEM_AI_SERVICES_QUERY_KEY];
 type ColdStorageStatusQueryKey = readonly [
   typeof COLD_STORAGE_QUERY_KEY,
@@ -1020,6 +1022,10 @@ export function systemCliCommandQueryKey(): SystemCliCommandQueryKey {
 
 export function systemConfigQueryKey(): SystemConfigQueryKey {
   return [SYSTEM_CONFIG_QUERY_KEY];
+}
+
+export function mcpConfigQueryKey(): McpConfigQueryKey {
+  return [MCP_CONFIG_QUERY_KEY];
 }
 
 export function systemAiServicesQueryKey(): SystemAiServicesQueryKey {

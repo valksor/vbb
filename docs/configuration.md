@@ -1664,6 +1664,8 @@ data directory is `~/.bb`, so the default path is `~/.bb/mcp.json`. BB reads
 this file on the server. The selected execution host starts stdio servers and
 makes remote MCP connections.
 
+Edit this file in Settings → Valksor → MCP servers, or use `vbb settings mcp show` and `vbb settings mcp set --file <path|->`. The editor preserves the submitted JSON text. Invalid saves leave the file unchanged. A missing file starts with an empty `mcpServers` object. Malformed existing JSON remains visible for repair. External edits cause a revision conflict instead of an overwrite.
+
 ```json
 {
   "mcpServers": {
@@ -1721,8 +1723,7 @@ execution host needs its own credentials.
 
 Configuration changes apply when BB constructs the next provider session or
 resumes one. They do not change a running turn or its MCP catalog. BB does not
-provide configuration mutation, independent MCP status commands, or tool
-inspection commands.
+provide independent MCP status commands or tool inspection commands.
 
 MCP resources and prompts are user-selected context. Select a resource or
 template, provide its declared arguments, and preview the returned snapshot

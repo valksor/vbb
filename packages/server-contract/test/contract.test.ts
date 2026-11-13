@@ -594,7 +594,7 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Uploaded attachments may omit mime type when the client could not determine one. A source project is present only while an uploaded attachment still belongs to a different project, and a machine only on an absolute-path attachment from prompt history or a draft; the server checks and strips both, and destination-relative and legacy references omit them.",
+      "Uploaded attachments may omit mime type when the client could not determine one. A source project is present only while an uploaded attachment still belongs to a different project, and a machine only on an absolute-path attachment from prompt history or a draft; the server checks and strips both, and destination-relative and legacy references omit them. The MCP context marker is present only for MCP context attachments, and ordinary file inputs omit it.",
     fields: [
       "uploadedPromptAttachmentSchema.mimeType",
       "uploadedPromptAttachmentSchema.sourceProjectId",
@@ -610,6 +610,12 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "forkThreadRequestSchema.input.hostId",
       "sendMessageRequestSchema.input.hostId",
       "sendQueuedMessageResponseSchema.queuedMessage.content.hostId",
+      "createQueuedMessageRequestSchema.input.experimental_mcpContext",
+      "createThreadRequestSchema.input.experimental_mcpContext",
+      "forkThreadRequestSchema.agentContextSeed.experimental_mcpContext",
+      "forkThreadRequestSchema.input.experimental_mcpContext",
+      "sendMessageRequestSchema.input.experimental_mcpContext",
+      "sendQueuedMessageResponseSchema.queuedMessage.content.experimental_mcpContext",
     ],
   },
   {

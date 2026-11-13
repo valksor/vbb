@@ -6,6 +6,17 @@ export const VALKSOR_SETTINGS_SEARCH_INDEX: { valksor: SettingsSearchSection } =
       keywords: ["vbb", "fork", "valksor"],
       settings: [
         {
+          title: "MCP servers",
+          keywords: [
+            "mcp",
+            "model context protocol",
+            "servers",
+            "json",
+            "configuration",
+            "tools",
+          ],
+        },
+        {
           title: "Quick replies",
           keywords: [
             "continue",

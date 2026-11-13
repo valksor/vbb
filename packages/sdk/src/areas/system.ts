@@ -1,5 +1,7 @@
 import { mobileAppDownloads } from "@bb/domain";
 import type {
+  McpConfigResponse,
+  McpConfigUpdate,
   MachineEnvironmentReplace,
   MachineEnvironmentSet,
   MachineEnvironmentList,
@@ -165,6 +167,10 @@ export interface SystemUiPreferencesArea {
 }
 
 export interface SystemArea {
+  getMcpConfig(args?: { signal?: AbortSignal }): Promise<McpConfigResponse>;
+  updateMcpConfig(
+    input: McpConfigUpdate & { signal?: AbortSignal },
+  ): Promise<McpConfigResponse>;
   setMachineEnvironmentVariable(
     input: MachineEnvironmentSet,
   ): Promise<MachineEnvironmentList>;
@@ -285,6 +291,22 @@ export function createSystemArea(args: CreateSdkAreaArgs): SystemArea {
   };
   return {
     uiPreferences,
+    async getMcpConfig(input) {
+      return transport.readJson(
+        transport.api.v1.system["mcp-config"].$get(
+          {},
+          ...signalRequestArgs(input?.signal),
+        ),
+      );
+    },
+    async updateMcpConfig({ signal, ...update }) {
+      return transport.readJson(
+        transport.api.v1.system["mcp-config"].$put(
+          { json: update },
+          ...signalRequestArgs(signal),
+        ),
+      );
+    },
     async setMachineEnvironmentVariable(input) {
       return transport.readJson(
         transport.api.v1.settings["machine-environment"].$post({ json: input }),

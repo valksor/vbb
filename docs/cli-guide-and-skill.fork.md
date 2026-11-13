@@ -9,6 +9,8 @@ maintenance flags, TTL bounds, phases, paths, or recovery behavior change.
 
 ## vbb command surfaces
 
+`vbb settings mcp [show] [--json]` reads the central agent MCP JSON configuration. `vbb settings mcp set --file <path|-> [--json]` replaces it from a file or stdin after validation. The UI editor is in Settings → Valksor → MCP servers. Both surfaces use the same revision-checked server API. Changes apply at the next MCP session preparation.
+
 The CLI targets `http://127.0.0.1:38986`. `BB_SERVER_URL` overrides that, and when it is unset, `BB_SERVER_PORT` sets the port. The CLI does not check which product answers on that address. `vbb status` prints a warning when the server's `/health` does not report vbb, and `vbb updates app apply` refuses such a server and changes nothing. Every other command acts on whatever server answers.
 
 `vbb plugin install <source> --disabled` installs the plugin disabled, so its runtime never starts. If the plugin is already installed, the existing enabled state is kept, so `--disabled` never disables an enabled plugin and a reinstall never re-enables a disabled one. The command then prints "<id> was already installed; left enabled." The flag applies to `git:`, `path:`, `builtin:` and `npm:` sources, and the CLI refuses it for catalog entries.

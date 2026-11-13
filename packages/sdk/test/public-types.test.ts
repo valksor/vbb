@@ -373,6 +373,7 @@ type ExpectedSystemKey =
   | "attention"
   | "cliSkillsStatus"
   | "config"
+  | "getMcpConfig"
   | "executionOptions"
   | "installCliSkills"
   | "experimental_cancelScheduledAppUpdate"
@@ -390,6 +391,7 @@ type ExpectedSystemKey =
   | "updateExperiments"
   | "updateGeneralSettings"
   | "updateKeyboardSettings"
+  | "updateMcpConfig"
   | "providerStates"
   | "usageLimits"
   | "version";

@@ -69,6 +69,7 @@ bb settings experiment <key> <value>
 bb settings usage [--machine <id-or-name>] [--refresh]
 bb settings cli-command [install|remove]
 bb settings cold-storage [show|set] Archived-history cold storage; see bb guide maintenance
+bb settings mcp [show|set] Agent MCP JSON configuration
 bb settings version [--force]
 bb settings reload Reload bb-managed configuration
 
@@ -541,3 +542,13 @@ daemon WebSockets follow it, but other custom socket/agent libraries can still
 bypass it.
 
 Resume interrupted threads after a restart is available in Settings → General (default off). Toggle it with `bb settings general resumeThreadsAfterRestart true` or `false`, or through the SDK’s `system.updateGeneralSettings`. Existing experiment opt-ins are preserved.
+
+## MCP servers
+
+Open Settings → Valksor → MCP servers to edit the agent MCP configuration as JSON. Save applies the document to the server's data-directory `mcp.json`. Discard changes restores the last loaded or saved document.
+
+Use `bb settings mcp show` to print the JSON, or add `--json` for structured output. Use `bb settings mcp set --file <path>` to replace it from a file. Use `bb settings mcp set --file -` to read stdin.
+
+The server validates JSON before saving. Invalid input leaves the file unchanged. If the file changes while the editor is open, reload it before saving. Changes apply the next time a thread prepares its MCP session. Save does not restart running sessions.
+
+This setting configures MCP servers available to agents. The MCP plugin that lets external apps control bb has separate settings.

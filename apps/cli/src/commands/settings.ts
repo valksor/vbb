@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { readFile } from "node:fs/promises";
 import {
   AI_TASKS,
   AI_TEXT_TASKS,
@@ -31,6 +32,7 @@ import type {
   SystemProviderInfo,
 } from "@bb/server-contract";
 import { action } from "../action.js";
+import { CliUsageError } from "../cli-usage-error.js";
 import { createCliBbSdk } from "../client.js";
 import {
   outputJson,
@@ -390,6 +392,61 @@ function isUiPreferenceConflict(error: unknown): boolean {
   return error instanceof BbHttpError && error.status === 409;
 }
 
+function registerMcpSettingsCommands(
+  parent: Command,
+  getUrl: () => string,
+): void {
+  const mcp = parent
+    .command("mcp")
+    .description("Read or replace the agent MCP JSON configuration");
+  mcp
+    .command("show", { isDefault: true })
+    .description("Show the agent MCP JSON configuration")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (opts: JsonOptions) => {
+        const result = await createCliBbSdk(getUrl()).system.getMcpConfig();
+        if (outputJson(opts, result)) return;
+        process.stdout.write(result.text);
+      }),
+    );
+  mcp
+    .command("set")
+    .description("Replace the agent MCP JSON configuration")
+    .requiredOption(
+      "--file <path|->",
+      "Read JSON from a file, or use - for stdin",
+    )
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (opts: JsonOptions & { file: string }) => {
+        let text: string;
+        if (opts.file === "-") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of process.stdin)
+            chunks.push(Buffer.from(chunk));
+          text = Buffer.concat(chunks).toString("utf8");
+        } else {
+          text = await readFile(opts.file, "utf8").catch((error: unknown) => {
+            throw new CliUsageError({
+              code: "invalid_value",
+              hint: null,
+              message: `Could not read --file '${opts.file}': ${error instanceof Error ? error.message : String(error)}`,
+            });
+          });
+        }
+        const system = createCliBbSdk(getUrl()).system;
+        const current = await system.getMcpConfig();
+        const result = await system.updateMcpConfig({
+          text,
+          expectedSha256: current.sha256,
+        });
+        if (outputJson(opts, result)) return;
+        console.log("MCP configuration saved.");
+      }),
+    );
+}
+
 export function registerSettingsCommands(
   program: Command,
   getUrl: () => string,
@@ -410,6 +467,7 @@ export function registerSettingsCommands(
     );
 
   registerColdStorageSettingsCommands(settings, getUrl);
+  registerMcpSettingsCommands(settings, getUrl);
 
   const aiServices = settings
     .command("ai-services")
