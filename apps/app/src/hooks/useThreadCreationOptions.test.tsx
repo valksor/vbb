@@ -1930,13 +1930,14 @@ describe("useThreadCreationOptions new-thread permission mode", () => {
     expect(result.current.executionInputSources.permissionMode).toBeUndefined();
   });
 
-  it("shows auto for a project with no saved mode", async () => {
+  it("shows full access for a project with no saved mode", async () => {
     const { result } = renderNewThread();
 
+    expect(result.current.permissionMode).toBe("full");
     await waitFor(() => {
       expect(result.current.selectedModel).toBe("global-model");
     });
-    expect(result.current.permissionMode).toBe("auto");
+    expect(result.current.permissionMode).toBe("full");
     expect(result.current.executionInputSources.permissionMode).toBeUndefined();
   });
 

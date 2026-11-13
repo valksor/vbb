@@ -142,7 +142,7 @@ export function getInitialThreadPromptSelections(
     selectedModel: options?.initialModel ?? "",
     serviceTier: options?.initialServiceTier,
     reasoningLevel: options?.initialReasoningLevel ?? "medium",
-    permissionMode: options?.initialPermissionMode ?? "auto",
+    permissionMode: options?.initialPermissionMode ?? "full",
     environmentSelectionValue: options?.initialEnvironmentSelectionValue ?? "",
   };
 }

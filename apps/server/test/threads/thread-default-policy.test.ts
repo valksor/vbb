@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import {
   resolveCreateThreadEnvironment,
   resolveCreateThreadExecutionDefaults,
+  resolveThreadExecutionDefaults,
   resolveProjectDefaultThreadEnvironment,
 } from "../../src/services/threads/thread-default-policy.js";
 import { createProviderRegistryService } from "../../src/services/providers/provider-registry.js";
@@ -67,6 +68,42 @@ function makeParentThread(
     ...overrides,
   };
 }
+
+describe("resolveThreadExecutionDefaults", () => {
+  it("uses full access without a saved choice", () => {
+    expect(
+      resolveThreadExecutionDefaults(registry, {
+        providerId: "codex",
+        projectDefaults: null,
+        parent: null,
+      }).permissionMode,
+    ).toBe("full");
+  });
+
+  it.each(["auto", "accept-edits"] as const)(
+    "preserves the project and parent choice %s",
+    (permissionMode) => {
+      const defaults = makeDefaults({ permissionMode });
+      expect(
+        resolveThreadExecutionDefaults(registry, {
+          providerId: "codex",
+          projectDefaults: defaults,
+          parent: null,
+        }).permissionMode,
+      ).toBe(permissionMode);
+      expect(
+        resolveThreadExecutionDefaults(registry, {
+          providerId: "codex",
+          projectDefaults: makeDefaults(),
+          parent: {
+            providerId: "codex",
+            execution: { ...defaults, source: "client/thread/start" },
+          },
+        }).permissionMode,
+      ).toBe(permissionMode);
+    },
+  );
+});
 
 describe("resolveCreateThreadExecutionDefaults", () => {
   it("uses the picker's first provider without pinning a model", () => {

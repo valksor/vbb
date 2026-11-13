@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  appendFile,
   chmod,
   mkdir,
   mkdtemp,
@@ -3302,11 +3303,11 @@ void test("keeps waiting for health while the database backup keeps growing", as
       pid,
       targetBytes: 5_000_000_000,
     });
-    let size = 0;
     let last = Promise.resolve();
     const growth = setInterval(() => {
-      size += 1_000;
-      last = writeFile(partialPath, Buffer.alloc(size)).catch(() => {});
+      last = last
+        .then(() => appendFile(partialPath, Buffer.alloc(1_000)))
+        .catch(() => {});
     }, 50);
     try {
       await waitForLocalServerHealth("vbb Local app", processPattern, {
