@@ -1632,7 +1632,7 @@ export function registerPluginCommands(
             if (!shouldAttempt) {
               if (result.outcome === "pinned") {
                 console.log(
-                  `${result.id}: skipped — pinned${detail ? ` (${detail})` : ""}. To receive updates, remove and reinstall with a tracking npm range, git branch, or git semver range. Removing the plugin deletes its settings, secrets, stored files, and schedules. Update a local path plugin with \`${BRAND_CLI} plugin reload\`. Move it with \`${BRAND_CLI} plugin install path:<new directory>\`.`,
+                  `${result.id}: skipped — pinned${detail ? ` (${detail})` : ""}. For a direct Git plugin, change its ref with \`${BRAND_CLI} plugin install git:<same-url>@<branch>\` and its existing --plugin or --subdirectory selection. This preserves settings, secrets, stored files, and schedules. For other pinned sources, remove the plugin and reinstall with a tracking range. Removal deletes its settings, secrets, stored files, and schedules. Update a local path plugin with \`${BRAND_CLI} plugin reload\`. Move it with \`${BRAND_CLI} plugin install path:<new directory>\`.`,
                 );
               } else if (result.outcome === "incompatible") {
                 console.log(

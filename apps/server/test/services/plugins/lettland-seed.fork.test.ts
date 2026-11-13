@@ -1,6 +1,13 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -13,6 +20,8 @@ import {
 } from "@bb/config/lettland-seed";
 import {
   getInstalledPlugin,
+  getPluginSettingsValues,
+  listPluginSchedules,
   setPluginSettingsValues,
   upsertPluginSchedule,
   type DbConnection,
@@ -23,7 +32,6 @@ import { createAiServiceRegistry } from "../../../src/services/ai/ai-service-reg
 import {
   LETTLAND_TRANSIENT_FAILURE_WINDOW_MS,
   loadLettlandSeedList,
-  resolveLettlandSeedListPath,
   seedLettlandPlugins,
 } from "../../../src/services/plugins/lettland-seed.fork.js";
 import {
@@ -86,10 +94,11 @@ describe("lettland seed", () => {
       dataDir,
       appVersion: "0.9.0",
       loadTimeoutMs: 2000,
+      stabilizationWindowMs: 0,
       bundledPlugins: [],
     });
     await mkdir(join(repoDir, ".bb"), { recursive: true });
-    await git(repoDir, ["init", "-q", "-b", "main"]);
+    await git(repoDir, ["init", "-q", "-b", "master"]);
     await git(repoDir, ["config", "user.email", "test@example.com"]);
     await git(repoDir, ["config", "user.name", "Test"]);
   });
@@ -126,7 +135,7 @@ describe("lettland seed", () => {
       await writeFile(
         join(dir, "server.ts"),
         `import { writeFileSync } from "node:fs";
-export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(workDir, `started-${id}`))}, ${JSON.stringify(options.version)}); }`,
+export default function plugin(bb: any) { bb.background.schedule("nightly", "0 0 * * *", async () => {}); writeFileSync(${JSON.stringify(join(workDir, `started-${id}`))}, ${JSON.stringify(options.version)}); }`,
       );
     }
     await writeFile(
@@ -145,8 +154,8 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
     return git(repoDir, ["rev-parse", "HEAD"]);
   }
 
-  function list(sha: string, plugins: string[]): LettlandSeedList {
-    return { plugins, schemaVersion: 1, sha };
+  function list(plugins: string[]): LettlandSeedList {
+    return { plugins, schemaVersion: 1, ref: "master" };
   }
 
   async function seed(
@@ -169,382 +178,304 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
   const started = (id: string) => existsSync(join(workDir, `started-${id}`));
   const statePath = () => formatLettlandSeedStatePath(dataDir);
 
-  it("installs a missing plugin disabled at the pinned SHA without starting it", async () => {
-    const sha = await commitCollection({
-      alpha: { version: "1.0.0" },
-      beta: { version: "1.0.0" },
+  it("moves a commit-pinned plugin to master without deleting stored data", async () => {
+    const first = await commitCollection({ alpha: { version: "1.0.0" } });
+    await service.install(sourceAt(first), { kind: "entry", name: "alpha" });
+    setPluginSettingsValues(db, "alpha", { token: JSON.stringify("saved") });
+    upsertPluginSchedule(db, {
+      pluginId: "alpha",
+      name: "nightly",
+      cron: "0 0 * * *",
+      nextRunAt: Date.now() + 60_000,
     });
+    const secrets = pluginSecretsDir(dataDir, "alpha");
+    await mkdir(secrets, { recursive: true });
+    await writeFile(join(secrets, "api-key"), "saved-secret");
+    const second = await commitCollection({ alpha: { version: "2.0.0" } });
 
-    await seed(list(sha, ["alpha", "beta"]));
+    await service.install(sourceAt("master"), { kind: "entry", name: "alpha" });
 
-    for (const id of ["alpha", "beta"]) {
-      const row = getInstalledPlugin(db, id);
-      expect(row?.enabled).toBe(false);
-      expect(row?.source).toBe(sourceAt(sha));
-      expect(row?.gitResolvedCommit).toBe(sha);
-      expect(started(id)).toBe(false);
-    }
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      source: sourceAt("master"),
+      sourceGitRefKind: "branch",
+      gitResolvedCommit: second,
+      version: "2.0.0",
+      enabled: true,
+    });
+    expect(getPluginSettingsValues(db, "alpha")).toEqual({
+      token: JSON.stringify("saved"),
+    });
+    expect(listPluginSchedules(db, "alpha")).toHaveLength(1);
+    expect(await readFile(join(secrets, "api-key"), "utf8")).toBe(
+      "saved-secret",
+    );
+    expect(await readFile(join(workDir, "started-alpha"), "utf8")).toBe(
+      "2.0.0",
+    );
+  });
+
+  it("installs the latest master disabled without starting it", async () => {
+    await commitCollection({ alpha: { version: "1.0.0" } });
+    const latest = await commitCollection({ alpha: { version: "2.0.0" } });
+    await seed(list(["alpha"]));
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      enabled: false,
+      source: sourceAt("master"),
+      sourceGitRefKind: "branch",
+      gitResolvedCommit: latest,
+      version: "2.0.0",
+    });
+    expect(started("alpha")).toBe(false);
     const state = await readLettlandSeedState(dataDir);
-    expect(Object.keys(state.installed).sort()).toEqual(["alpha", "beta"]);
-    expect(state.installed.alpha?.sha).toBe(sha);
+    expect(state.installed.alpha?.sha).toBe(latest);
     expect(state.failed).toEqual({});
     expect(state.transientFailures).toEqual({});
   });
 
-  it("writes a record for a plugin that is already present and respects a later removal", async () => {
-    const sha = await commitCollection({ alpha: { version: "1.0.0" } });
-    await service.install(sourceAt(sha), { kind: "entry", name: "alpha" });
+  it("refuses duplicate installs and source moves across repositories or subdirectories", async () => {
+    const first = await commitCollection({ alpha: { version: "1.0.0" } });
+    await service.install(sourceAt(first), { kind: "entry", name: "alpha" });
+    await expect(
+      service.install(sourceAt(first), { kind: "entry", name: "alpha" }),
+    ).rejects.toThrow(/already installed/u);
+    const alias = join(repoDir, "plugins/alias");
+    await mkdir(alias, { recursive: true });
+    for (const file of ["package.json", "server.ts"]) {
+      await writeFile(
+        join(alias, file),
+        await readFile(join(repoDir, "plugins/alpha", file)),
+      );
+    }
+    await git(repoDir, ["add", "-A"]);
+    await git(repoDir, ["commit", "-qm", "add alternate directory"]);
+    await expect(
+      service.install(sourceAt("master"), {
+        kind: "subdirectory",
+        path: "plugins/alias",
+      }),
+    ).rejects.toThrow(/already installed from/u);
+    const other = join(workDir, "other");
+    await mkdir(other, { recursive: true });
+    await git(other, ["init", "-q", "-b", "master"]);
+    await git(other, ["config", "user.email", "test@example.com"]);
+    await git(other, ["config", "user.name", "Test"]);
+    for (const file of ["package.json", "server.ts"]) {
+      await writeFile(join(other, file), await readFile(join(alias, file)));
+    }
+    await git(other, ["add", "-A"]);
+    await git(other, ["commit", "-qm", "other repository"]);
+    await expect(
+      service.install(`git:${other}@master`, { kind: "root" }),
+    ).rejects.toThrow(/already installed from/u);
+    expect(getInstalledPlugin(db, "alpha")?.source).toBe(sourceAt(first));
+  });
+
+  it.each([true, false])(
+    "migrates a legacy pin with enabled=%s and keeps stored settings",
+    async (enabled) => {
+      const first = await commitCollection({ alpha: { version: "1.0.0" } });
+      await service.install(
+        sourceAt(first),
+        { kind: "entry", name: "alpha" },
+        { enabled },
+      );
+      setPluginSettingsValues(db, "alpha", { token: JSON.stringify("saved") });
+      await writeLettlandSeedState(dataDir, {
+        schemaVersion: 1,
+        installed: { alpha: { at: new Date(clock).toISOString(), sha: first } },
+        failed: {},
+        transientFailures: {},
+        bumping: {},
+      });
+      const latest = await commitCollection({ alpha: { version: "2.0.0" } });
+      const remove = vi.spyOn(service, "remove");
+      await seed(list(["alpha"]));
+      expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+        source: sourceAt("master"),
+        gitResolvedCommit: latest,
+        enabled,
+      });
+      expect(getPluginSettingsValues(db, "alpha")).toEqual({
+        token: JSON.stringify("saved"),
+      });
+      expect(remove).not.toHaveBeenCalled();
+      expect((await readLettlandSeedState(dataDir)).installed.alpha?.sha).toBe(
+        latest,
+      );
+    },
+  );
+
+  it("detects and applies the next master update after migrating a pin", async () => {
+    const first = await commitCollection({ alpha: { version: "1.0.0" } });
+    await service.install(
+      sourceAt(first),
+      { kind: "entry", name: "alpha" },
+      { enabled: false },
+    );
+    await seed(list(["alpha"]));
+    const latest = await commitCollection({ alpha: { version: "2.0.0" } });
+    expect(await service.checkForUpdates("alpha")).toMatchObject([
+      {
+        id: "alpha",
+        outcome: "update-available",
+        candidate: { version: latest },
+      },
+    ]);
+    await service.applyUpdate("alpha");
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      source: sourceAt("master"),
+      gitResolvedCommit: latest,
+      enabled: false,
+    });
+  });
+
+  it("keeps master installs unchanged on restart and respects a later removal", async () => {
+    await commitCollection({ alpha: { version: "1.0.0" } });
+    await seed(list(["alpha"]));
+    await service.setEnabled("alpha", true);
     const install = vi.spyOn(service, "install");
-
-    await seed(list(sha, ["alpha"]));
-
+    await seed(list(["alpha"]));
     expect(install).not.toHaveBeenCalled();
     expect(getInstalledPlugin(db, "alpha")?.enabled).toBe(true);
-    expect((await readLettlandSeedState(dataDir)).installed.alpha?.sha).toBe(
-      sha,
-    );
-
     await service.remove("alpha");
-    await seed(list(sha, ["alpha"]));
-
+    await seed(list(["alpha"]));
     expect(install).not.toHaveBeenCalled();
     expect(getInstalledPlugin(db, "alpha")).toBeUndefined();
   });
 
-  it("keeps an enabled plugin enabled across a restart", async () => {
-    const sha = await commitCollection({ alpha: { version: "1.0.0" } });
-    await seed(list(sha, ["alpha"]));
-    await service.setEnabled("alpha", true);
+  it("does not replace another source or reseed it after removal", async () => {
+    const first = await commitCollection({ alpha: { version: "1.0.0" } });
+    await git(repoDir, ["branch", "custom", first]);
+    await service.install(sourceAt("custom"), { kind: "entry", name: "alpha" });
     const install = vi.spyOn(service, "install");
-
-    await seed(list(sha, ["alpha"]));
-
+    await seed(list(["alpha"]));
     expect(install).not.toHaveBeenCalled();
-    expect(getInstalledPlugin(db, "alpha")?.enabled).toBe(true);
+    expect(getInstalledPlugin(db, "alpha")?.source).toBe(sourceAt("custom"));
+    await service.remove("alpha");
+    await seed(list(["alpha"]));
+    expect(install).not.toHaveBeenCalled();
   });
 
-  it("reinstalls at a bumped SHA keeping the enabled state, and leaves removed or moved plugins alone", async () => {
-    const first = await commitCollection({
-      alpha: { version: "1.0.0" },
-      beta: { version: "1.0.0" },
-      gamma: { version: "1.0.0" },
-      delta: { version: "1.0.0" },
+  it("keeps the old pin and data when the master plugin is incompatible, then retries", async () => {
+    const first = await commitCollection({ alpha: { version: "1.0.0" } });
+    await service.install(sourceAt(first), { kind: "entry", name: "alpha" });
+    setPluginSettingsValues(db, "alpha", { token: JSON.stringify("saved") });
+    await commitCollection({
+      alpha: { engines: ">=99.0.0", version: "2.0.0" },
     });
-    await seed(list(first, ["alpha", "beta", "gamma", "delta"]));
-    await service.setEnabled("alpha", true);
-    await service.remove("gamma");
-    await service.remove("delta");
-    const movedRoot = join(workDir, "moved-delta");
-    await mkdir(movedRoot, { recursive: true });
+    await seed(list(["alpha"]));
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      source: sourceAt(first),
+      enabled: true,
+    });
+    expect(getPluginSettingsValues(db, "alpha")).toEqual({
+      token: JSON.stringify("saved"),
+    });
+    expect((await readLettlandSeedState(dataDir)).failed.alpha?.reason).toMatch(
+      /requires bb/u,
+    );
+    await commitCollection({ alpha: { version: "3.0.0" } });
+    await seed(list(["alpha"]));
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      source: sourceAt("master"),
+      version: "3.0.0",
+    });
+    expect((await readLettlandSeedState(dataDir)).failed).toEqual({});
+  });
+
+  it("rolls back a ref change when the new factory fails to start", async () => {
+    const first = await commitCollection({ alpha: { version: "1.0.0" } });
+    await service.install(sourceAt(first), { kind: "entry", name: "alpha" });
+    setPluginSettingsValues(db, "alpha", { token: JSON.stringify("saved") });
+    await commitCollection({ alpha: { version: "2.0.0" } });
     await writeFile(
-      join(movedRoot, "package.json"),
-      JSON.stringify({
-        name: "bb-plugin-delta",
-        version: "9.0.0",
-        bb: {
-          name: "Moved delta",
-          description: "Moved.",
-          branding: { icon: "Zap" },
-          server: "./server.ts",
+      join(repoDir, "plugins/alpha/server.ts"),
+      'export default function plugin() { throw new Error("candidate failed"); }',
+    );
+    await git(repoDir, ["add", "-A"]);
+    await git(repoDir, ["commit", "-qm", "fail to start"]);
+    await expect(
+      service.install(sourceAt("master"), { kind: "entry", name: "alpha" }),
+    ).rejects.toThrow(/candidate failed/u);
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      source: sourceAt(first),
+      version: "1.0.0",
+      enabled: true,
+    });
+    expect(getPluginSettingsValues(db, "alpha")).toEqual({
+      token: JSON.stringify("saved"),
+    });
+    expect(service.list().find((plugin) => plugin.id === "alpha")?.status).toBe(
+      "running",
+    );
+    expect(await readFile(join(workDir, "started-alpha"), "utf8")).toBe(
+      "1.0.0",
+    );
+  });
+
+  it("recovers an interrupted legacy remove/install using master and the saved enabled state", async () => {
+    const first = await commitCollection({ alpha: { version: "1.0.0" } });
+    await writeLettlandSeedState(dataDir, {
+      schemaVersion: 1,
+      installed: { alpha: { at: new Date(clock).toISOString(), sha: first } },
+      failed: {
+        alpha: {
+          at: new Date(clock).toISOString(),
+          reason: "interrupted",
+          vbbVersion: "1.0.0",
         },
-      }),
-    );
-    await writeFile(
-      join(movedRoot, "server.ts"),
-      "export default function plugin(bb: any) { bb.log.info('moved'); }",
-    );
-    await service.install(
-      `path:${movedRoot}`,
-      { kind: "root" },
-      { enabled: false },
-    );
-    const second = await commitCollection({
-      alpha: { version: "2.0.0" },
-      beta: { version: "2.0.0" },
-      gamma: { version: "2.0.0" },
-      delta: { version: "2.0.0" },
+      },
+      transientFailures: {},
+      bumping: {
+        alpha: {
+          at: new Date(clock).toISOString(),
+          previousEnabled: true,
+          previousSha: first,
+        },
+      },
     });
-
-    await seed(list(second, ["alpha", "beta", "gamma", "delta"]));
-
-    const alpha = getInstalledPlugin(db, "alpha");
-    expect(alpha?.source).toBe(sourceAt(second));
-    expect(alpha?.version).toBe("2.0.0");
-    expect(alpha?.enabled).toBe(true);
-    const beta = getInstalledPlugin(db, "beta");
-    expect(beta?.source).toBe(sourceAt(second));
-    expect(beta?.enabled).toBe(false);
-    expect(getInstalledPlugin(db, "gamma")).toBeUndefined();
-    expect(getInstalledPlugin(db, "delta")?.source).toBe(`path:${movedRoot}`);
+    const latest = await commitCollection({ alpha: { version: "2.0.0" } });
+    await seed(list(["alpha"]));
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      source: sourceAt("master"),
+      gitResolvedCommit: latest,
+      enabled: true,
+    });
     const state = await readLettlandSeedState(dataDir);
-    expect(state.installed.alpha?.sha).toBe(second);
-    expect(state.installed.beta?.sha).toBe(second);
-    expect(state.installed.gamma?.sha).toBe(first);
+    expect(state.bumping).toEqual({});
+    expect(state.failed).toEqual({});
+    expect(state.installed.alpha?.sha).toBe(latest);
   });
 
-  describe("a bump with stored plugin data", () => {
-    const stores = {
-      settings: () =>
-        setPluginSettingsValues(db, "alpha", { token: JSON.stringify("x") }),
-      secret: async () => {
-        const dir = pluginSecretsDir(dataDir, "alpha");
-        await mkdir(dir, { recursive: true });
-        await writeFile(join(dir, "api-key"), "secret");
-      },
-      schedule: () =>
-        upsertPluginSchedule(db, {
-          pluginId: "alpha",
-          name: "nightly",
-          cron: "0 0 * * *",
-          nextRunAt: Date.now() + 60_000,
-        }),
-    };
-
-    it("reinstalls at the new SHA, keeping the enabled state, when nothing is stored", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      await service.setEnabled("alpha", true);
-      const second = await commitCollection({ alpha: { version: "2.0.0" } });
-
-      await seed(list(second, ["alpha"]));
-
-      const alpha = getInstalledPlugin(db, "alpha");
-      expect(alpha?.source).toBe(sourceAt(second));
-      expect(alpha?.enabled).toBe(true);
-      expect((await readLettlandSeedState(dataDir)).installed.alpha?.sha).toBe(
-        second,
-      );
-      expect(
-        messages.warn.filter((line) => line.includes("reviewed update")),
-      ).toEqual([]);
+  it("keeps an existing pin and its data when fetching master fails, then migrates after recovery", async () => {
+    const first = await commitCollection({ alpha: { version: "1.0.0" } });
+    await service.install(sourceAt(first), { kind: "entry", name: "alpha" });
+    setPluginSettingsValues(db, "alpha", { token: JSON.stringify("saved") });
+    const latest = await commitCollection({ alpha: { version: "2.0.0" } });
+    const offline = `${repoDir}-offline`;
+    await rename(repoDir, offline);
+    await seed(list(["alpha"]));
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      source: sourceAt(first),
+      version: "1.0.0",
+      enabled: true,
     });
-
-    it.each(Object.keys(stores) as (keyof typeof stores)[])(
-      "keeps the plugin on the older commit and logs once when it has %s",
-      async (kind) => {
-        const first = await commitCollection({ alpha: { version: "1.0.0" } });
-        await seed(list(first, ["alpha"]));
-        await service.setEnabled("alpha", true);
-        await stores[kind]();
-        const second = await commitCollection({ alpha: { version: "2.0.0" } });
-        const remove = vi.spyOn(service, "remove");
-        const install = vi.spyOn(service, "install");
-        messages.warn.length = 0;
-
-        await seed(list(second, ["alpha"]));
-
-        expect(remove).not.toHaveBeenCalled();
-        expect(install).not.toHaveBeenCalled();
-        const alpha = getInstalledPlugin(db, "alpha");
-        expect(alpha?.source).toBe(sourceAt(first));
-        expect(alpha?.enabled).toBe(true);
-        expect(
-          (await readLettlandSeedState(dataDir)).installed.alpha?.sha,
-        ).toBe(first);
-        expect(
-          messages.warn.filter((line) => line.includes("reviewed update")),
-        ).toEqual([
-          `lettland plugin alpha has a reviewed update (${second.slice(0, 12)}); it stays on the older commit because updating removes its settings, secrets, and schedules.`,
-        ]);
-      },
+    expect(getPluginSettingsValues(db, "alpha")).toEqual({
+      token: JSON.stringify("saved"),
+    });
+    expect(await readFile(join(workDir, "started-alpha"), "utf8")).toBe(
+      "1.0.0",
     );
-
-    it("restores the older commit and its enabled state when the new commit cannot install", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      await service.setEnabled("alpha", true);
-      const second = await commitCollection({
-        alpha: { engines: ">=99.0.0", version: "2.0.0" },
-      });
-
-      await seed(list(second, ["alpha"]));
-
-      const alpha = getInstalledPlugin(db, "alpha");
-      expect(alpha?.source).toBe(sourceAt(first));
-      expect(alpha?.enabled).toBe(true);
-      const state = await readLettlandSeedState(dataDir);
-      expect(state.installed.alpha?.sha).toBe(first);
-      expect(state.failed.alpha).toMatchObject({ vbbVersion: "1.0.0" });
-
-      const install = vi.spyOn(service, "install");
-      await seed(list(second, ["alpha"]));
-      expect(install).not.toHaveBeenCalled();
+    await rename(offline, repoDir);
+    await seed(list(["alpha"]));
+    expect(getInstalledPlugin(db, "alpha")).toMatchObject({
+      source: sourceAt("master"),
+      gitResolvedCommit: latest,
+      enabled: true,
     });
-  });
-
-  describe("an interrupted or unreachable bump", () => {
-    const UNFETCHABLE_SHA = "0".repeat(40);
-
-    it("leaves the plugin and its enabled state unchanged when the new commit cannot be fetched", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      await service.setEnabled("alpha", true);
-      const remove = vi.spyOn(service, "remove");
-      const install = vi.spyOn(service, "install");
-
-      await seed(list(UNFETCHABLE_SHA, ["alpha"]));
-
-      expect(remove).not.toHaveBeenCalled();
-      expect(install).not.toHaveBeenCalled();
-      const alpha = getInstalledPlugin(db, "alpha");
-      expect(alpha?.source).toBe(sourceAt(first));
-      expect(alpha?.enabled).toBe(true);
-      const state = await readLettlandSeedState(dataDir);
-      expect(state.installed.alpha?.sha).toBe(first);
-      expect(state.bumping).toEqual({});
-      expect(state.transientFailures.alpha?.count).toBe(1);
-      expect(
-        messages.warn.filter((line) => line.includes("could not be fetched")),
-      ).toHaveLength(1);
-    });
-
-    it("bumps once the new commit can be fetched again", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      await service.setEnabled("alpha", true);
-      const second = await commitCollection({ alpha: { version: "2.0.0" } });
-      const offline = async () => {
-        throw new Error("network is unreachable");
-      };
-
-      await seedLettlandPlugins({
-        dataDir,
-        db,
-        fetchCommit: offline,
-        list: list(second, ["alpha"]),
-        logger: seedLogger,
-        now: () => clock,
-        plugins: service,
-        repositoryUrl: repoDir,
-        vbbVersion: "1.0.0",
-      });
-      expect(getInstalledPlugin(db, "alpha")?.source).toBe(sourceAt(first));
-
-      await seed(list(second, ["alpha"]));
-
-      const alpha = getInstalledPlugin(db, "alpha");
-      expect(alpha?.source).toBe(sourceAt(second));
-      expect(alpha?.enabled).toBe(true);
-      const state = await readLettlandSeedState(dataDir);
-      expect(state.transientFailures).toEqual({});
-      expect(state.bumping).toEqual({});
-    });
-
-    it("writes the bumping entry before it removes the plugin", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      await service.setEnabled("alpha", true);
-      const second = await commitCollection({ alpha: { version: "2.0.0" } });
-      let seenDuringRemove: unknown;
-      const originalRemove = service.remove.bind(service);
-      vi.spyOn(service, "remove").mockImplementation(async (id) => {
-        seenDuringRemove = (await readLettlandSeedState(dataDir)).bumping[id];
-        return originalRemove(id);
-      });
-
-      await seed(list(second, ["alpha"]));
-
-      expect(seenDuringRemove).toMatchObject({
-        previousEnabled: true,
-        previousSha: first,
-      });
-      expect((await readLettlandSeedState(dataDir)).bumping).toEqual({});
-    });
-
-    it("reinstalls with the recorded enabled state after a crash between remove and install", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      await service.setEnabled("alpha", true);
-      const second = await commitCollection({ alpha: { version: "2.0.0" } });
-      const state = await readLettlandSeedState(dataDir);
-      await writeLettlandSeedState(dataDir, {
-        ...state,
-        bumping: {
-          alpha: {
-            at: "2026-01-01T00:00:00.000Z",
-            previousEnabled: true,
-            previousSha: first,
-          },
-        },
-      });
-      await service.remove("alpha");
-      expect(getInstalledPlugin(db, "alpha")).toBeUndefined();
-
-      await seed(list(second, ["alpha"]));
-
-      const alpha = getInstalledPlugin(db, "alpha");
-      expect(alpha?.source).toBe(sourceAt(second));
-      expect(alpha?.enabled).toBe(true);
-      const after = await readLettlandSeedState(dataDir);
-      expect(after.bumping).toEqual({});
-      expect(after.installed.alpha?.sha).toBe(second);
-    });
-
-    it("retries an interrupted bump on every start, whatever the failed record says for this version", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      await service.setEnabled("alpha", true);
-      const second = await commitCollection({ alpha: { version: "2.0.0" } });
-      const state = await readLettlandSeedState(dataDir);
-      await writeLettlandSeedState(dataDir, {
-        ...state,
-        bumping: {
-          alpha: {
-            at: "2026-01-01T00:00:00.000Z",
-            previousEnabled: true,
-            previousSha: first,
-          },
-        },
-        failed: {
-          alpha: {
-            at: "2026-01-01T00:00:00.000Z",
-            reason: "could not be fetched",
-            vbbVersion: "1.0.0",
-          },
-        },
-      });
-      await service.remove("alpha");
-
-      await seed(list(second, ["alpha"]), { vbbVersion: "1.0.0" });
-
-      const alpha = getInstalledPlugin(db, "alpha");
-      expect(alpha?.source).toBe(sourceAt(second));
-      expect(alpha?.enabled).toBe(true);
-      const after = await readLettlandSeedState(dataDir);
-      expect(after.bumping).toEqual({});
-      expect(after.failed).toEqual({});
-    });
-
-    it("keeps a user removal removed after a completed bump", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      const second = await commitCollection({ alpha: { version: "2.0.0" } });
-      await seed(list(second, ["alpha"]));
-      expect((await readLettlandSeedState(dataDir)).bumping).toEqual({});
-      await service.remove("alpha");
-      const install = vi.spyOn(service, "install");
-
-      await seed(list(second, ["alpha"]));
-
-      expect(install).not.toHaveBeenCalled();
-      expect(getInstalledPlugin(db, "alpha")).toBeUndefined();
-    });
-
-    it("reads a state file written before the bumping field existed", async () => {
-      const first = await commitCollection({ alpha: { version: "1.0.0" } });
-      await seed(list(first, ["alpha"]));
-      const legacy = JSON.parse(await readFile(statePath(), "utf8")) as Record<
-        string,
-        unknown
-      >;
-      delete legacy.bumping;
-      await writeFile(statePath(), JSON.stringify(legacy));
-
-      const state = await readLettlandSeedState(dataDir);
-
-      expect(state.bumping).toEqual({});
-      expect(state.installed.alpha?.sha).toBe(first);
-    });
+    const state = await readLettlandSeedState(dataDir);
+    expect(state.failed).toEqual({});
+    expect(state.transientFailures).toEqual({});
   });
 
   describe("fetch failures", () => {
@@ -552,7 +483,7 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
       const sha = await commitCollection({ alpha: { version: "1.0.0" } });
       const install = vi.spyOn(service, "install");
 
-      await seed(list(sha, ["alpha"]), {
+      await seed(list(["alpha"]), {
         repositoryUrl: UNREACHABLE_REPOSITORY,
       });
 
@@ -561,7 +492,7 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
       expect(state.installed).toEqual({});
       expect(state.failed).toEqual({});
 
-      await seed(list(sha, ["alpha"]), {
+      await seed(list(["alpha"]), {
         repositoryUrl: UNREACHABLE_REPOSITORY,
       });
 
@@ -572,7 +503,7 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
       );
       expect(install).toHaveBeenCalledTimes(2);
 
-      await seed(list(sha, ["alpha"]));
+      await seed(list(["alpha"]));
 
       state = await readLettlandSeedState(dataDir);
       expect(state.transientFailures).toEqual({});
@@ -581,12 +512,12 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
     });
 
     it("keeps retrying after five failures inside seven days", async () => {
-      const sha = await commitCollection({ alpha: { version: "1.0.0" } });
+      await commitCollection({ alpha: { version: "1.0.0" } });
       const install = vi.spyOn(service, "install");
 
       for (let attempt = 0; attempt < 6; attempt++) {
         clock += DAY_MS;
-        await seed(list(sha, ["alpha"]), {
+        await seed(list(["alpha"]), {
           repositoryUrl: UNREACHABLE_REPOSITORY,
         });
       }
@@ -598,9 +529,9 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
     });
 
     it("records failed after five failures spanning seven days, until the vbb version changes", async () => {
-      const sha = await commitCollection({ alpha: { version: "1.0.0" } });
+      await commitCollection({ alpha: { version: "1.0.0" } });
       const install = vi.spyOn(service, "install");
-      const target = list(sha, ["alpha"]);
+      const target = list(["alpha"]);
       const unreachable = { repositoryUrl: UNREACHABLE_REPOSITORY };
 
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -634,12 +565,12 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
   });
 
   it("records an incompatible plugin as failed and retries it only after a version change", async () => {
-    const sha = await commitCollection({
+    await commitCollection({
       alpha: { engines: ">=99.0.0", version: "1.0.0" },
     });
     const install = vi.spyOn(service, "install");
 
-    await seed(list(sha, ["alpha"]));
+    await seed(list(["alpha"]));
 
     const state = await readLettlandSeedState(dataDir);
     expect(state.failed.alpha).toMatchObject({ vbbVersion: "1.0.0" });
@@ -655,10 +586,10 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
       `see ${statePath().replace(process.env.HOME ?? "", "~")}`,
     );
 
-    await seed(list(sha, ["alpha"]));
+    await seed(list(["alpha"]));
     expect(install).toHaveBeenCalledTimes(1);
 
-    await seed(list(sha, ["alpha"]), { vbbVersion: "1.1.0" });
+    await seed(list(["alpha"]), { vbbVersion: "1.1.0" });
     expect(install).toHaveBeenCalledTimes(2);
     expect(
       (await readLettlandSeedState(dataDir)).failed.alpha?.vbbVersion,
@@ -669,8 +600,8 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
     const sha = await commitCollection({ alpha: { version: "1.0.0" } });
     const install = vi.spyOn(service, "install");
 
-    await seed(list(sha, ["alpha", "ghost"]));
-    await seed(list(sha, ["alpha", "ghost"]));
+    await seed(list(["alpha", "ghost"]));
+    await seed(list(["alpha", "ghost"]));
 
     const state = await readLettlandSeedState(dataDir);
     expect(state.failed.ghost?.reason).toMatch(/no plugin "ghost"/u);
@@ -681,14 +612,14 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
   it("writes the record without reinstalling when the plugin appeared between install and record", async () => {
     const sha = await commitCollection({ alpha: { version: "1.0.0" } });
     await service.install(
-      sourceAt(sha),
+      sourceAt("master"),
       { kind: "entry", name: "alpha" },
       { enabled: false },
     );
     expect(existsSync(statePath())).toBe(false);
     const install = vi.spyOn(service, "install");
 
-    await seed(list(sha, ["alpha"]));
+    await seed(list(["alpha"]));
 
     expect(install).not.toHaveBeenCalled();
     expect((await readLettlandSeedState(dataDir)).installed.alpha?.sha).toBe(
@@ -698,12 +629,12 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
   });
 
   it("skips seeding loudly and leaves a malformed state file unchanged", async () => {
-    const sha = await commitCollection({ alpha: { version: "1.0.0" } });
+    await commitCollection({ alpha: { version: "1.0.0" } });
     await mkdir(join(dataDir, "vbb"), { recursive: true });
     await writeFile(statePath(), '{"schemaVersion": 1, "installed": []}');
     const install = vi.spyOn(service, "install");
 
-    await seed(list(sha, ["alpha"]));
+    await seed(list(["alpha"]));
 
     expect(install).not.toHaveBeenCalled();
     expect(getInstalledPlugin(db, "alpha")).toBeUndefined();
@@ -714,10 +645,15 @@ export default function plugin(bb: any) { writeFileSync(${JSON.stringify(join(wo
     expect(messages.error[0]).toContain("lettland plugin seeding skipped");
   });
 
-  it("reads the pinned list shipped in the repository", async () => {
-    const shipped = await loadLettlandSeedList(resolveLettlandSeedListPath());
+  it("reads the master list shipped in the repository", async () => {
+    const shipped = await loadLettlandSeedList(
+      join(
+        import.meta.dirname,
+        "../../../../../plugins/lettland-seed.fork.json",
+      ),
+    );
 
     expect(shipped.plugins).toContain("tasks-fork");
-    expect(shipped.sha).toMatch(/^[0-9a-f]{40}$/u);
+    expect(shipped.ref).toBe("master");
   });
 });

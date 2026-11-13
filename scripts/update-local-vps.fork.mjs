@@ -29,7 +29,7 @@ import {
   externalPluginCollections,
   gitOutput,
   npmEnvironment,
-  createStoredDataReader,
+  externalPluginSyncAction,
   parseInstalledPlugins,
   pushArguments,
   resolveBbCli,
@@ -943,7 +943,16 @@ function installVpsPluginSource(cli, source, execute, enabled = true) {
 
 function restoreVpsPluginSource(cli, id, source, execute, enabled = true) {
   const current = readVpsPluginSource(cli, id, execute);
-  if (current !== null) execute(cli, ["plugin", "remove", id]);
+  if (JSON.stringify(current) === JSON.stringify(source)) return;
+  if (
+    current !== null &&
+    (source === null ||
+      current.subdirectory !== source.subdirectory ||
+      externalPluginSyncAction(current.requested, source.requested) ===
+        "other-source")
+  ) {
+    execute(cli, ["plugin", "remove", id]);
+  }
   if (source !== null) installVpsPluginSource(cli, source, execute, enabled);
   const restored = readVpsPluginSource(cli, id, execute);
   if (JSON.stringify(restored) !== JSON.stringify(source)) {
@@ -974,13 +983,8 @@ export function syncVpsPlugins({ cli, plugins, collections }, execute = run) {
         plugin,
         snapshots.get(plugin.id)?.requested ?? null,
         {
-          command: (args) => execute(cli, args),
+          command: (args, options) => execute(cli, args, options),
           enabled: enabledById.get(plugin.id) ?? true,
-          storedData: createStoredDataReader({
-            execute: (args) =>
-              execute(cli, args, { allowFailure: true, capture: true }),
-            installed,
-          }),
           readSource,
         },
       );

@@ -166,6 +166,21 @@ export async function pruneUnreferencedChunks({ chunkDir, entry }) {
   return removed;
 }
 
+export function esmEntryPlugin() {
+  return {
+    name: "esm-entry",
+    setup(build) {
+      build.onResolve({ filter: /^jsonc-parser$/ }, (args) =>
+        build.resolve("jsonc-parser/lib/esm/main.js", {
+          importer: args.importer,
+          kind: args.kind,
+          resolveDir: args.resolveDir,
+        }),
+      );
+    },
+  };
+}
+
 export async function buildNodeEsmEntry({
   cleanDist,
   entryPoint,
@@ -200,7 +215,7 @@ export async function buildNodeEsmEntry({
     format: "esm",
     legalComments: "none",
     ...(split ? split.esbuild : { outfile }),
-    plugins: [zodLocaleStubPlugin()],
+    plugins: [zodLocaleStubPlugin(), esmEntryPlugin()],
     platform: "node",
     sourcemap,
     target,

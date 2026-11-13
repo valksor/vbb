@@ -58,7 +58,7 @@ function writePlugin(repo, dirName, packageJson, { lockfile = true } = {}) {
 function createRepo(plugins, { withoutLockfile = [] } = {}) {
   const repo = join(tempDir(), "collection");
   mkdirSync(join(repo, ".bb"), { recursive: true });
-  git(repo, "init", "-q", "-b", "main");
+  git(repo, "init", "-q", "-b", "master");
   git(repo, "config", "user.email", "test@example.com");
   git(repo, "config", "user.name", "Test");
   for (const [name, packageJson] of Object.entries(plugins)) {
@@ -82,9 +82,12 @@ function createRepo(plugins, { withoutLockfile = [] } = {}) {
   return { repo, sha: git(repo, "rev-parse", "HEAD") };
 }
 
-function writeList(plugins, sha) {
+function writeList(plugins) {
   const listPath = join(tempDir(), "list.json");
-  writeFileSync(listPath, JSON.stringify({ plugins, schemaVersion: 1, sha }));
+  writeFileSync(
+    listPath,
+    JSON.stringify({ plugins, schemaVersion: 1, ref: "master" }),
+  );
   return listPath;
 }
 
@@ -139,30 +142,27 @@ void describe("license and id rules", () => {
 });
 
 void describe("seed list parsing", () => {
-  void it("rejects a bad sha, duplicate names, and an empty list", () => {
-    const sha = "a".repeat(40);
-    assert.deepEqual(
-      parseSeedList(JSON.stringify({ plugins: ["a"], schemaVersion: 1, sha })),
-      { plugins: ["a"], sha },
-    );
-    for (const bad of [
-      { plugins: ["a"], schemaVersion: 1, sha: "main" },
-      { plugins: ["a", "a"], schemaVersion: 1, sha },
-      { plugins: [], schemaVersion: 1, sha },
-      { plugins: ["A b"], schemaVersion: 1, sha },
-      { plugins: ["a"], schemaVersion: 2, sha },
-    ]) {
-      assert.throws(
-        () => parseSeedList(JSON.stringify(bad)),
-        /invalid seed list/,
-      );
-    }
+  void it("rejects a fixed commit, other branches, duplicate names, and an empty list", () => {
+    const base = { plugins: ["a"], schemaVersion: 1, ref: "master" };
+    assert.deepEqual(parseSeedList(JSON.stringify(base)), {
+      plugins: ["a"],
+      ref: "master",
+    });
+    for (const invalid of [
+      { ...base, ref: "a".repeat(40) },
+      { ...base, ref: "main" },
+      { ...base, plugins: ["a", "a"] },
+      { ...base, plugins: [] },
+      { ...base, plugins: ["A b"] },
+      { ...base, schemaVersion: 2 },
+      { ...base, sha: "a".repeat(40) },
+    ])
+      assert.throws(() => parseSeedList(JSON.stringify(invalid)));
   });
 
   void it("accepts the list shipped in the repository", () => {
     const parsed = parseSeedList(readFileSync(shippedListPath, "utf8"));
-    assert.equal(parsed.plugins.length, 15);
-    assert.match(parsed.sha, /^[0-9a-f]{40}$/u);
+    assert.equal(parsed.ref, "master");
   });
 });
 
@@ -180,7 +180,7 @@ void describe("checkLettlandSeed against a local repository", () => {
     });
 
     const { results } = await checkLettlandSeed({
-      listPath: writeList(["alpha", "beta"], sha),
+      listPath: writeList(["alpha", "beta"]),
       repository: repo,
     });
 
@@ -199,7 +199,7 @@ void describe("checkLettlandSeed against a local repository", () => {
     });
 
     const { results } = await checkLettlandSeed({
-      listPath: writeList(["alpha"], sha),
+      listPath: writeList(["alpha"]),
       repository: repo,
     });
 
@@ -214,7 +214,7 @@ void describe("checkLettlandSeed against a local repository", () => {
     });
 
     const { results } = await checkLettlandSeed({
-      listPath: writeList(["alpha", "beta"], sha),
+      listPath: writeList(["alpha", "beta"]),
       repository: repo,
     });
 
@@ -227,14 +227,14 @@ void describe("checkLettlandSeed against a local repository", () => {
     assert.match(results[1].problem, /license "undefined"/u);
   });
 
-  void it("fails a plugin with no package-lock.json at the pinned commit and passes the one that has it", async () => {
+  void it("fails a plugin with no package-lock.json at the resolved commit and passes the one that has it", async () => {
     const { repo, sha } = createRepo(
       { alpha: good("alpha"), beta: good("beta") },
       { withoutLockfile: ["beta"] },
     );
 
     const { results } = await checkLettlandSeed({
-      listPath: writeList(["alpha", "beta"], sha),
+      listPath: writeList(["alpha", "beta"]),
       repository: repo,
     });
 
@@ -246,22 +246,21 @@ void describe("checkLettlandSeed against a local repository", () => {
     );
   });
 
-  void it("looks for the lockfile at the pinned commit, not in the working tree later", async () => {
-    const { repo, sha } = createRepo({ alpha: good("alpha") });
+  void it("checks the latest committed master, ignoring uncommitted changes", async () => {
+    const { repo } = createRepo({ alpha: good("alpha") });
     git(repo, "rm", "-q", "plugins/alpha/package-lock.json");
+    const before = await checkLettlandSeed({
+      listPath: writeList(["alpha"]),
+      repository: repo,
+    });
+    assert.equal(before.results[0].ok, true);
     git(repo, "commit", "-qm", "drop the lockfile");
-
-    const pinned = await checkLettlandSeed({
-      listPath: writeList(["alpha"], sha),
+    const after = await checkLettlandSeed({
+      listPath: writeList(["alpha"]),
       repository: repo,
     });
-    const head = await checkLettlandSeed({
-      listPath: writeList(["alpha"], git(repo, "rev-parse", "HEAD")),
-      repository: repo,
-    });
-
-    assert.equal(pinned.results[0].ok, true);
-    assert.equal(head.results[0].ok, false);
+    assert.equal(after.results[0].ok, false);
+    assert.equal(after.sha, git(repo, "rev-parse", "master"));
   });
 
   void it("reports every problem of a plugin together", async () => {
@@ -271,18 +270,21 @@ void describe("checkLettlandSeed against a local repository", () => {
     );
 
     const { results } = await checkLettlandSeed({
-      listPath: writeList(["alpha"], sha),
+      listPath: writeList(["alpha"]),
       repository: repo,
     });
 
-    assert.match(results[0].problem, /no package-lock\.json.*; license "GPL-3\.0-only"/u);
+    assert.match(
+      results[0].problem,
+      /no package-lock\.json.*; license "GPL-3\.0-only"/u,
+    );
   });
 
   void it("fails a listed name the manifest does not contain", async () => {
     const { repo, sha } = createRepo({ alpha: good("alpha") });
 
     const { results } = await checkLettlandSeed({
-      listPath: writeList(["alpha", "ghost"], sha),
+      listPath: writeList(["alpha", "ghost"]),
       repository: repo,
     });
 
@@ -290,14 +292,15 @@ void describe("checkLettlandSeed against a local repository", () => {
     assert.match(results[1].problem, /not listed in \.bb\/plugins\.json/u);
   });
 
-  void it("checks the pinned commit, not the repository head", async () => {
+  void it("checks master even when HEAD is on another branch", async () => {
     const { repo, sha } = createRepo({ alpha: good("alpha") });
+    git(repo, "checkout", "-qb", "other");
     writePlugin(repo, "alpha", good("alpha", "GPL-3.0-only"));
     git(repo, "add", "-A");
     git(repo, "commit", "-qm", "relicense");
 
     const { results } = await checkLettlandSeed({
-      listPath: writeList(["alpha"], sha),
+      listPath: writeList(["alpha"]),
       repository: repo,
     });
 
@@ -347,7 +350,7 @@ void describe("command line", () => {
     const passing = await execFileAsync(process.execPath, [
       scriptPath,
       "--list",
-      writeList(["alpha"], sha),
+      writeList(["alpha"]),
       "--repo",
       repo,
     ]);
@@ -357,7 +360,7 @@ void describe("command line", () => {
     const failing = await execFileAsync(process.execPath, [
       scriptPath,
       "--list",
-      writeList(["alpha", "beta"], sha),
+      writeList(["alpha", "beta"]),
       "--repo",
       repo,
     ]).catch((error) => error);
@@ -366,7 +369,7 @@ void describe("command line", () => {
     assert.match(failing.stdout, /^FAIL {2}beta: license "GPL-3\.0-only"/mu);
   });
 
-  void it("fails loudly on an unknown commit", async () => {
+  void it("fails loudly when the repository has no master branch", async () => {
     const { repo } = createRepo({
       alpha: {
         name: "@fixture/bb-plugin-alpha",
@@ -375,10 +378,12 @@ void describe("command line", () => {
       },
     });
 
+    git(repo, "branch", "-m", "master", "other");
+
     const failing = await execFileAsync(process.execPath, [
       scriptPath,
       "--list",
-      writeList(["alpha"], "f".repeat(40)),
+      writeList(["alpha"]),
       "--repo",
       repo,
     ]).catch((error) => error);

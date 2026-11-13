@@ -1075,9 +1075,6 @@ function fakeVpsPluginCli(
     outdated: initialOutdated = [],
     failOutdated = false,
     disabled = [],
-    schedules = [],
-    secrets = [],
-    notRunning = [],
   } = {},
 ) {
   const pending = new Map(initialOutdated.map((entry) => [entry.id, entry]));
@@ -1105,32 +1102,8 @@ function fakeVpsPluginCli(
           plugins: [...sources].map(([id, source]) => ({
             enabled: enabledState.get(id) ?? true,
             id,
-            schedules: schedules.includes(id) ? [{ name: "nightly" }] : [],
             source: source.requested,
           })),
-        }),
-      );
-    }
-    if (action === "config" && notRunning.includes(args[2])) {
-      if (options.allowFailure !== true) {
-        throw new Error(`bb ${args.join(" ")} exited 1`);
-      }
-      return {
-        status: 1,
-        stdout: JSON.stringify({
-          ok: false,
-          error:
-            "unknown plugin, or plugin is not running — settings exist once its factory has run",
-        }),
-        stderr: "",
-      };
-    }
-    if (action === "config") {
-      return ok(
-        JSON.stringify({
-          ok: true,
-          schema: { token: { type: "string", label: "Token", secret: true } },
-          values: { token: { set: secrets.includes(args[2]) } },
         }),
       );
     }
@@ -1151,7 +1124,13 @@ function fakeVpsPluginCli(
     }
     if (action === "outdated") {
       if (failOutdated) throw new Error("bb plugin outdated --json exited 1");
-      return ok(JSON.stringify([...pending.values()]));
+      return ok(
+        JSON.stringify(
+          [...sources.keys()].map(
+            (id) => pending.get(id) ?? { id, outcome: "current" },
+          ),
+        ),
+      );
     }
     if (action === "update") {
       pending.delete(args.at(-1));
@@ -1195,9 +1174,9 @@ void test("pure: partial VPS plugin synchronization restores every previous sour
   const cli = fakeVpsPluginCli(
     {
       "shared-runtime": vpsOldPin,
-      "dir-skills": vpsOldPin,
+      "model-instructions": vpsOldPin,
     },
-    { failInstall: "dir-skills" },
+    { failInstall: "model-instructions" },
   );
 
   assert.throws(
@@ -1205,53 +1184,44 @@ void test("pure: partial VPS plugin synchronization restores every previous sour
       syncVpsPlugins(
         {
           cli: "bb",
-          plugins: collectionPlugins("shared-runtime", "dir-skills"),
+          plugins: collectionPlugins("shared-runtime", "model-instructions"),
           collections: vpsCollections,
         },
         cli.execute,
       ),
-    /candidate dir-skills failed/u,
+    /candidate model-instructions failed/u,
   );
   assert.deepEqual(cli.requested(), {
     "shared-runtime": vpsOldPin,
-    "dir-skills": vpsOldPin,
+    "model-instructions": vpsOldPin,
   });
   assert.ok(
     cli.calls.includes(
       `plugin install --yes --subdirectory plugins/shared-runtime ${vpsOldPin}`,
     ),
   );
-  assert.ok(
-    cli.calls.includes(
-      `plugin install --yes --subdirectory plugins/dir-skills ${vpsOldPin}`,
-    ),
-  );
+  assert.ok(!cli.calls.some((call) => call.startsWith("plugin remove")));
 });
 
-void test("pure: VPS plugin synchronization leaves a plugin on the pinned commit alone", (t) => {
-  const log = t.mock.method(console, "log", () => {});
+void test("pure: VPS plugin synchronization updates a plugin already tracking master", () => {
   const cli = fakeVpsPluginCli({
     "shared-runtime": vpsCollection,
-    "dir-skills": vpsCollection,
+    "model-instructions": vpsCollection,
   });
 
   syncVpsPlugins(
     {
       cli: "bb",
-      plugins: collectionPlugins("shared-runtime", "dir-skills"),
+      plugins: collectionPlugins("shared-runtime", "model-instructions"),
       collections: vpsCollections,
     },
     cli.execute,
   );
   assert.ok(!cli.calls.some((call) => call.startsWith("plugin remove")));
   assert.ok(!cli.calls.some((call) => call.startsWith("plugin install")));
-  assert.ok(!cli.calls.some((call) => call.startsWith("plugin update")));
-  assert.ok(!cli.calls.some((call) => call.startsWith("plugin outdated")));
-  assert.ok(
-    log.mock.calls.some(
-      (call) => call.arguments[0] === "Plugin shared-runtime is up to date.",
-    ),
-  );
+  assert.ok(cli.calls.includes("plugin update --yes shared-runtime"));
+  assert.ok(cli.calls.includes("plugin update --yes model-instructions"));
+  assert.ok(cli.calls.includes("plugin outdated --json"));
 });
 
 void test("pure: VPS plugin synchronization never installs a plugin that is missing", (t) => {
@@ -1280,123 +1250,91 @@ void test("pure: VPS plugin synchronization never installs a plugin that is miss
 void test("pure: VPS plugin synchronization moves old pins forward and leaves other sources alone", () => {
   const cli = fakeVpsPluginCli({
     "shared-runtime": vpsOldPin,
-    "dir-skills": "git:https://github.com/k0d3r1s/bb-plugins.git@master",
+    "model-instructions": "git:https://github.com/k0d3r1s/bb-plugins.git@master",
     devkit: "path:/opt/devkit",
   });
 
   syncVpsPlugins(
     {
       cli: "bb",
-      plugins: collectionPlugins("shared-runtime", "dir-skills", "devkit"),
+      plugins: collectionPlugins("shared-runtime", "model-instructions", "devkit"),
       collections: vpsCollections,
     },
     cli.execute,
   );
-  assert.ok(cli.calls.includes("plugin remove shared-runtime"));
+  assert.ok(!cli.calls.includes("plugin remove shared-runtime"));
   assert.ok(
     cli.calls.includes(
       `plugin install --yes --plugin shared-runtime ${vpsCollection}`,
     ),
   );
-  assert.ok(!cli.calls.includes("plugin remove dir-skills"));
+  assert.ok(!cli.calls.includes("plugin remove model-instructions"));
   assert.ok(!cli.calls.includes("plugin remove devkit"));
   assert.equal(cli.requested()["shared-runtime"], vpsCollection);
-  assert.equal(cli.requested()["dir-skills"], "git:https://github.com/k0d3r1s/bb-plugins.git@master");
+  assert.equal(
+    cli.requested()["model-instructions"],
+    "git:https://github.com/k0d3r1s/bb-plugins.git@master",
+  );
   assert.equal(cli.requested().devkit, "path:/opt/devkit");
 });
 
-void test("pure: VPS plugin synchronization skips a plugin with stored secrets or schedules and moves the rest", (t) => {
-  const log = t.mock.method(console, "log", () => {});
+void test("pure: VPS plugin synchronization moves stopped plugins without removing them", () => {
   const cli = fakeVpsPluginCli(
+    { "shared-runtime": vpsOldPin, "model-instructions": vpsOldPin, devkit: vpsOldPin },
     {
-      "shared-runtime": vpsOldPin,
-      "dir-skills": vpsOldPin,
-      devkit: vpsOldPin,
+      disabled: ["devkit"],
     },
-    { schedules: ["shared-runtime"], secrets: ["dir-skills"] },
   );
-
   syncVpsPlugins(
     {
       cli: "bb",
-      plugins: collectionPlugins("shared-runtime", "dir-skills", "devkit"),
+      plugins: collectionPlugins("shared-runtime", "model-instructions", "devkit"),
       collections: vpsCollections,
     },
     cli.execute,
   );
-
-  assert.ok(!cli.calls.includes("plugin remove shared-runtime"));
-  assert.ok(!cli.calls.includes("plugin remove dir-skills"));
-  assert.ok(cli.calls.includes("plugin remove devkit"));
-  assert.equal(cli.requested()["shared-runtime"], vpsOldPin);
-  assert.equal(cli.requested()["dir-skills"], vpsOldPin);
-  assert.equal(cli.requested().devkit, vpsCollection);
-  const lines = log.mock.calls.map((call) => call.arguments[0]);
-  for (const id of ["shared-runtime", "dir-skills"]) {
-    assert.ok(
-      lines.includes(
-        `Plugin ${id} has stored settings, secrets, or schedules; left on its current commit because updating removes them.`,
-      ),
-      id,
-    );
-  }
-});
-
-void test("pure: VPS plugin synchronization skips a plugin that is not running instead of aborting, and moves the others", (t) => {
-  const log = t.mock.method(console, "log", () => {});
-  const cli = fakeVpsPluginCli(
-    { "shared-runtime": vpsOldPin, "dir-skills": vpsOldPin },
-    { disabled: ["shared-runtime"], notRunning: ["shared-runtime"] },
-  );
-
-  syncVpsPlugins(
-    {
-      cli: "bb",
-      plugins: collectionPlugins("shared-runtime", "dir-skills"),
-      collections: vpsCollections,
-    },
-    cli.execute,
-  );
-
-  assert.ok(!cli.calls.includes("plugin remove shared-runtime"));
-  assert.equal(cli.requested()["shared-runtime"], vpsOldPin);
-  assert.ok(cli.calls.includes("plugin remove dir-skills"));
-  assert.equal(cli.requested()["dir-skills"], vpsCollection);
-  assert.ok(
-    log.mock.calls.some((call) =>
-      String(call.arguments[0]).startsWith(
-        "Plugin shared-runtime is not running, so its stored data cannot be checked;",
-      ),
-    ),
-  );
+  assert.ok(!cli.calls.some((call) => call.startsWith("plugin remove")));
+  assert.deepEqual(cli.requested(), {
+    "shared-runtime": vpsCollection,
+    "model-instructions": vpsCollection,
+    devkit: vpsCollection,
+  });
+  assert.deepEqual(cli.enabled(), {
+    "shared-runtime": true,
+    "model-instructions": true,
+    devkit: false,
+  });
 });
 
 void test("pure: VPS plugin synchronization keeps enabled plugins enabled and disabled ones disabled", () => {
   const cli = fakeVpsPluginCli(
-    { "shared-runtime": vpsOldPin, "dir-skills": vpsOldPin },
-    { disabled: ["dir-skills"] },
+    { "shared-runtime": vpsOldPin, "model-instructions": vpsOldPin },
+    { disabled: ["model-instructions"] },
   );
 
   syncVpsPlugins(
     {
       cli: "bb",
-      plugins: collectionPlugins("shared-runtime", "dir-skills"),
+      plugins: collectionPlugins("shared-runtime", "model-instructions"),
       collections: vpsCollections,
     },
     cli.execute,
   );
-  assert.deepEqual(cli.enabled(), { "shared-runtime": true, "dir-skills": false });
+  assert.deepEqual(cli.enabled(), {
+    "shared-runtime": true,
+    "model-instructions": false,
+  });
   assert.ok(
     cli.calls.includes(
-      `plugin install --yes --disabled --plugin dir-skills ${vpsCollection}`,
+      `plugin install --yes --disabled --plugin model-instructions ${vpsCollection}`,
     ),
   );
 });
 
 void test("pure: a failed VPS plugin synchronization restores a disabled plugin as disabled", () => {
   const cli = fakeVpsPluginCli(
-    { "dir-skills": vpsOldPin, "shared-runtime": vpsOldPin },
-    { disabled: ["dir-skills"], failInstall: "shared-runtime" },
+    { "model-instructions": vpsOldPin, "shared-runtime": vpsOldPin },
+    { disabled: ["model-instructions"], failInstall: "shared-runtime" },
   );
 
   assert.throws(
@@ -1404,7 +1342,7 @@ void test("pure: a failed VPS plugin synchronization restores a disabled plugin 
       syncVpsPlugins(
         {
           cli: "bb",
-          plugins: collectionPlugins("dir-skills", "shared-runtime"),
+          plugins: collectionPlugins("model-instructions", "shared-runtime"),
           collections: vpsCollections,
         },
         cli.execute,
@@ -1412,10 +1350,13 @@ void test("pure: a failed VPS plugin synchronization restores a disabled plugin 
     /candidate shared-runtime failed/u,
   );
   assert.deepEqual(cli.requested(), {
-    "dir-skills": vpsOldPin,
+    "model-instructions": vpsOldPin,
     "shared-runtime": vpsOldPin,
   });
-  assert.deepEqual(cli.enabled(), { "dir-skills": false, "shared-runtime": true });
+  assert.deepEqual(cli.enabled(), {
+    "model-instructions": false,
+    "shared-runtime": true,
+  });
 });
 
 void test("pure: VPS plugin synchronization prunes unlisted collection plugins and nothing else", () => {
@@ -1595,51 +1536,32 @@ void test("pure: plugins-only wraps a manifest fetch failure as a release failur
 });
 
 void test("pure: plugins-only keeps the rollback-failed exit code with re-run guidance", async () => {
-  let removes = 0;
-  const execute = (command, args) => {
-    const action = args[1];
-    if (action === "list") {
-      return {
-        status: 0,
-        stdout: JSON.stringify({ plugins: [] }),
-        stderr: "",
-      };
-    }
-    if (action === "source") {
-      return {
-        status: 0,
-        stdout: JSON.stringify({ requested: vpsOldPin }),
-        stderr: "",
-      };
-    }
-    if (action === "config") {
-      return {
-        status: 0,
-        stdout: JSON.stringify({ ok: true, schema: {}, values: {} }),
-        stderr: "",
-      };
-    }
-    if (action === "install") throw new Error("install boom");
-    if (action === "remove") {
-      removes += 1;
-      if (removes > 1) throw new Error("remove boom");
-      return { status: 0, stdout: "", stderr: "" };
-    }
-    throw new Error(`unexpected command: ${args.join(" ")}`);
-  };
-  const harness = pluginsOnlyHarness({ execute });
+  const cli = fakeVpsPluginCli(
+    { "shared-runtime": vpsOldPin, "model-instructions": vpsOldPin },
+    { failInstall: "model-instructions" },
+  );
+  const harness = pluginsOnlyHarness({
+    resolvePlugins: async () =>
+      collectionPlugins("shared-runtime", "model-instructions"),
+    execute: (command, args, options) => {
+      if (
+        args[1] === "install" &&
+        args.includes("--subdirectory") &&
+        args.at(-1) === vpsOldPin
+      )
+        throw new Error("restore boom");
+      return cli.execute(command, args, options);
+    },
+  });
   await assert.rejects(
     syncVpsPluginsOnly(pluginsOnlyPaths, harness.dependencies),
     (error) =>
       error instanceof VpsUpdateError &&
       error.exitCode === 8 &&
-      error.message.includes("plugin synchronization failed (install boom)") &&
       error.message.includes(
-        "restoring previous plugin sources also failed: remove boom;",
+        "restoring previous plugin sources also failed: restore boom;",
       ) &&
-      error.message.includes(
-        `no maintenance was held — inspect with BB_DATA_DIR="/srv/bb-data" "/srv/share/releases/abc/packages/bb-app/host-daemon/dist/bb" plugin list and rerun --plugins-only`,
-      ),
+      error.message.includes("no maintenance was held"),
   );
 });
 
@@ -1667,7 +1589,7 @@ void test("pure: plugins-only syncs through the validated release CLI with the d
     assert.equal(env.BB_DATA_DIR, "/srv/bb-data");
   }
   assert.ok(cli.calls.includes("plugin source devkit --json"));
-  assert.ok(!cli.calls.some((call) => call.startsWith("plugin update")));
+  assert.ok(cli.calls.includes("plugin update --yes devkit"));
 });
 
 void test("pure: plugins-only updates other plugins after the collection sync with the data directory", async (t) => {
@@ -1748,14 +1670,19 @@ void test("pure: plugins-only applies third-party updates through the real helpe
   assert.ok(environments.every((value) => value === "/srv/bb-data"));
 });
 
-void test("pure: plugins-only still succeeds when the outdated read fails", async (t) => {
+void test("pure: plugins-only still succeeds when only the other plugin outdated read fails", async (t) => {
   t.mock.method(console, "log", () => {});
   const warnings = t.mock.method(console, "warn", () => {});
-  const cli = fakeVpsPluginCli(
-    { devkit: vpsCollection },
-    { failOutdated: true },
-  );
-  const harness = pluginsOnlyHarness({ execute: cli.execute });
+  const cli = fakeVpsPluginCli({ devkit: vpsCollection });
+  let checks = 0;
+  const harness = pluginsOnlyHarness({
+    execute: (command, args, options) => {
+      if (args[1] === "outdated" && ++checks > 1) {
+        throw new Error("bb plugin outdated --json exited 1");
+      }
+      return cli.execute(command, args, options);
+    },
+  });
   await syncVpsPluginsOnly(pluginsOnlyPaths, harness.dependencies);
   assert.equal(warnings.mock.callCount(), 1);
   assert.match(

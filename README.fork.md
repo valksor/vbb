@@ -115,14 +115,11 @@ The footprint has no fixed cap. The owner chose to accept the size after the reb
 
 ## Lettland seed
 
-`plugins/lettland-seed.fork.json` lists the `lettland/bb-plugins` plugins that vbb installs, disabled, and one lettland commit. Before you change that commit or add a plugin:
+`plugins/lettland-seed.fork.json` lists the `lettland/bb-plugins` plugins that vbb installs disabled from the latest `master`. The saved source tracks that branch, so plugin update checks can discover later commits.
 
-1. Review the diff between the old and the new pinned commit in `lettland/bb-plugins`. The commit is what vbb users run, and a seeded plugin never pulls other code.
-2. Run `node scripts/check-lettland-seed.fork.mjs`. CI runs it on pull requests and on pushes to `master`.
+Startup moves existing commit-pinned seeds to `master`. The desktop and VPS updaters refresh plugins already tracking `master`. Ref changes within the same repository and plugin directory preserve settings, secrets, schedules, and enabled state through managed activation, including rollback if the new plugin fails to start. Plugins installed from other sources stay unchanged. A plugin removed by the user stays removed.
 
-The seed and the local desktop updater never move a configured plugin. A plugin with stored settings, secrets, or schedules stays on its old commit when the pinned commit changes, and vbb logs one line per start naming the new reviewed commit. Keep this rule in both code paths.
-
-The check has a limit. It verifies, at the pinned commit only, that every listed plugin names an MIT-compatible license in its `package.json`, that each listed name equals its manifest id, and that each plugin directory has a `package-lock.json`, because the server runs `npm install` and an unlocked plugin would float its dependencies past the pinned commit. It does not review the code, check that a LICENSE file exists, or look at any other commit, so the review in step 1 is the control.
+Before adding a plugin, run `node scripts/check-lettland-seed.fork.mjs` under the repository's pinned Node version. CI also runs the check on pull requests and pushes to `master`. The check resolves the current `master` commit and verifies each listed plugin's manifest id, MIT-compatible license declaration, and `package-lock.json`. It does not review plugin code or verify LICENSE files.
 
 ## Upstream docs
 

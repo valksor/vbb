@@ -45,19 +45,19 @@ describe("lettland seed list", () => {
       "lettland-seed.fork.json",
     );
     const list = parseLettlandSeedList(await readFile(path, "utf8"));
-    expect(list.sha).toMatch(/^[0-9a-f]{40}$/u);
+    expect(list.ref).toBe("master");
     expect(list.plugins).toContain("tasks-fork");
     expect(new Set(list.plugins).size).toBe(list.plugins.length);
   });
 
-  it("rejects a branch name, a short sha, duplicates, and unknown keys", () => {
-    const base = { plugins: ["a"], schemaVersion: 1, sha: SHA };
+  it("rejects fixed commits, other branches, duplicates, and unknown keys", () => {
+    const base = { plugins: ["a"], schemaVersion: 1, ref: "master" };
     expect(() => parseLettlandSeedList(JSON.stringify(base))).not.toThrow();
     expect(() =>
-      parseLettlandSeedList(JSON.stringify({ ...base, sha: "master" })),
+      parseLettlandSeedList(JSON.stringify({ ...base, ref: SHA })),
     ).toThrow();
     expect(() =>
-      parseLettlandSeedList(JSON.stringify({ ...base, sha: "b8b5f18" })),
+      parseLettlandSeedList(JSON.stringify({ ...base, ref: "main" })),
     ).toThrow();
     expect(() =>
       parseLettlandSeedList(JSON.stringify({ ...base, plugins: ["a", "a"] })),
@@ -67,15 +67,33 @@ describe("lettland seed list", () => {
     ).toThrow();
   });
 
-  it("pins the source to the sha", () => {
-    expect(lettlandSeedSource(SHA)).toBe(
-      `git:https://github.com/lettland/bb-plugins.git@${SHA}`,
+  it("tracks the master branch", () => {
+    expect(lettlandSeedSource("master")).toBe(
+      "git:https://github.com/lettland/bb-plugins.git@master",
     );
-    expect(() => lettlandSeedSource("master")).toThrow();
   });
 });
 
 describe("lettland seed state file", () => {
+  it("reads legacy installed records without a bumping field", async () => {
+    const dataDir = await tempDir();
+    const path = formatLettlandSeedStatePath(dataDir);
+    await mkdir(dirname(path), { recursive: true });
+    const installed = { alpha: { at: "2026-01-01T00:00:00.000Z", sha: SHA } };
+    await writeFile(
+      path,
+      JSON.stringify({
+        schemaVersion: 1,
+        installed,
+        failed: {},
+        transientFailures: {},
+      }),
+    );
+    expect(await readLettlandSeedState(dataDir)).toMatchObject({
+      installed,
+      bumping: {},
+    });
+  });
   it("reads an empty state when the file is missing", async () => {
     expect(await readLettlandSeedState(await tempDir())).toEqual(
       EMPTY_LETTLAND_SEED_STATE,

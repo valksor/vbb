@@ -1183,7 +1183,7 @@ jobs:
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
 
-      - name: Check the lettland seed list at its pinned commit
+      - name: Check the lettland seed list at latest master
         run: node scripts/check-lettland-seed.fork.mjs
 
   fork-scripts:

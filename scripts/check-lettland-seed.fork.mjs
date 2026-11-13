@@ -24,7 +24,6 @@ export const MIT_COMPATIBLE_LICENSES = new Set([
   "Zlib",
 ]);
 
-const COMMIT_SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const PLUGIN_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/u;
 const COLLECTION_MANIFEST_PATH = ".bb/plugins.json";
 const LOCKFILE_NAME = "package-lock.json";
@@ -53,7 +52,13 @@ export function isMitCompatibleLicense(expression) {
 
   function parseTerm() {
     const token = tokens[position];
-    if (token === undefined || token === ")" || token === "AND" || token === "OR" || token === "WITH") {
+    if (
+      token === undefined ||
+      token === ")" ||
+      token === "AND" ||
+      token === "OR" ||
+      token === "WITH"
+    ) {
       throw malformed;
     }
     position += 1;
@@ -107,8 +112,15 @@ export function parseSeedList(raw) {
     throw new Error("the seed list must be a JSON object");
   }
   if (parsed.schemaVersion !== 1) problems.push("schemaVersion must be 1");
-  if (typeof parsed.sha !== "string" || !COMMIT_SHA_PATTERN.test(parsed.sha)) {
-    problems.push("sha must be a 40-character lowercase hex commit");
+  if (parsed.ref !== "master") {
+    problems.push('ref must be "master"');
+  }
+  if (
+    Object.keys(parsed).some(
+      (key) => !["plugins", "schemaVersion", "ref"].includes(key),
+    )
+  ) {
+    problems.push("the seed list contains unknown keys");
   }
   if (
     !Array.isArray(parsed.plugins) ||
@@ -124,7 +136,7 @@ export function parseSeedList(raw) {
   if (problems.length > 0) {
     throw new Error(`invalid seed list: ${problems.join("; ")}`);
   }
-  return { plugins: parsed.plugins, sha: parsed.sha };
+  return { plugins: parsed.plugins, ref: parsed.ref };
 }
 
 function readJson(path, label) {
@@ -162,7 +174,7 @@ export function checkCheckout(checkout, list) {
       return {
         name,
         ok: false,
-        problem: `not listed in ${COLLECTION_MANIFEST_PATH} at ${list.sha}`,
+        problem: `not listed in ${COLLECTION_MANIFEST_PATH} at ${list.ref}`,
       };
     }
     try {
@@ -174,7 +186,7 @@ export function checkCheckout(checkout, list) {
       const problems = [];
       if (!existsSync(join(directory, LOCKFILE_NAME))) {
         problems.push(
-          `no ${LOCKFILE_NAME} at ${entry.source} (the server runs npm install, so its dependencies would float past the pinned commit)`,
+          `no ${LOCKFILE_NAME} at ${entry.source} (the server runs npm install, so its dependencies would float past the resolved commit)`,
         );
       }
       const id =
@@ -213,20 +225,20 @@ export async function checkLettlandSeed({
     await execFileAsync("git", [
       "clone",
       "--quiet",
-      "--no-checkout",
+      "--single-branch",
+      "--branch",
+      list.ref,
       "--",
       repository,
       checkout,
     ]);
-    await execFileAsync("git", [
+    const { stdout } = await execFileAsync("git", [
       "-C",
       checkout,
-      "checkout",
-      "--quiet",
-      "--detach",
-      list.sha,
+      "rev-parse",
+      "HEAD",
     ]);
-    return { results: checkCheckout(checkout, list), sha: list.sha };
+    return { results: checkCheckout(checkout, list), sha: stdout.trim() };
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }

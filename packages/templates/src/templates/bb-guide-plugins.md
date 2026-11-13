@@ -36,6 +36,12 @@ under `<bb-data-dir>/plugins/<id>/` (SQLite database, secrets, logs).
                                  git: semver range. Installing a local path
                                  for an id already installed from another
                                  path moves it and keeps its settings.
+                                 A direct git: install can change its ref
+                                 within the same repository and subdirectory,
+                                 preserving settings, secrets, schedules,
+                                 and enabled state. Failed activation restores
+                                 the previous installation. Use update for
+                                 an already installed ref.
                                  Installs run one at a time as server jobs
                                  that continue if the CLI or app disconnects;
                                  a repeat request joins the active job.

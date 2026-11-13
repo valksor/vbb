@@ -20,13 +20,13 @@ export const lettlandSeedListSchema = z
         message: "plugin names must be unique",
       }),
     schemaVersion: z.literal(LETTLAND_SEED_SCHEMA_VERSION),
-    sha: commitShaSchema,
+    ref: z.literal("master"),
   })
   .strict();
 export type LettlandSeedList = z.infer<typeof lettlandSeedListSchema>;
 
 const installedRecordSchema = z
-  .object({ at: z.string().min(1), sha: commitShaSchema })
+  .object({ at: z.string().min(1), sha: commitShaSchema.nullable() })
   .strict();
 const bumpingRecordSchema = z
   .object({
@@ -68,8 +68,8 @@ export const EMPTY_LETTLAND_SEED_STATE: LettlandSeedState = {
   transientFailures: {},
 };
 
-export function lettlandSeedSource(sha: string): string {
-  return `git:${LETTLAND_SEED_REPOSITORY_URL}@${commitShaSchema.parse(sha)}`;
+export function lettlandSeedSource(ref: LettlandSeedList["ref"]): string {
+  return `git:${LETTLAND_SEED_REPOSITORY_URL}@${ref}`;
 }
 
 export function formatLettlandSeedStatePath(dataDir: string): string {

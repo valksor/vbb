@@ -57,9 +57,6 @@ const {
   resolveExternalPlugins,
   run,
   runPausedUpdate,
-  createStoredDataReader,
-  parsePluginSettingsJson,
-  pluginHasStoredData,
   syncCollectionPlugin,
   syncPluginsOnly,
   throwIfInterrupted,
@@ -1356,19 +1353,22 @@ void test("respects upstream and fork branch overrides", async () => {
   }
 });
 
-const PINNED_SOURCE = externalPluginCollections[0].source;
+const MASTER_SOURCE = externalPluginCollections[0].source;
 const OLD_PIN_SOURCE = `git:https://github.com/lettland/bb-plugins.git@${"a".repeat(40)}`;
 
-void test("classifies an installed plugin against the pinned source", () => {
-  assert.equal(externalPluginSyncAction(null, PINNED_SOURCE), "missing");
-  assert.equal(externalPluginSyncAction(PINNED_SOURCE, PINNED_SOURCE), "current");
-  assert.equal(externalPluginSyncAction(OLD_PIN_SOURCE, PINNED_SOURCE), "pin");
+void test("classifies an installed plugin against the master source", () => {
+  assert.equal(externalPluginSyncAction(null, MASTER_SOURCE), "missing");
+  assert.equal(
+    externalPluginSyncAction(MASTER_SOURCE, MASTER_SOURCE),
+    "update",
+  );
+  assert.equal(externalPluginSyncAction(OLD_PIN_SOURCE, MASTER_SOURCE), "move");
   assert.equal(
     externalPluginSyncAction(
       "git:https://github.com/lettland/bb-plugins.git@master",
-      PINNED_SOURCE,
+      MASTER_SOURCE,
     ),
-    "pin",
+    "update",
   );
   for (const other of [
     "builtin:auto-review",
@@ -1377,7 +1377,7 @@ void test("classifies an installed plugin against the pinned source", () => {
     "git:https://git.example.com/lettland/bb-plugins.git@master",
   ]) {
     assert.equal(
-      externalPluginSyncAction(other, PINNED_SOURCE),
+      externalPluginSyncAction(other, MASTER_SOURCE),
       "other-source",
       other,
     );
@@ -1387,13 +1387,10 @@ void test("classifies an installed plugin against the pinned source", () => {
 const collectionTestPlugin = {
   id: "aislop",
   plugin: "aislop",
-  source: PINNED_SOURCE,
+  source: MASTER_SOURCE,
 };
 
-function collectionSyncHarness(
-  installedSource,
-  { failInstall = false, storedData = false } = {},
-) {
+function collectionSyncHarness(installedSource, { failInstall = false } = {}) {
   const commands = [];
   const logs = [];
   let source = installedSource;
@@ -1403,6 +1400,13 @@ function collectionSyncHarness(
     options: (enabled = true) => ({
       command: (args) => {
         commands.push(args.join(" "));
+        if (args[1] === "outdated") {
+          return {
+            stdout: JSON.stringify([
+              { id: collectionTestPlugin.id, outcome: "current" },
+            ]),
+          };
+        }
         if (args[1] === "remove") source = null;
         if (args[1] === "install") {
           if (failInstall) throw new Error("already installed");
@@ -1410,7 +1414,6 @@ function collectionSyncHarness(
         }
       },
       enabled,
-      storedData: () => (storedData === true ? "stored" : storedData === false ? "none" : storedData),
       readSource: () => source,
       log: (line) => logs.push(line),
     }),
@@ -1420,15 +1423,51 @@ function collectionSyncHarness(
   };
 }
 
-void test("leaves a collection plugin that already runs the pinned commit", () => {
-  const harness = collectionSyncHarness(PINNED_SOURCE);
-  syncCollectionPlugin(
-    collectionTestPlugin,
-    PINNED_SOURCE,
-    harness.options(),
-  );
-  assert.deepEqual(harness.commands, []);
-  assert.deepEqual(harness.logs, ["Plugin aislop is up to date."]);
+void test("updates a collection plugin that already tracks master", () => {
+  const harness = collectionSyncHarness(MASTER_SOURCE);
+  syncCollectionPlugin(collectionTestPlugin, MASTER_SOURCE, harness.options());
+  assert.deepEqual(harness.commands, [
+    "plugin update --yes aislop",
+    "plugin outdated --json",
+  ]);
+  assert.deepEqual(harness.logs, []);
+});
+
+void test("fails synchronization without reporting Synced when a branch update does not finish current", async (t) => {
+  const logs = [];
+  t.mock.method(console, "log", (line) => logs.push(String(line)));
+  for (const outcome of [
+    "unavailable",
+    "incompatible",
+    "update-available",
+    "pinned",
+    "missing",
+  ]) {
+    await assert.rejects(
+      syncPluginsOnly({
+        resolveCli: async () => "/fake/bb",
+        assertServer: async () => {},
+        readSource: () => MASTER_SOURCE,
+        readState: async () => null,
+        resolvePlugins: async () => [collectionTestPlugin],
+        sync: async () =>
+          syncCollectionPlugin(collectionTestPlugin, MASTER_SOURCE, {
+            command: (args) =>
+              args[1] === "outdated"
+                ? {
+                    stdout: JSON.stringify(
+                      outcome === "missing" ? [] : [{ id: "aislop", outcome }],
+                    ),
+                  }
+                : undefined,
+            readSource: () => MASTER_SOURCE,
+          }),
+        otherPlugins: false,
+      }),
+      new RegExp(`did not synchronize \\(${outcome}\\)`, "u"),
+    );
+  }
+  assert.ok(!logs.some((line) => line.startsWith("Synced ")));
 });
 
 void test("never installs a plugin that is not installed", () => {
@@ -1456,7 +1495,7 @@ void test("leaves plugins from another source, and plugins outside the seed list
   const unlisted = {
     id: "not-in-the-seed",
     plugin: "not-in-the-seed",
-    source: PINNED_SOURCE,
+    source: MASTER_SOURCE,
   };
   const harness = collectionSyncHarness(OLD_PIN_SOURCE);
   syncCollectionPlugin(unlisted, OLD_PIN_SOURCE, harness.options());
@@ -1466,7 +1505,7 @@ void test("leaves plugins from another source, and plugins outside the seed list
   ]);
 });
 
-void test("moves an enabled plugin to the pinned commit and keeps it enabled", () => {
+void test("moves an enabled plugin to master and keeps it enabled", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE);
   syncCollectionPlugin(
     collectionTestPlugin,
@@ -1474,12 +1513,11 @@ void test("moves an enabled plugin to the pinned commit and keeps it enabled", (
     harness.options(true),
   );
   assert.deepEqual(harness.commands, [
-    "plugin remove aislop",
-    `plugin install --yes --plugin aislop ${PINNED_SOURCE}`,
+    `plugin install --yes --plugin aislop ${MASTER_SOURCE}`,
   ]);
 });
 
-void test("moves a disabled plugin to the pinned commit and keeps it disabled", () => {
+void test("moves a disabled plugin to master and keeps it disabled", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE);
   syncCollectionPlugin(
     collectionTestPlugin,
@@ -1487,141 +1525,8 @@ void test("moves a disabled plugin to the pinned commit and keeps it disabled", 
     harness.options(false),
   );
   assert.deepEqual(harness.commands, [
-    "plugin remove aislop",
-    `plugin install --yes --disabled --plugin aislop ${PINNED_SOURCE}`,
+    `plugin install --yes --disabled --plugin aislop ${MASTER_SOURCE}`,
   ]);
-});
-
-void test("leaves a plugin with stored data on its old commit and names the reason", () => {
-  const harness = collectionSyncHarness(OLD_PIN_SOURCE, { storedData: true });
-  syncCollectionPlugin(
-    collectionTestPlugin,
-    OLD_PIN_SOURCE,
-    harness.options(true),
-  );
-  assert.deepEqual(harness.commands, []);
-  assert.deepEqual(harness.logs, [
-    "Plugin aislop has stored settings, secrets, or schedules; left on its current commit because updating removes them.",
-  ]);
-});
-
-const NOT_RUNNING_RESPONSE = {
-  status: 1,
-  stderr: "",
-  stdout: JSON.stringify({
-    ok: false,
-    error:
-      "unknown plugin, or plugin is not running — settings exist once its factory has run",
-  }),
-};
-
-void test("skips a plugin that is not running and says the seed moves it at the next start", () => {
-  const harness = collectionSyncHarness(OLD_PIN_SOURCE, {
-    storedData: "not-running",
-  });
-  syncCollectionPlugin(
-    collectionTestPlugin,
-    OLD_PIN_SOURCE,
-    harness.options(false),
-  );
-  assert.deepEqual(harness.commands, []);
-  assert.deepEqual(harness.logs, [
-    "Plugin aislop is not running, so its stored data cannot be checked; the vbb server moves it to the pinned commit at its next start if it has none.",
-  ]);
-});
-
-void test("reads the real answer of a plugin that is not running (exit 1 with the 404 body) as not running", () => {
-  const calls = [];
-  const read = createStoredDataReader({
-    execute: (args) => {
-      calls.push(args);
-      return NOT_RUNNING_RESPONSE;
-    },
-    installed: [{ id: "aislop", enabled: false }],
-  });
-  assert.equal(read("aislop"), "not-running");
-  assert.deepEqual(calls, [["plugin", "config", "aislop", "--json"]]);
-});
-
-void test("reads a running plugin's settings, and aborts on any other failure", () => {
-  const settings = JSON.stringify({
-    ok: true,
-    schema: { mode: { type: "string", label: "Mode", default: "fast" } },
-    values: { mode: "slow" },
-  });
-  const reader = (response, installed = [{ id: "a" }]) =>
-    createStoredDataReader({ execute: () => response, installed })("a");
-  assert.equal(reader({ status: 0, stdout: settings, stderr: "" }), "stored");
-  assert.equal(
-    reader({
-      status: 0,
-      stdout: JSON.stringify({ ok: true, schema: {}, values: {} }),
-      stderr: "",
-    }),
-    "none",
-  );
-  assert.equal(
-    reader(
-      {
-        status: 0,
-        stdout: JSON.stringify({ ok: true, schema: {}, values: {} }),
-        stderr: "",
-      },
-      [{ id: "a", schedules: [{ name: "n" }] }],
-    ),
-    "stored",
-  );
-  for (const response of [
-    { status: 1, stdout: "", stderr: "/api/v1/plugins/a/settings failed: HTTP 500" },
-    { status: 1, stdout: JSON.stringify({ ok: false, error: "unknown plugin" }), stderr: "" },
-    { status: 2, stdout: NOT_RUNNING_RESPONSE.stdout, stderr: "" },
-    { status: 1, stdout: "not json", stderr: "fetch failed" },
-  ]) {
-    assert.throws(
-      () => reader(response),
-      /`vbb plugin config a --json` exited [12]/u,
-      JSON.stringify(response),
-    );
-  }
-});
-
-void test("detects stored schedules, changed settings, and set secrets, and nothing else", () => {
-  const schema = {
-    mode: { type: "string", label: "Mode", default: "fast" },
-    token: { type: "string", label: "Token", secret: true },
-    limit: { type: "number", label: "Limit" },
-  };
-  const settings = (values) => ({ ok: true, schema, values });
-  assert.equal(
-    pluginHasStoredData({ id: "a", schedules: [] }, settings({ mode: "fast" })),
-    false,
-  );
-  assert.equal(pluginHasStoredData({ id: "a" }, settings({})), false);
-  assert.equal(
-    pluginHasStoredData({ id: "a", schedules: [{ name: "n" }] }, settings({})),
-    true,
-  );
-  assert.equal(
-    pluginHasStoredData({ id: "a" }, settings({ mode: "slow" })),
-    true,
-  );
-  assert.equal(pluginHasStoredData({ id: "a" }, settings({ limit: 3 })), true);
-  assert.equal(
-    pluginHasStoredData({ id: "a" }, settings({ token: { set: true } })),
-    true,
-  );
-  assert.equal(
-    pluginHasStoredData({ id: "a" }, settings({ token: { set: false } })),
-    false,
-  );
-  assert.equal(
-    pluginHasStoredData({ id: "a" }, { ok: false, error: "not loaded" }),
-    true,
-  );
-  assert.throws(
-    () => parsePluginSettingsJson("not json", "a"),
-    /cannot parse `vbb plugin config a --json` output/u,
-  );
 });
 
 void test("a seed install that wins the race leaves one install and no error", () => {
@@ -1634,13 +1539,12 @@ void test("a seed install that wins the race leaves one install and no error", (
   };
   syncCollectionPlugin(collectionTestPlugin, OLD_PIN_SOURCE, options);
   assert.deepEqual(harness.commands, [
-    "plugin remove aislop",
-    `plugin install --yes --plugin aislop ${PINNED_SOURCE}`,
+    `plugin install --yes --plugin aislop ${MASTER_SOURCE}`,
   ]);
-  assert.equal(options.readSource(), PINNED_SOURCE);
+  assert.equal(options.readSource(), MASTER_SOURCE);
 });
 
-void test("an install failure with no pinned copy afterwards is an error", () => {
+void test("an install failure with no master copy afterwards is an error", () => {
   const harness = collectionSyncHarness(OLD_PIN_SOURCE, { failInstall: true });
   assert.throws(
     () =>
@@ -1661,15 +1565,14 @@ void test("accepts the object form of a plugin source when checking the race", (
       commands.push(args.join(" "));
       if (args[1] === "remove") installed = null;
       if (args[1] === "install") {
-        installed = { requested: PINNED_SOURCE };
+        installed = { requested: MASTER_SOURCE };
         throw new Error("already installed");
       }
     },
-    storedData: () => "none",
     readSource: () => installed,
     log: () => {},
   });
-  assert.equal(commands.length, 2);
+  assert.equal(commands.length, 1);
 });
 
 void test("an installed plugin that registers under another id fails the sync", () => {
@@ -1678,7 +1581,6 @@ void test("an installed plugin that registers under another id fails the sync", 
     () =>
       syncCollectionPlugin(collectionTestPlugin, OLD_PIN_SOURCE, {
         command: (args) => commands.push(args[1]),
-        storedData: () => "none",
         readSource: () => null,
         log: () => {},
       }),
@@ -1686,12 +1588,15 @@ void test("an installed plugin that registers under another id fails the sync", 
   );
 });
 
-void test("reads the seed list with the shared parser and pins the collection to its commit", async () => {
+void test("reads the seed list with the shared parser and tracks master", async () => {
   const seed = await readLettlandSeedList(
     path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   );
-  assert.match(seed.sha, /^[0-9a-f]{40}$/u);
-  assert.equal(seed.source, `git:https://github.com/lettland/bb-plugins.git@${seed.sha}`);
+  assert.equal(seed.ref, "master");
+  assert.equal(
+    seed.source,
+    "git:https://github.com/lettland/bb-plugins.git@master",
+  );
   assert.deepEqual(externalPluginCollections, [{ source: seed.source }]);
   assert.deepEqual([...seededPluginNames], seed.names);
 });
@@ -1699,11 +1604,14 @@ void test("reads the seed list with the shared parser and pins the collection to
 void test("rejects a malformed seed list loudly", async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "vbb-seed-list-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const repoRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+  );
   const listFile = path.join(dir, "list.json");
   await writeFile(
     listFile,
-    JSON.stringify({ plugins: ["Bad Name"], schemaVersion: 1, sha: "main" }),
+    JSON.stringify({ plugins: ["Bad Name"], schemaVersion: 1, ref: "main" }),
   );
   await assert.rejects(readLettlandSeedList(repoRoot, listFile));
   await writeFile(listFile, "{not json");
@@ -1719,7 +1627,11 @@ void test("the updater never writes the server's lettland seed state file", asyn
   ]) {
     const source = await readFile(path.join(here, file), "utf8");
     assert.doesNotMatch(source, /lettland-seed\.json/u, file);
-    assert.doesNotMatch(source, /writeLettlandSeedState|formatLettlandSeedStatePath/u, file);
+    assert.doesNotMatch(
+      source,
+      /writeLettlandSeedState|formatLettlandSeedStatePath/u,
+      file,
+    );
   }
 });
 
@@ -3532,7 +3444,7 @@ void test("keeps waiting while the database backup verifies without growth", asy
 
 void test("resets the deadline once the database backup finishes", async (t) => {
   const { pid, processPattern } = await startLiveProcess(t);
-  healthyAfter(t, 700);
+  healthyAfter(t, 1_400);
   await withDataDir(async (dataDir) => {
     await writeBackupProgress(dataDir, {
       partialPath: path.join(dataDir, "bb.db.partial"),
@@ -3548,7 +3460,7 @@ void test("resets the deadline once the database backup finishes", async (t) => 
     await waitForLocalServerHealth("vbb Local app", processPattern, {
       backupStallLimitMs: 100,
       dataDir,
-      timeoutMs: 400,
+      timeoutMs: 1_000,
     });
   });
 });

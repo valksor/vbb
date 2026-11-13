@@ -17,7 +17,7 @@ export async function readLettlandSeedList(
   const list = parser.parseLettlandSeedList(await readFile(listFile, "utf8"));
   return {
     names: list.plugins,
-    sha: list.sha,
-    source: parser.lettlandSeedSource(list.sha),
+    ref: list.ref,
+    source: parser.lettlandSeedSource(list.ref),
   };
 }

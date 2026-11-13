@@ -787,6 +787,7 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     restoreRegistration,
     sourceFingerprint,
   } = createPluginRegistration({
+    activateManagedUpdate: (args) => activateManagedUpdate(args),
     runInstallHandlers,
     pluginLog,
     safeModeActivationRefusal,

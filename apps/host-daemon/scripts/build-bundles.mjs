@@ -6,6 +6,7 @@ import { bundleTargets } from "./bundle-manifest.mjs";
 import {
   createNativeExternalPatterns,
   externalPackagePatterns,
+  esmEntryPlugin,
   finalizeSplitOutput,
   splitOutputOptions,
 } from "../../../scripts/build-utils.mjs";
@@ -39,7 +40,7 @@ async function main() {
       format: "esm",
       legalComments: "none",
       minify: true,
-      plugins: [zodLocaleStubPlugin()],
+      plugins: [zodLocaleStubPlugin(), esmEntryPlugin()],
       ...(split ? split.esbuild : { outfile: target.outfile }),
       platform: "node",
       sourcemap: false,

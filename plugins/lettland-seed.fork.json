@@ -4,7 +4,6 @@
     "aislop",
     "auto-review",
     "devkit",
-    "dir-skills",
     "github-fork",
     "model-instructions",
     "project-queue",
@@ -17,5 +16,5 @@
     "wakatime"
   ],
   "schemaVersion": 1,
-  "sha": "89ddd13f2244468625605c0493f3d1ea060e7ceb"
+  "ref": "master"
 }

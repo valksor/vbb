@@ -1,8 +1,8 @@
 // oxlint-disable-next-line no-restricted-imports
 import { existsSync } from "node:fs";
 // oxlint-disable-next-line no-restricted-imports
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -14,19 +14,13 @@ import {
   type LettlandSeedList,
   type LettlandSeedState,
 } from "@bb/config/lettland-seed";
-import {
-  getPluginSettingsValues,
-  listPluginSchedules,
-  type DbConnection,
-} from "@bb/db";
+import { getInstalledPlugin, type DbConnection } from "@bb/db";
 import type { PluginSourceSelection } from "@bb/server-contract";
 import type { ServerLogger } from "../../types.js";
 import {
   createPluginInstallJobs,
   type PluginInstallJobs,
 } from "./plugin-install-jobs.js";
-import { runInstallCommand } from "./install-sources.js";
-import { pluginSecretsDir } from "./plugin-settings.js";
 import type { PluginService } from "./plugin-service.js";
 
 export const LETTLAND_SEED_LIST_FILE_NAME = "lettland-seed.fork.json";
@@ -36,35 +30,12 @@ export const LETTLAND_TRANSIENT_FAILURE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const COMMIT_SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const moduleDirectory = path.dirname(fileURLToPath(import.meta.url));
 
-type SeedPlugins = Pick<PluginService, "install" | "list" | "remove">;
+type SeedPlugins = Pick<PluginService, "install" | "list">;
 type SeedLogger = Pick<ServerLogger, "error" | "info" | "warn">;
-
-export async function fetchLettlandCommit(
-  repositoryUrl: string,
-  sha: string,
-): Promise<void> {
-  const scratch = await mkdtemp(path.join(tmpdir(), "vbb-seed-fetch-"));
-  try {
-    await runInstallCommand("git", ["-C", scratch, "init", "--quiet"]);
-    await runInstallCommand("git", [
-      "-C",
-      scratch,
-      "fetch",
-      "--quiet",
-      "--depth=1",
-      "--filter=blob:none",
-      repositoryUrl,
-      sha,
-    ]);
-  } finally {
-    await rm(scratch, { force: true, recursive: true });
-  }
-}
 
 export interface LettlandSeedDeps {
   dataDir: string;
   db: DbConnection;
-  fetchCommit?: (repositoryUrl: string, sha: string) => Promise<void>;
   installJobs?: PluginInstallJobs;
   list: LettlandSeedList;
   logger: SeedLogger;
@@ -127,7 +98,6 @@ export async function seedLettlandPlugins(
   const { dataDir, db, list, logger, plugins, vbbVersion } = deps;
   const now = deps.now ?? Date.now;
   const repositoryUrl = deps.repositoryUrl ?? LETTLAND_SEED_REPOSITORY_URL;
-  const fetchCommit = deps.fetchCommit ?? fetchLettlandCommit;
   const installJobs =
     deps.installJobs ?? createPluginInstallJobs({ notifyChanged: () => {} });
   const statePath = formatLettlandSeedStatePath(dataDir);
@@ -142,13 +112,8 @@ export async function seedLettlandPlugins(
     return;
   }
 
-  const sourceAt = (sha: string) => `git:${repositoryUrl}@${sha}`;
-  const pinnedShaOf = (source: string): string | null => {
-    const prefix = `git:${repositoryUrl}@`;
-    if (!source.startsWith(prefix)) return null;
-    const sha = source.slice(prefix.length);
-    return COMMIT_SHA_PATTERN.test(sha) ? sha : null;
-  };
+  const source = `git:${repositoryUrl}@${list.ref}`;
+  const repositoryPrefix = `git:${repositoryUrl}@`;
   const isoNow = () => new Date(now()).toISOString();
 
   async function save(next: LettlandSeedState): Promise<void> {
@@ -157,7 +122,7 @@ export async function seedLettlandPlugins(
     state = next;
   }
 
-  function markInstalled(name: string, sha: string): LettlandSeedState {
+  function markInstalled(name: string, sha: string | null): LettlandSeedState {
     return {
       ...state,
       bumping: withoutKey(state.bumping, name),
@@ -221,9 +186,7 @@ export async function seedLettlandPlugins(
   async function installAt(
     name: string,
     enabled: boolean,
-    sha: string,
   ): Promise<InstallOutcome> {
-    const source = sourceAt(sha);
     const selection: PluginSourceSelection = { kind: "entry", name };
     const job = installJobs.start({
       target: { kind: "source", source, selection },
@@ -246,7 +209,12 @@ export async function seedLettlandPlugins(
     keepInstalled = false,
   ): Promise<void> {
     if (outcome.kind === "installed") {
-      await save(markInstalled(name, list.sha));
+      await save(
+        markInstalled(
+          name,
+          getInstalledPlugin(db, name)?.gitResolvedCommit ?? null,
+        ),
+      );
     } else if (outcome.kind === "failed") {
       await save(markFailed(name, outcome.reason, keepInstalled));
     } else if (outcome.kind === "transient") {
@@ -254,118 +222,40 @@ export async function seedLettlandPlugins(
     }
   }
 
-  async function hasStoredData(name: string): Promise<boolean> {
-    if (Object.keys(getPluginSettingsValues(db, name)).length > 0) return true;
-    if (listPluginSchedules(db, name).length > 0) return true;
-    const secrets = await readdir(pluginSecretsDir(dataDir, name)).catch(
-      (error: unknown) => {
-        if (
-          error instanceof Error &&
-          "code" in error &&
-          error.code === "ENOENT"
-        ) {
-          return [];
-        }
-        throw error;
-      },
-    );
-    return secrets.length > 0;
-  }
-
-  async function bump(
-    name: string,
-    enabled: boolean,
-    previousSha: string,
-  ): Promise<void> {
-    const outcome = await installAt(name, enabled, list.sha);
-    if (outcome.kind === "installed") {
-      await applyOutcome(name, outcome);
-      return;
-    }
-    const restored = await installAt(name, enabled, previousSha);
-    if (restored.kind !== "installed") {
-      await save({
-        ...state,
-        installed: withoutKey(state.installed, name),
-      });
-    }
-    await applyOutcome(name, outcome, restored.kind === "installed");
-    if (restored.kind === "installed") {
-      await save({ ...state, bumping: withoutKey(state.bumping, name) });
-    }
-  }
-
   for (const name of list.plugins) {
     try {
       const row = plugins.list().find((plugin) => plugin.id === name);
       const interrupted = state.bumping[name];
-      if (interrupted !== undefined) {
-        if (row === undefined) {
-          logger.warn(
-            `lettland plugin ${name} was removed by an interrupted update; reinstalling it with its previous enabled state.`,
+      const record = state.installed[name];
+      if (row !== undefined) {
+        if (record === undefined || interrupted !== undefined) {
+          await save(
+            markInstalled(
+              name,
+              getInstalledPlugin(db, name)?.gitResolvedCommit ?? null,
+            ),
           );
-          await bump(name, interrupted.previousEnabled, interrupted.previousSha);
-          continue;
         }
-        await save(
-          markInstalled(
-            name,
-            pinnedShaOf(row.source) ?? interrupted.previousSha,
-          ),
-        );
-        continue;
-      }
-      let record = state.installed[name];
-      if (record === undefined && row !== undefined) {
-        const sha = pinnedShaOf(row.source) ?? list.sha;
-        await save(markInstalled(name, sha));
-        record = state.installed[name];
-      }
-      if (record !== undefined) {
         if (
-          record.sha === list.sha ||
-          row === undefined ||
-          row.source !== sourceAt(record.sha)
+          !row.source.startsWith(repositoryPrefix) ||
+          !COMMIT_SHA_PATTERN.test(row.source.slice(repositoryPrefix.length))
         ) {
           continue;
         }
-        if (await hasStoredData(name)) {
-          logger.warn(
-            `lettland plugin ${name} has a reviewed update (${list.sha.slice(0, 12)}); it stays on the older commit because updating removes its settings, secrets, and schedules.`,
-          );
-          continue;
-        }
-        if (state.failed[name]?.vbbVersion === vbbVersion) continue;
-        try {
-          await fetchCommit(repositoryUrl, list.sha);
-        } catch (error) {
-          await applyOutcome(
-            name,
-            {
-              kind: "transient",
-              reason: `the reviewed update ${list.sha.slice(0, 12)} could not be fetched, so ${name} stays on the older commit: ${error instanceof Error ? error.message : String(error)}`,
-            },
-            true,
-          );
-          continue;
-        }
-        await save({
-          ...state,
-          bumping: {
-            ...state.bumping,
-            [name]: {
-              at: isoNow(),
-              previousEnabled: row.enabled,
-              previousSha: record.sha,
-            },
-          },
-        });
-        await plugins.remove(name);
-        await bump(name, row.enabled, record.sha);
+        await applyOutcome(name, await installAt(name, row.enabled), true);
         continue;
       }
+      if (interrupted !== undefined) {
+        await applyOutcome(
+          name,
+          await installAt(name, interrupted.previousEnabled),
+          true,
+        );
+        continue;
+      }
+      if (record !== undefined) continue;
       if (state.failed[name]?.vbbVersion === vbbVersion) continue;
-      await applyOutcome(name, await installAt(name, false, list.sha));
+      await applyOutcome(name, await installAt(name, false));
     } catch (error) {
       logger.error(
         { err: error },

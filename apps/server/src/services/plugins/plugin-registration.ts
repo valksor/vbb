@@ -59,6 +59,7 @@ import type {
   RegisterInstalledArgs,
 } from "./managed-plugin-artifacts.js";
 import { commitInstall } from "./install-cancellation.js";
+import type { createPluginActivation } from "./plugin-activation.js";
 import type { PluginServiceDeps } from "./plugin-service-internal.js";
 import {
   gitResolvedVersion,
@@ -113,6 +114,9 @@ export function pluginInstalledTelemetryEvent(
 }
 
 interface PluginRegistrationContext {
+  activateManagedUpdate: ReturnType<
+    typeof createPluginActivation
+  >["activateManagedUpdate"];
   deps: PluginServiceDeps;
   bundledPlugins: readonly BundledPluginRegistration[];
   withLifecycleLock: <T>(id: string, fn: () => Promise<T>) => Promise<T>;
@@ -317,6 +321,28 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
     return runtime.detail ?? `plugin status is ${runtime.status}`;
   }
 
+  function gitSourceMoveFrom(
+    existing: InstalledPluginRow | undefined,
+    identity: InstallRegistrationIdentity,
+  ): InstalledPluginRow | undefined {
+    if (
+      existing?.provenance !== "direct" ||
+      existing.sourceKind !== "git" ||
+      identity.provenance.kind !== "direct" ||
+      identity.sourceIntent.kind !== "git" ||
+      existing.sourceGitUrl !== identity.sourceIntent.url ||
+      existing.sourceGitSubdirectory !== identity.sourceIntent.subdirectory ||
+      rowMatchesInstallSource(
+        existing,
+        identity.provenance,
+        identity.sourceIntent,
+      )
+    ) {
+      return undefined;
+    }
+    return existing;
+  }
+
   function sameDirectory(a: string, b: string): boolean {
     try {
       return realpathSync(a) === realpathSync(b);
@@ -331,6 +357,7 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
     pluginId: string,
   ): void {
     if (existing === undefined) return;
+    if (gitSourceMoveFrom(existing, identity) !== undefined) return;
     if (
       !rowMatchesInstallSource(
         existing,
@@ -391,6 +418,34 @@ export function createPluginRegistration(context: PluginRegistrationContext) {
     const manifest = args.validated
       ? initialManifest
       : await validateInstallDir(args);
+    const gitMove = gitSourceMoveFrom(
+      getInstalledPlugin(deps.db, manifest.id),
+      args,
+    );
+    if (gitMove !== undefined) {
+      if (args.activeArtifactId === undefined) {
+        throw new Error(
+          `plugin "${manifest.id}" Git source move has no managed artifact`,
+        );
+      }
+      commitInstall();
+      await context.activateManagedUpdate({
+        row: gitMove,
+        rootDir: args.rootDir,
+        manifest,
+        source: args.source,
+        sourceIntent: args.sourceIntent,
+        exactResolution: args.exactResolution,
+        artifactId: args.activeArtifactId,
+        ...(args.beforePersist === undefined
+          ? {}
+          : { beforePersist: args.beforePersist }),
+      });
+      const moved = list().find((plugin) => plugin.id === manifest.id);
+      if (!moved)
+        throw new Error(`plugin ${manifest.id} missing after source move`);
+      return moved;
+    }
     let isFreshInstall = false;
     commitInstall();
     await withLifecycleLock(manifest.id, async () => {

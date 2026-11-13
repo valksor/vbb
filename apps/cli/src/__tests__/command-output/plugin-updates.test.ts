@@ -268,7 +268,7 @@ describe("vbb plugin update commands", () => {
     expect(output).not.toContain('core command "vbb notes"');
   });
 
-  it("skips pinned plugins with manual reinstall guidance", async () => {
+  it("skips pinned plugins with guidance that preserves direct Git plugin data", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       Response.json({
         results: [
@@ -285,7 +285,7 @@ describe("vbb plugin update commands", () => {
     await runCommand(["plugin", "update", "notes"], register);
 
     expect(collectLogPayloads(vi.mocked(console.log)).join("\n")).toContain(
-      "remove and reinstall with a tracking npm range, git branch, or git semver range",
+      "plugin install git:<same-url>@<branch>",
     );
     expect(fetch).toHaveBeenCalledTimes(1);
   });

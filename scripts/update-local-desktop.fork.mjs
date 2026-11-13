@@ -126,9 +126,9 @@ export function externalPluginSyncAction(requested, desired) {
   const requestedKey = collectionSourceKey(requested);
   const desiredKey = collectionSourceKey(desired);
   if (requestedKey === null || desiredKey === null) return "other-source";
-  if (requestedKey === desiredKey) return "current";
+  if (requestedKey === desiredKey) return "update";
   return collectionRepositoryKey(requested) === collectionRepositoryKey(desired)
-    ? "pin"
+    ? "move"
     : "other-source";
 }
 
@@ -905,67 +905,10 @@ export async function ensurePluginServerAvailable({
   }
 }
 
-export function pluginHasStoredData(listed, settings) {
-  if ((listed?.schedules ?? []).length > 0) return true;
-  if (settings?.ok !== true) return true;
-  const schema = settings.schema ?? {};
-  return Object.entries(settings.values ?? {}).some(([key, value]) => {
-    const descriptor = schema[key];
-    if (descriptor?.secret === true) return value?.set === true;
-    return value !== descriptor?.default;
-  });
-}
-
-export function parsePluginSettingsJson(stdout, id) {
-  try {
-    return JSON.parse(stdout);
-  } catch (error) {
-    throw new Error(
-      `cannot parse \`vbb plugin config ${id} --json\` output: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
-  }
-}
-
-const PLUGIN_NOT_RUNNING_PATTERN = /plugin is not running/u;
-
-export function createStoredDataReader({ execute, installed }) {
-  return (id) => {
-    const result = execute(["plugin", "config", id, "--json"]);
-    if (result.status === 0) {
-      return pluginHasStoredData(
-        installed.find((entry) => entry.id === id),
-        parsePluginSettingsJson(result.stdout, id),
-      )
-        ? "stored"
-        : "none";
-    }
-    let body = null;
-    try {
-      body = JSON.parse(result.stdout);
-    } catch {}
-    if (
-      result.status === 1 &&
-      body?.ok === false &&
-      typeof body.error === "string" &&
-      PLUGIN_NOT_RUNNING_PATTERN.test(body.error)
-    ) {
-      return "not-running";
-    }
-    const detail = [result.stdout, result.stderr]
-      .filter((value) => typeof value === "string" && value.trim() !== "")
-      .join("\n")
-      .trim();
-    throw new Error(
-      `\`vbb plugin config ${id} --json\` exited ${result.status}${detail === "" ? "" : `\n${detail}`}`,
-    );
-  };
-}
-
 export function syncCollectionPlugin(
   plugin,
   requested,
-  { command, readSource, storedData, enabled = true, log = console.log },
+  { command, readSource, enabled = true, log = console.log },
 ) {
   if (!seededPluginNames.has(plugin.plugin)) {
     log(`Plugin ${plugin.id} is not in the vbb seed list; left alone.`);
@@ -980,24 +923,20 @@ export function syncCollectionPlugin(
     log(`Plugin ${plugin.id} is installed from another source; left alone.`);
     return;
   }
-  if (action === "current") {
-    log(`Plugin ${plugin.id} is up to date.`);
+  if (action === "update") {
+    command(["plugin", "update", "--yes", plugin.id]);
+    const entries = readOutdatedEntries(command, outdatedReadTimeoutMs);
+    if (!Array.isArray(entries)) {
+      throw new Error("plugin outdated did not return a list");
+    }
+    const checked = entries.find((entry) => entry?.id === plugin.id);
+    if (checked?.outcome !== "current") {
+      throw new Error(
+        `Plugin ${plugin.id} did not synchronize (${checked?.outcome ?? "missing"})`,
+      );
+    }
     return;
   }
-  const stored = storedData(plugin.id);
-  if (stored === "not-running") {
-    log(
-      `Plugin ${plugin.id} is not running, so its stored data cannot be checked; the vbb server moves it to the pinned commit at its next start if it has none.`,
-    );
-    return;
-  }
-  if (stored === "stored") {
-    log(
-      `Plugin ${plugin.id} has stored settings, secrets, or schedules; left on its current commit because updating removes them.`,
-    );
-    return;
-  }
-  command(["plugin", "remove", plugin.id]);
   try {
     command([
       "plugin",
@@ -1024,17 +963,9 @@ export function syncCollectionPlugin(
 function syncExternalPlugin(cli, plugin, installed) {
   const readSource = (id) => readPluginSource(cli, id);
   syncCollectionPlugin(plugin, readSource(plugin.id), {
-    command: (args) => run(cli, args, { env: vbbCliEnvironment(cli) }),
+    command: (args, options = {}) =>
+      run(cli, args, { ...options, env: vbbCliEnvironment(cli) }),
     enabled: installed.find((entry) => entry.id === plugin.id)?.enabled ?? true,
-    storedData: createStoredDataReader({
-      execute: (args) =>
-        run(cli, args, {
-          allowFailure: true,
-          capture: true,
-          env: vbbCliEnvironment(cli),
-        }),
-      installed,
-    }),
     readSource,
   });
 }
