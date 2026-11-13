@@ -53,6 +53,7 @@ import {
 import {
   registerHostRpcResponder,
   type HostRpcHandlerResult,
+  buildMcpSessionPrepareReadyResult,
   EMPTY_WORKSPACE_AGENT_CONTEXT,
 } from "../helpers/host-rpc.js";
 import { readJson } from "../helpers/json.js";
@@ -3989,6 +3990,12 @@ describe("public thread data routes", () => {
               ok: true,
               result: { providerThreadId: "provider-immediate-reprovision" },
             };
+          }
+          if (request.command.type === "mcp.session.prepare") {
+            return buildMcpSessionPrepareReadyResult(request.command);
+          }
+          if (request.command.type === "mcp.session.dispose") {
+            return { ok: true, result: { disposed: true } };
           }
           if (request.command.type === "host.read_workspace_agent_context") {
             return { ok: true, result: EMPTY_WORKSPACE_AGENT_CONTEXT };

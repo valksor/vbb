@@ -10,6 +10,7 @@ import { groupHostDaemonEvents } from "@bb/host-daemon-contract";
 import { internalAuthHeaders } from "../helpers/commands.js";
 import {
   registerHostRpcResponder,
+  buildMcpSessionPrepareReadyResult,
   EMPTY_WORKSPACE_AGENT_CONTEXT,
 } from "../helpers/host-rpc.js";
 import { readJson } from "../helpers/json.js";
@@ -589,6 +590,12 @@ describe("public thread banner actions", () => {
           if (command.type === "host.read_workspace_agent_context") {
             return { ok: true, result: EMPTY_WORKSPACE_AGENT_CONTEXT };
           }
+          if (command.type === "mcp.session.prepare") {
+            return buildMcpSessionPrepareReadyResult(command);
+          }
+          if (command.type === "mcp.session.dispose") {
+            return { ok: true, result: { disposed: true } };
+          }
           expect(command).toMatchObject({
             type: "thread.goal.clear",
             threadId: fixture.threadId,
@@ -657,6 +664,12 @@ describe("public thread banner actions", () => {
           if (command.type === "host.read_workspace_agent_context") {
             return { ok: true, result: EMPTY_WORKSPACE_AGENT_CONTEXT };
           }
+          if (command.type === "mcp.session.prepare") {
+            return buildMcpSessionPrepareReadyResult(command);
+          }
+          if (command.type === "mcp.session.dispose") {
+            return { ok: true, result: { disposed: true } };
+          }
           seedEvent(harness.deps, {
             threadId: fixture.threadId,
             environmentId: fixture.environmentId,
@@ -692,6 +705,12 @@ describe("public thread banner actions", () => {
         handle: ({ command }) => {
           if (command.type === "host.read_workspace_agent_context") {
             return { ok: true, result: EMPTY_WORKSPACE_AGENT_CONTEXT };
+          }
+          if (command.type === "mcp.session.prepare") {
+            return buildMcpSessionPrepareReadyResult(command);
+          }
+          if (command.type === "mcp.session.dispose") {
+            return { ok: true, result: { disposed: true } };
           }
           return { ok: true, result: { cleared: false } };
         },

@@ -11,6 +11,7 @@ import { sendNextQueuedMessageIfPresent } from "../../src/services/threads/queue
 import {
   type HostRpcHandlerResult,
   registerHostRpcResponder,
+  buildMcpSessionPrepareReadyResult,
   EMPTY_WORKSPACE_AGENT_CONTEXT,
 } from "../helpers/host-rpc.js";
 import { textInput } from "../helpers/prompt-input.js";
@@ -67,6 +68,10 @@ function registerResponder(
           };
         case "turn.submit":
           return { ok: true, result: { trace: { spans: [] } } };
+        case "mcp.session.prepare":
+          return buildMcpSessionPrepareReadyResult(command);
+        case "mcp.session.dispose":
+          return { ok: true, result: { disposed: true } };
         case "host.read_workspace_agent_context":
           return { ok: true, result: EMPTY_WORKSPACE_AGENT_CONTEXT };
         default:

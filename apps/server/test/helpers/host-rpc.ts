@@ -22,6 +22,27 @@ export const EMPTY_WORKSPACE_AGENT_CONTEXT: HostDaemonOnlineRpcResult<"host.read
     sharedSkills: [],
   };
 
+export function buildMcpSessionPrepareReadyResult(
+  command: Extract<
+    HostDaemonOnlineRpcRequestMessage["command"],
+    { type: "mcp.session.prepare" }
+  >,
+): HostRpcHandlerResult {
+  return {
+    ok: true,
+    result: {
+      session: {
+        binding: {
+          sessionId: command.preparationId,
+          snapshotHash: command.snapshotHash,
+        },
+        catalogs: [],
+      },
+      status: "ready",
+    },
+  };
+}
+
 interface ProviderModelResponse {
   models: AvailableModel[];
   selectedOnlyModels: AvailableModel[];

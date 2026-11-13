@@ -12,6 +12,7 @@ import { queueParentSystemMessage } from "../../src/services/threads/parent-syst
 import {
   registerHostRpcResponder,
   type HostRpcHandlerResult,
+  buildMcpSessionPrepareReadyResult,
   EMPTY_WORKSPACE_AGENT_CONTEXT,
 } from "../helpers/host-rpc.js";
 import { readJson } from "../helpers/json.js";
@@ -66,6 +67,12 @@ function registerSuccessfulTurnResponder(
     handle: ({ command }): HostRpcHandlerResult => {
       if (command.type === "host.read_workspace_agent_context") {
         return { ok: true, result: EMPTY_WORKSPACE_AGENT_CONTEXT };
+      }
+      if (command.type === "mcp.session.prepare") {
+        return buildMcpSessionPrepareReadyResult(command);
+      }
+      if (command.type === "mcp.session.dispose") {
+        return { ok: true, result: { disposed: true } };
       }
       if (command.type === "turn.submit") {
         return { ok: true, result: { trace: { spans: [] } } };
