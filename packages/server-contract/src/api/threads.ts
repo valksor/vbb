@@ -155,6 +155,7 @@ export const createThreadRequestSchema = z
      */
     parentNotifications: threadParentNotificationsSchema.optional(),
     sectionId: z.string().min(1).nullable().optional(),
+    spaceId: z.string().min(1).optional(),
     pinned: z.boolean().optional(),
     sourceThreadId: z.string().min(1).optional(),
     sourceSeqEnd: z.number().int().nonnegative().optional(),
@@ -833,6 +834,7 @@ export const updateThreadRequestSchema = z
   .object({
     title: z.string().min(1).nullable(),
     sectionId: z.string().min(1).nullable(),
+    spaceId: z.string().min(1).nullable(),
     parentThreadId: z.string().min(1).nullable(),
     model: z.string().min(1).nullable(),
     reasoningLevel: reasoningLevelSchema.nullable(),
@@ -849,6 +851,7 @@ export const updateThreadRequestSchema = z
       value.parentNotifications !== undefined ||
       value.title !== undefined ||
       value.sectionId !== undefined ||
+      value.spaceId !== undefined ||
       value.parentThreadId !== undefined ||
       value.model !== undefined ||
       value.reasoningLevel !== undefined ||
@@ -952,6 +955,7 @@ export const threadListQuerySchema = z.object({
   sourceThreadId: z.string().min(1).optional(),
   archived: z.enum(["true", "false"]).optional(),
   sectionId: z.string().min(1).optional(),
+  spaceId: z.string().min(1).optional(),
   unsectioned: z.enum(["true", "false"]).optional(),
   hasParent: z.enum(["true", "false"]).optional(),
   originKind: threadOriginKindSchema.optional(),

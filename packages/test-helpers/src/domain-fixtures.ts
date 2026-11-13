@@ -136,6 +136,7 @@ export function makeThread(overrides: Partial<Thread> = {}): Thread {
     title: "Test thread",
     titleFallback: "Test thread",
     sectionId: null,
+    spaceId: null,
     status: "idle",
     parentThreadId: null,
     lifecycleOwnerThreadId: null,

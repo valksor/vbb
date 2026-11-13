@@ -47,6 +47,7 @@ import { registerFileRoutes } from "./routes/files.js";
 import { registerHostRoutes } from "./routes/hosts.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerColdStorageRoutes } from "./routes/cold-storage.fork.js";
+import { registerSpaceRoutes } from "./routes/spaces.fork.js";
 import { registerMcpConfigRoutes } from "./routes/mcp-config.fork.js";
 import { registerSpendRoutes } from "./routes/spend.js";
 import { registerThreadSectionRoutes } from "./routes/thread-sections.js";
@@ -927,6 +928,7 @@ export function createApp(
   registerDesktopBrowserRoutes(publicApi, deps);
   registerTerminalRoutes(publicApi, deps);
   registerEnvironmentRoutes(publicApi, deps, pluginService);
+  registerSpaceRoutes(publicApi, deps, pluginService);
   registerThreadRoutes(publicApi, deps, pluginService);
   registerQueueRoutes(publicApi, deps);
   registerSystemRoutes(publicApi, deps, pluginService);

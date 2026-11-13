@@ -774,7 +774,10 @@ export async function createThreadFromRequest(
     environment: requestedEnvironment,
     providerId,
     titleFallback: deriveTitleFallback(requestInput.input),
-    ...forkCreateRequestFields(requestInput, requestedEnvironment),
+    ...forkCreateRequestFields(deps, requestInput, requestedEnvironment, {
+      parentThread,
+      sourceThread,
+    }),
   };
   if (
     request.title === undefined &&

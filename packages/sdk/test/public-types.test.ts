@@ -217,6 +217,7 @@ type ExpectedBbSdkKey =
   | "experimental_desktopBrowsers"
   | "experimental_promptHistory"
   | "experimental_server"
+  | "experimental_spaces"
   | "environments"
   | "files"
   | "guide"

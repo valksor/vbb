@@ -64,6 +64,10 @@ import {
   requestThreadStorageDeletion,
 } from "../../services/threads/thread-lifecycle.js";
 import { createThreadFromRequest } from "../../services/threads/thread-create.js";
+import {
+  assertThreadSpaceUpdateAllowed,
+  requireSpaceForThread,
+} from "../../services/threads/thread-space-update.fork.js";
 import { createThreadForkFromRequest } from "../../services/threads/thread-fork.js";
 import { requireChildThreadsConfirmation } from "../../services/threads/child-thread-confirmation.js";
 import {
@@ -327,6 +331,9 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
     if (query.sectionId) {
       requireThreadSection(deps, query.sectionId);
     }
+    if (query.spaceId) {
+      requireSpaceForThread(deps, query.spaceId);
+    }
     const threads = listThreadsWithPendingInteractionState(deps.db, {
       ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(query.environmentId ? { environmentId: query.environmentId } : {}),
@@ -334,6 +341,7 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
       ...(query.parentThreadId ? { parentThreadId: query.parentThreadId } : {}),
       ...(query.sourceThreadId ? { sourceThreadId: query.sourceThreadId } : {}),
       ...(query.sectionId ? { sectionId: query.sectionId } : {}),
+      ...(query.spaceId ? { spaceId: query.spaceId } : {}),
       ...(query.unsectioned === "true" ? { unsectioned: true } : {}),
       ...(query.originKind ? { originKind: query.originKind } : {}),
       ...(query.originPluginId ? { originPluginId: query.originPluginId } : {}),
@@ -443,6 +451,9 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
 
   patch(routes.update, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    if (payload.spaceId !== undefined) {
+      assertThreadSpaceUpdateAllowed(deps, thread, payload.spaceId);
+    }
     if (payload.parentThreadId) {
       assertValidParentThread(deps, {
         childThreadId: thread.id,
@@ -485,6 +496,9 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
     ) {
       metadataUpdate.sectionId =
         getThread(deps.db, thread.parentThreadId)?.sectionId ?? null;
+    }
+    if (payload.spaceId !== undefined) {
+      metadataUpdate.spaceId = payload.spaceId;
     }
     if ("parentThreadId" in payload) {
       metadataUpdate.parentThreadId = payload.parentThreadId;

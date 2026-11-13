@@ -1,6 +1,7 @@
 import {
   createThread,
   InvalidLifecycleOwnerError,
+  getSpaceById,
   getThreadSectionById,
   getProjectSourceByHost,
   getProject,
@@ -105,6 +106,7 @@ export function createThreadRecord(
       title: args.request.title ?? null,
       titleFallback: args.request.titleFallback,
       sectionId,
+      spaceId: args.request.spaceId,
       pinned: args.request.pinned ?? false,
       parentThreadId: args.request.parentThreadId ?? null,
       sourceThreadId: args.request.sourceThreadId ?? null,
@@ -137,6 +139,14 @@ export function createThreadRecord(
       !getThreadSectionById(deps.db, sectionId)
     ) {
       throw new ApiError(404, "section_not_found", "Section not found");
+    }
+    if (
+      args.request.spaceId !== null &&
+      error instanceof Error &&
+      isSqliteForeignKeyConstraint(error) &&
+      !getSpaceById(deps.db, args.request.spaceId)
+    ) {
+      throw new ApiError(404, "space_not_found", "Space not found");
     }
     throw error;
   }

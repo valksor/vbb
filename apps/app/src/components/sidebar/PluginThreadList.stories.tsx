@@ -82,6 +82,7 @@ function sidebarNavigation(
 ): SidebarBootstrapResponse {
   return {
     sections: [INBOX],
+    spaces: [],
     projects: [{ ...makeProject(), defaultExecutionOptions: null, threads }],
     personalProject: {
       ...makeProject({

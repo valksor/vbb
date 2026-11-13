@@ -23,6 +23,7 @@ import { warnWhenServerIsNotVbb } from "../server-product.fork.js";
 interface StatusPayload {
   dataDir: string | null;
   project: { id: string; name: string } | null;
+  space: { id: string; name: string } | null;
   thread: {
     id: string;
     status: string;
@@ -64,6 +65,7 @@ export function registerStatusCommand(
         const payload: StatusPayload = {
           dataDir: null,
           project: null,
+          space: null,
           thread: null,
           childThreads: null,
           pendingTodos: null,
@@ -125,6 +127,7 @@ export function registerStatusCommand(
             }
 
             payload.pendingTodos = status.pendingTodos;
+            payload.space = status.space;
             payload.thread = {
               id: status.thread.id,
               status: status.thread.status,
@@ -204,6 +207,11 @@ export function registerStatusCommand(
               console.log(`Thread: ${context.threadId}`);
             } else {
               console.log("Thread: (not set)");
+            }
+
+            if (payload.space) {
+              console.log("");
+              console.log(`Space: ${payload.space.name} (${payload.space.id})`);
             }
 
             if (payload.dataDir) {

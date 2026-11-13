@@ -106,6 +106,7 @@ export function makeThreadResponse(
     title: null,
     titleFallback: null,
     sectionId: null,
+    spaceId: null,
     status: "idle",
     parentThreadId: null,
     lifecycleOwnerThreadId: null,

@@ -49,6 +49,7 @@ export function threadListEntry(
     title: seed.title,
     titleFallback: seed.title,
     sectionId: null,
+    spaceId: null,
     status: busy ? "active" : "idle",
     parentThreadId: null,
     sourceThreadId: null,
@@ -159,7 +160,7 @@ export function sidebarBootstrap(
     threads: [],
     defaultExecutionOptions: PROJECT_DEFAULT_EXECUTION_OPTIONS,
   };
-  return { sections: [], projects: [project], personalProject };
+  return { sections: [], spaces: [], projects: [project], personalProject };
 }
 
 export function hosts(now: number): Host[] {

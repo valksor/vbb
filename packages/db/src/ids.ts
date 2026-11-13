@@ -34,6 +34,10 @@ export function createThreadSectionId(): string {
   return createId("sec");
 }
 
+export function createSpaceId(): string {
+  return createId("spc");
+}
+
 export function createThreadProvisioningId(): string {
   return createId("tpv");
 }

@@ -46,6 +46,7 @@ import {
   projects,
   terminalSessions,
   threadPurges,
+  spaceThreadSummaries,
   threadSearchSegments,
   threads,
 } from "../schema.js";
@@ -327,6 +328,7 @@ export interface CreateThreadInput {
   title?: string | null;
   titleFallback?: string | null;
   sectionId?: string | null;
+  spaceId?: string | null;
   pinned?: boolean;
   status?: ThreadStatus;
   parentThreadId?: string | null;
@@ -388,6 +390,7 @@ export function createThread(
           title: input.title ?? null,
           titleFallback: input.titleFallback ?? null,
           sectionId: input.sectionId ?? null,
+          spaceId: input.spaceId ?? null,
           pinnedAt: input.pinned ? now : null,
           pinSortKey: input.pinned
             ? createOrderKeyBetween({
@@ -504,6 +507,7 @@ export interface ListThreadsOptions {
   hostId?: string;
   archived?: boolean;
   sectionId?: string;
+  spaceId?: string;
   unsectioned?: boolean;
   parentThreadId?: string;
   hasParent?: boolean;
@@ -759,6 +763,7 @@ function buildListThreadsFilters(options: ListThreadsOptions) {
       ? undefined
       : inArray(threads.id, [...options.threadIds]),
     options.sectionId ? eq(threads.sectionId, options.sectionId) : undefined,
+    options.spaceId ? eq(threads.spaceId, options.spaceId) : undefined,
     options.unsectioned ? isNull(threads.sectionId) : undefined,
     nonDeletedThreads(),
     options.includeHidden ? undefined : eq(threads.visibility, "visible"),
@@ -2037,6 +2042,7 @@ export function reorderPinnedThread({
 export interface UpdateThreadInput {
   environmentId?: string | null;
   sectionId?: string | null;
+  spaceId?: string | null;
   lastReadAt?: number | null;
   parentThreadId?: string | null;
   title?: string | null;
@@ -2059,7 +2065,10 @@ export function updateThread(
   }
   assertForkThreadUpdateAllowed(db, id, input);
   const changes: ThreadChangeKind[] = [];
-  if ("title" in input || "sectionId" in input) changes.push("title-changed");
+  const spaceChanged = "spaceId" in input && input.spaceId !== existing.spaceId;
+  if ("title" in input || "sectionId" in input || spaceChanged) {
+    changes.push("title-changed");
+  }
   if ("lastReadAt" in input) changes.push("read-state-changed");
   if ("visibility" in input && input.visibility !== existing.visibility) {
     changes.push("title-changed");
@@ -2085,6 +2094,7 @@ export function updateThread(
   if ("sectionId" in input) {
     set.sectionId = input.sectionId;
   }
+  if (spaceChanged) set.spaceId = input.spaceId;
   if ("environmentId" in input) set.environmentId = input.environmentId;
   if ("lastReadAt" in input) {
     set.lastReadAt = input.lastReadAt;
@@ -2096,12 +2106,19 @@ export function updateThread(
   }
   Object.assign(set, forkThreadUpdateSet(input));
 
-  const updated = db
-    .update(threads)
-    .set(set)
-    .where(eq(threads.id, id))
-    .returning()
-    .get();
+  const applyUpdate = (conn: ThreadWriteConnection) =>
+    conn.update(threads).set(set).where(eq(threads.id, id)).returning().get();
+  const updated = spaceChanged
+    ? db.transaction((tx) => {
+        const row = applyUpdate(tx);
+        if (row) {
+          tx.delete(spaceThreadSummaries)
+            .where(eq(spaceThreadSummaries.threadId, id))
+            .run();
+        }
+        return row;
+      })
+    : applyUpdate(db);
   if (updated && "title" in input) {
     upsertThreadTitleSearchSegments(db, {
       threadId: updated.id,

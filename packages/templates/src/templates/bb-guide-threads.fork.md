@@ -21,3 +21,11 @@ Branch promotion recovery
   (or "worktree"). threads.inspectBranchPromotion({ threadId }) and
   threads.resolveBranchPromotion({ threadId, operationId, observation, resolution })
   expose the same recovery; resolution is "accept-current" or "keep-current".
+
+Spaces
+
+  bb thread spawn --space <id-or-name> puts a new thread in a Space; children
+  and forks inherit the Space of their parent or source thread. bb thread update
+  --space <id-or-name|none> moves a thread, and bb thread list --space <id-or-name>
+  filters by Space. Run bb guide spaces for the Space commands and what member
+  threads receive.

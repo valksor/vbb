@@ -3,7 +3,27 @@ import { publicSuffixIdentities } from "../fixtures/fork-history.fork.js";
 
 const FIRST_FORK_MIGRATION_WHEN = publicSuffixIdentities()[0]!.createdAt;
 
+export function rewindSpacesMigration(db: DbConnection): void {
+  db.$client.pragma("foreign_keys = OFF");
+  try {
+    db.$client.exec(`
+      DROP TABLE IF EXISTS space_thread_summaries;
+      DROP TABLE IF EXISTS spaces;
+      DROP INDEX IF EXISTS threads_space_archived_deleted_idx;
+    `);
+    const columns = db.$client
+      .prepare<[], { name: string }>("PRAGMA table_info(threads)")
+      .all();
+    if (columns.some((entry) => entry.name === "space_id")) {
+      db.$client.exec("ALTER TABLE threads DROP COLUMN space_id");
+    }
+  } finally {
+    db.$client.pragma("foreign_keys = ON");
+  }
+}
+
 export function rewindForkMigrationSuffix(db: DbConnection): void {
+  rewindSpacesMigration(db);
   db.$client.pragma("foreign_keys = OFF");
   try {
     db.$client.exec(`

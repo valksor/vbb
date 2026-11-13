@@ -17,7 +17,7 @@ describe("bb guide command output", () => {
     const errorOutput = collectLogLines(vi.mocked(console.error)).join("\n");
     expect(errorOutput).toContain("Unknown guide chapter 'missing'");
     expect(errorOutput).toContain(
-      "Available: threads, thread-inspection, thread-messaging, thread-lifecycle, environments, agent-configuration, providers, projects, machines, maintenance, spend, terminals, browser, customization, plugins, json.",
+      "Available: threads, thread-inspection, thread-messaging, thread-lifecycle, environments, agent-configuration, providers, projects, machines, maintenance, spend, spaces, terminals, browser, customization, plugins, json.",
     );
   });
 
@@ -57,7 +57,7 @@ describe("bb guide command output", () => {
     const errorOutput = collectLogLines(vi.mocked(console.error)).join("\n");
     expect(errorOutput).toContain("Unknown command group 'nope'.");
     expect(errorOutput).toContain(
-      "Command groups: maintenance, spend, browser, status",
+      "Command groups: maintenance, spend, space, browser, status",
     );
   }, 30_000);
 

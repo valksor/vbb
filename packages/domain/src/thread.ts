@@ -122,6 +122,7 @@ export const threadSchema = z.object({
   title: z.string().nullable(),
   titleFallback: z.string().nullable(),
   sectionId: z.string().nullable(),
+  spaceId: z.string().nullable(),
   status: threadStatusSchema,
   parentThreadId: z.string().nullable(),
   lifecycleOwnerThreadId: z.string().nullable(),

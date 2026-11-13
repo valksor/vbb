@@ -1643,6 +1643,10 @@ See [fork additions](./api_to_audit.fork.md#bbsdkthreadsexperimental_executionpr
 
 See [fork additions](./api_to_audit.fork.md#bbsdkexperimental_coldstorage).
 
+## `bb.sdk.experimental_spaces`
+
+See [fork additions](./api_to_audit.fork.md#bbsdkexperimental_spaces).
+
 ## `bb.sdk.threads.experimental_restoreHistory`
 
 See [fork additions](./api_to_audit.fork.md#bbsdkthreadsexperimental_restorehistory).

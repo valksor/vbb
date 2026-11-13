@@ -13,6 +13,7 @@ const CHAPTERS = [
   "machines",
   "maintenance",
   "spend",
+  "spaces",
   "terminals",
   "browser",
   "customization",

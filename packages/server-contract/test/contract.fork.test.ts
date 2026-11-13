@@ -50,6 +50,7 @@ describe("server-contract canonical schemas", () => {
           title: "Pending thread",
           titleFallback: "Pending thread",
           sectionId: null,
+          spaceId: null,
           status: "idle",
           parentThreadId: null,
           sourceThreadId: null,

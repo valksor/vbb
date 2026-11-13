@@ -530,7 +530,7 @@ describe("cold storage across a schema upgrade", () => {
     );
     expect(firstLaterMigration).toBeDefined();
     fixture.db.$client.exec(
-      "DROP TABLE cold_archive_obsolete_files; DROP TABLE cold_thread_archives;",
+      "DROP INDEX threads_space_archived_deleted_idx; ALTER TABLE threads DROP COLUMN space_id; DROP TABLE space_thread_summaries; DROP TABLE spaces; DROP TABLE cold_archive_obsolete_files; DROP TABLE cold_thread_archives;",
     );
     for (const statement of readFileSync(
       join(drizzleDir, "0160_cold_thread_archives.sql"),

@@ -34,7 +34,10 @@ describe("migration backup bundle restore", () => {
     }
     const coldFiles = coldIds.map((id) => coldPath(source.db, id));
     source.db.$client.exec(
-      "DELETE FROM __drizzle_migrations WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)",
+      "DROP INDEX threads_space_archived_deleted_idx; ALTER TABLE threads DROP COLUMN space_id; DROP TABLE space_thread_summaries; DROP TABLE spaces;",
+    );
+    source.db.$client.exec(
+      "DELETE FROM __drizzle_migrations WHERE created_at >= (SELECT MAX(created_at) FROM __drizzle_migrations WHERE created_at < (SELECT MAX(created_at) FROM __drizzle_migrations))",
     );
     source.db.$client.exec(
       "ALTER TABLE cold_thread_archives DROP COLUMN move_attempts",

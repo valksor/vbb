@@ -29,6 +29,10 @@ import {
   createColdStorageArea,
   type ExperimentalColdStorageArea,
 } from "./areas/cold-storage.fork.js";
+import {
+  createSpacesArea,
+  type ExperimentalSpacesArea,
+} from "./areas/spaces.fork.js";
 import { createSpendArea, type SpendArea } from "./areas/spend.js";
 import { createThemeArea, type ThemeArea } from "./areas/theme.js";
 import { createSystemArea, type SystemArea } from "./areas/system.js";
@@ -56,6 +60,7 @@ export interface BbSdkAreas extends BbRealtime {
   experimental_desktopBrowsers: ExperimentalDesktopBrowsersArea;
   experimental_promptHistory: ExperimentalPromptHistoryArea;
   experimental_server: ExperimentalServerArea;
+  experimental_spaces: ExperimentalSpacesArea;
   environments: EnvironmentsArea;
   files: FilesArea;
   hosts: HostsArea;
@@ -90,6 +95,7 @@ export function createBbSdk(
     experimental_desktopBrowsers: createDesktopBrowsersArea(sdkContext),
     experimental_promptHistory: createPromptHistoryArea(sdkContext),
     experimental_server: createServerArea(sdkContext),
+    experimental_spaces: createSpacesArea(sdkContext),
     environments: createEnvironmentsArea(sdkContext),
     files: createFilesArea(sdkContext),
     hosts: createHostsArea(sdkContext),

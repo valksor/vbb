@@ -44,6 +44,10 @@ import {
 import { createHistoryRestoreProgressPrinter } from "./history.fork.js";
 import { SEND_AT_HELP, parseSendAt } from "./send-time.js";
 import { BRAND_CLI } from "@bb/config/brand";
+import {
+  NO_SPACE_KEYWORD,
+  resolveSpaceId,
+} from "../space-reference.fork.js";
 
 interface ThreadUpdateCommandOptions {
   self?: boolean;
@@ -53,6 +57,7 @@ interface ThreadUpdateCommandOptions {
   clearParentThread?: boolean;
   section?: string;
   clearSection?: boolean;
+  space?: string;
   model?: string;
   reasoningLevel?: string;
   visibility?: string;
@@ -160,6 +165,7 @@ type PostThreadMessageResult = ThreadSendResult & {
 interface ThreadUpdateBody {
   title?: string;
   sectionId?: string | null;
+  spaceId?: string | null;
   parentThreadId?: string | null;
   model?: string;
   reasoningLevel?: ReasoningLevel;
@@ -181,6 +187,10 @@ export function registerActionsCommands(
     .option("--clear-parent-thread", "Clear the parent thread id")
     .option("--section <id>", "Move the thread into a section")
     .option("--clear-section", "Remove the thread from its section")
+    .option(
+      "--space <id-or-name|none>",
+      "Move the thread into a Space, or remove it from its Space with none",
+    )
     .option(
       "--model <model>",
       "Set the sticky model applied on the thread's next turn",
@@ -215,6 +225,7 @@ export function registerActionsCommands(
             !opts.clearParentThread &&
             !opts.section &&
             !opts.clearSection &&
+            !opts.space &&
             !opts.title &&
             !opts.model &&
             !reasoningLevel &&
@@ -222,7 +233,7 @@ export function registerActionsCommands(
             !parentNotifications
           ) {
             throw new Error(
-              "No changes requested. Provide --title, --parent-thread, --clear-parent-thread, --section, --clear-section, --model, --reasoning-level, --visibility, or --parent-notifications.",
+              "No changes requested. Provide --title, --parent-thread, --clear-parent-thread, --section, --clear-section, --space, --model, --reasoning-level, --visibility, or --parent-notifications.",
             );
           }
 
@@ -262,6 +273,12 @@ export function registerActionsCommands(
           }
 
           const sdk = createCliBbSdk(getUrl());
+          if (opts.space) {
+            body.spaceId =
+              opts.space === NO_SPACE_KEYWORD
+                ? null
+                : await resolveSpaceId(sdk, opts.space);
+          }
           const thread = await sdk.threads.update({ threadId, ...body });
           if (outputJson(opts, thread)) return;
           console.log(`Thread ${thread.id} updated`);
@@ -278,6 +295,11 @@ export function registerActionsCommands(
           if (opts.section || opts.clearSection) {
             console.log(
               thread.sectionId ? `Section: ${thread.sectionId}` : "No section",
+            );
+          }
+          if (opts.space) {
+            console.log(
+              thread.spaceId ? `Space: ${thread.spaceId}` : "No Space",
             );
           }
           if (opts.model) {

@@ -24,7 +24,10 @@ import {
   rewindQueuedMessageStateMigration,
 } from "./helpers/rewind.js";
 import { defaultAppSettings } from "@bb/domain";
-import { rewindForkMigrationSuffix } from "./helpers/rewind.fork.js";
+import {
+  rewindForkMigrationSuffix,
+  rewindSpacesMigration,
+} from "./helpers/rewind.fork.js";
 import {
   createQueuedThreadMessage,
   createThread,
@@ -3988,6 +3991,7 @@ describe("migrate", () => {
       migrate(db);
       db.$client.prepare("DROP TABLE cold_archive_obsolete_files").run();
       db.$client.prepare("DROP TABLE cold_thread_archives").run();
+      rewindSpacesMigration(db);
       db.$client
         .prepare<DeleteMigrationParameters>(
           `

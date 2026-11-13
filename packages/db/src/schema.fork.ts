@@ -11,6 +11,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { threads } from "./schema.js";
 
 export const workQuiescePhaseValues = [
   "draining",
@@ -133,3 +134,26 @@ export const branchPromotions = sqliteTable(
     ),
   ],
 );
+
+export const spaces = sqliteTable(
+  "spaces",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    brief: text("brief").notNull().default(""),
+    briefUpdatedBy: text("brief_updated_by"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [uniqueIndex("spaces_name_idx").on(table.name)],
+);
+
+export const spaceThreadSummaries = sqliteTable("space_thread_summaries", {
+  threadId: text("thread_id")
+    .primaryKey()
+    .references(() => threads.id, { onDelete: "cascade" }),
+  summary: text("summary").notNull(),
+  sourceTurnSeq: integer("source_turn_seq").notNull(),
+  outputHash: text("output_hash").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});

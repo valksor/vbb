@@ -477,6 +477,7 @@ export function optimisticallyInsertThread(
           : project;
       return {
         sections: navigation.sections,
+        spaces: navigation.spaces,
         projects: navigation.projects.map(updateProject),
         personalProject: updateProject(navigation.personalProject),
       };

@@ -55,6 +55,7 @@ import type {
   ProjectKind,
 } from "@bb/domain";
 import type { RetainedEventOutputPath } from "./retained-event-output.js";
+import { spaces } from "./schema.fork.js";
 
 export const authUsers = sqliteTable(
   "user",
@@ -639,6 +640,9 @@ export const threads = sqliteTable(
     sectionId: text("section_id").references(() => threadSections.id, {
       onDelete: "set null",
     }),
+    spaceId: text("space_id").references(() => spaces.id, {
+      onDelete: "set null",
+    }),
     status: text("status", { enum: threadStatusValues })
       .notNull()
       .default("starting"),
@@ -713,6 +717,12 @@ export const threads = sqliteTable(
     ),
     index("threads_section_archived_deleted_idx").on(
       table.sectionId,
+      table.archivedAt,
+      table.deletedAt,
+      table.id,
+    ),
+    index("threads_space_archived_deleted_idx").on(
+      table.spaceId,
       table.archivedAt,
       table.deletedAt,
       table.id,

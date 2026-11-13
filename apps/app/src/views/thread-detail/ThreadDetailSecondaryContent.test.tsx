@@ -215,6 +215,7 @@ function makeThread(): ThreadDetailSecondaryContentProps["metadata"]["thread"] {
     pinnedAt: null,
     projectId: "proj-test",
     providerId: "codex",
+    spaceId: null,
     lifecycleOwnerThreadId: null,
     sourceThreadId: null,
     originKind: null,

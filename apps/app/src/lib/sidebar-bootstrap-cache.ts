@@ -36,6 +36,7 @@ function boundSidebarBootstrapForCache(
 ): SidebarBootstrapResponse {
   return {
     sections: response.sections,
+    spaces: response.spaces,
     projects: response.projects.map(boundProject),
     personalProject: boundProject(response.personalProject),
   };

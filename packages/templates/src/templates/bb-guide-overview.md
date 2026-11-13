@@ -81,5 +81,6 @@ Run `bb guide <chapter>` for command details:
   plugins              Installing plugins, plugin marketplaces, bundled
                        plugins, and their contributed bb commands
   spend                Durable token usage totals and coverage
+  spaces               Named groups of threads that share a brief and context
   json                 The --json contract: output shapes and the error envelope
   commands [group]     Every core command on one page; add a group for options

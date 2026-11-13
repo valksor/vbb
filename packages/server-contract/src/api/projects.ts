@@ -17,6 +17,7 @@ import {
   isCommaSeparatedIncludeQueryValue,
   pathListIncludeQueryValueSchema,
 } from "./shared.js";
+import { spaceSchema } from "./spaces.fork.js";
 
 const localProjectPathRequestSchema = z
   .string()
@@ -429,6 +430,7 @@ export type ProjectWithThreadsResponse = z.infer<
 
 export const sidebarBootstrapResponseSchema = z.object({
   sections: z.array(threadSectionSchema),
+  spaces: z.array(spaceSchema),
   projects: z.array(projectWithThreadsResponseSchema),
   personalProject: projectWithThreadsResponseSchema,
 });

@@ -24,6 +24,18 @@ import {
   type ColdStorageStatusResponse,
   type ThreadHistoryRestoreResponse,
 } from "./api/cold-storage.fork.js";
+import {
+  createSpaceRequestSchema,
+  deleteSpaceRequestSchema,
+  updateSpaceRequestSchema,
+  type CreateSpaceRequest,
+  type DeleteSpaceRequest,
+  type DeleteSpaceResponse,
+  type Space,
+  type SpaceDetailResponse,
+  type UpdateSpaceRequest,
+} from "./api/spaces.fork.js";
+import type { ApiError } from "./errors.js";
 import type { ThreadExecutionProfileResponse } from "./api/execution-profile.fork.js";
 import type { PathId } from "./common.js";
 import { branchPromotionRoutes } from "./branch-promotion-routes.fork.js";
@@ -76,6 +88,57 @@ export const forkTopLevelRoutes = {
         coldStorageSettingsUpdateSchema,
       ),
       response: jsonResponse<ColdStorageSettingsResponse>(),
+    }),
+  },
+  spaces: {
+    list: defineRoute({
+      path: "/spaces",
+      method: "get",
+      request: noRequest<EmptyInput>(),
+      response: jsonResponse<Space[]>(),
+    }),
+    get: defineRoute({
+      path: "/spaces/:id",
+      method: "get",
+      request: noRequest<PathId>(),
+      response: [
+        jsonResponse<SpaceDetailResponse>(),
+        jsonResponse<ApiError>({ status: 404 }),
+      ],
+    }),
+    create: defineRoute({
+      path: "/spaces",
+      method: "post",
+      request: jsonRequest<EmptyInput, CreateSpaceRequest>(
+        createSpaceRequestSchema,
+      ),
+      response: [
+        jsonResponse<Space>({ status: 201 }),
+        jsonResponse<ApiError>({ status: 409 }),
+      ],
+    }),
+    update: defineRoute({
+      path: "/spaces",
+      method: "patch",
+      request: jsonRequest<EmptyInput, UpdateSpaceRequest>(
+        updateSpaceRequestSchema,
+      ),
+      response: [
+        jsonResponse<Space>(),
+        jsonResponse<ApiError>({ status: 404 }),
+        jsonResponse<ApiError>({ status: 409 }),
+      ],
+    }),
+    delete: defineRoute({
+      path: "/spaces",
+      method: "delete",
+      request: jsonRequest<EmptyInput, DeleteSpaceRequest>(
+        deleteSpaceRequestSchema,
+      ),
+      response: [
+        jsonResponse<DeleteSpaceResponse>(),
+        jsonResponse<ApiError>({ status: 404 }),
+      ],
     }),
   },
   spend: {

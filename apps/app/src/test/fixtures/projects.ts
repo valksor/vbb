@@ -35,6 +35,7 @@ export function makeSidebarBootstrapResponse(
 ): SidebarBootstrapResponse {
   return {
     sections: [],
+    spaces: [],
     projects: [makeProjectWithThreadsResponse()],
     personalProject: makeProjectWithThreadsResponse({
       id: "proj_personal",

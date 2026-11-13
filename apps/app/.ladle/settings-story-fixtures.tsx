@@ -222,6 +222,7 @@ const personalProject = makeProject({
 
 const sidebarNavigation = {
   sections: [],
+  spaces: [],
   projects: [
     {
       ...project,

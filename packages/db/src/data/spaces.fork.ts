@@ -1,0 +1,267 @@
+import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import type {
+  DbConnection,
+  DbQueryConnection,
+  DbTransaction,
+} from "../connection.js";
+import { createSpaceId } from "../ids.js";
+import type { DbNotifier } from "../notifier.js";
+import { projects, spaces, spaceThreadSummaries, threads } from "../schema.js";
+import { notifyThreadSectionListChanged } from "./thread-sections.js";
+
+type SpaceWriteConnection = DbConnection | DbTransaction;
+
+export type SpaceRow = typeof spaces.$inferSelect;
+
+export interface CreateSpaceInput {
+  name: string;
+  brief?: string;
+}
+
+export interface UpdateSpaceInput {
+  id: string;
+  name?: string;
+  brief?: string;
+  briefUpdatedBy?: string | null;
+}
+
+export interface DeleteSpaceInput {
+  id: string;
+}
+
+export type CreateSpaceResult =
+  | { status: "created"; space: SpaceRow }
+  | { status: "duplicate"; space: SpaceRow };
+
+export type UpdateSpaceResult =
+  | { status: "updated"; space: SpaceRow }
+  | { status: "duplicate"; space: SpaceRow }
+  | { status: "not_found" };
+
+export interface DeleteSpaceResult {
+  space: SpaceRow;
+  threadIds: string[];
+}
+
+export interface SpaceThreadRow {
+  id: string;
+  title: string | null;
+  titleFallback: string | null;
+  projectId: string;
+  projectName: string;
+  projectKind: string;
+  status: typeof threads.$inferSelect.status;
+  archivedAt: number | null;
+  updatedAt: number;
+}
+
+export interface SpaceSummaryRow {
+  threadId: string;
+  summary: string;
+  updatedAt: number;
+}
+
+export interface ListSpaceThreadsOptions {
+  excludeThreadId?: string;
+  limit?: number;
+}
+
+export function normalizeSpaceName(name: string | null | undefined): string | null {
+  const normalized = (name ?? "").trim();
+  return normalized.length > 0 ? normalized : null;
+}
+
+export function listSpaces(db: DbQueryConnection): SpaceRow[] {
+  return db
+    .select()
+    .from(spaces)
+    .orderBy(asc(spaces.name), asc(spaces.id))
+    .all();
+}
+
+export function getSpaceById(
+  db: DbQueryConnection,
+  id: string,
+): SpaceRow | null {
+  return db.select().from(spaces).where(eq(spaces.id, id)).get() ?? null;
+}
+
+function getSpaceByName(
+  db: DbQueryConnection,
+  name: string,
+): SpaceRow | null {
+  return db.select().from(spaces).where(eq(spaces.name, name)).get() ?? null;
+}
+
+export function createSpace(
+  db: SpaceWriteConnection,
+  notifier: DbNotifier,
+  input: CreateSpaceInput,
+): CreateSpaceResult {
+  const name = normalizeSpaceName(input.name);
+  if (!name) {
+    throw new Error("Space name cannot be empty");
+  }
+  const existing = getSpaceByName(db, name);
+  if (existing) {
+    return { status: "duplicate", space: existing };
+  }
+  const now = Date.now();
+  const space = db
+    .insert(spaces)
+    .values({
+      id: createSpaceId(),
+      name,
+      brief: input.brief ?? "",
+      briefUpdatedBy: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning()
+    .get();
+  notifyThreadSectionListChanged(notifier);
+  return { status: "created", space };
+}
+
+export function updateSpace(
+  db: DbConnection,
+  notifier: DbNotifier,
+  input: UpdateSpaceInput,
+): UpdateSpaceResult {
+  const name =
+    input.name === undefined ? undefined : normalizeSpaceName(input.name);
+  if (name === null) {
+    throw new Error("Space name cannot be empty");
+  }
+  return db.transaction(
+    (tx) => {
+      const existing = getSpaceById(tx, input.id);
+      if (!existing) {
+        return { status: "not_found" };
+      }
+      if (name !== undefined && name !== existing.name) {
+        const duplicate = getSpaceByName(tx, name);
+        if (duplicate && duplicate.id !== input.id) {
+          return { status: "duplicate", space: duplicate };
+        }
+      }
+      const set: Partial<typeof spaces.$inferInsert> = {
+        updatedAt: Date.now(),
+      };
+      if (name !== undefined) set.name = name;
+      if (input.brief !== undefined) {
+        set.brief = input.brief;
+        set.briefUpdatedBy = input.briefUpdatedBy ?? null;
+      }
+      const space = tx
+        .update(spaces)
+        .set(set)
+        .where(eq(spaces.id, input.id))
+        .returning()
+        .get();
+      notifyThreadSectionListChanged(notifier);
+      return { status: "updated", space };
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function deleteSpace(
+  db: DbConnection,
+  notifier: DbNotifier,
+  input: DeleteSpaceInput,
+): DeleteSpaceResult | null {
+  return db.transaction(
+    (tx) => {
+      const space = getSpaceById(tx, input.id);
+      if (!space) {
+        return null;
+      }
+      const members = tx
+        .select({ id: threads.id, projectId: threads.projectId })
+        .from(threads)
+        .where(eq(threads.spaceId, input.id))
+        .all();
+      tx.delete(spaceThreadSummaries)
+        .where(
+          sql`${spaceThreadSummaries.threadId} IN (SELECT ${threads.id} FROM ${threads} WHERE ${threads.spaceId} = ${input.id})`,
+        )
+        .run();
+      tx.update(threads)
+        .set({ spaceId: null, updatedAt: Date.now() })
+        .where(eq(threads.spaceId, input.id))
+        .run();
+      tx.delete(spaces).where(eq(spaces.id, input.id)).run();
+      notifyThreadSectionListChanged(notifier);
+      for (const member of members) {
+        notifier.notifyThread(member.id, ["title-changed"], {
+          projectId: member.projectId,
+        });
+      }
+      return { space, threadIds: members.map((member) => member.id) };
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function listSpaceThreads(
+  db: DbQueryConnection,
+  spaceId: string,
+  options: ListSpaceThreadsOptions = {},
+): SpaceThreadRow[] {
+  const query = db
+    .select({
+      id: threads.id,
+      title: threads.title,
+      titleFallback: threads.titleFallback,
+      projectId: threads.projectId,
+      projectName: projects.name,
+      projectKind: projects.kind,
+      status: threads.status,
+      archivedAt: threads.archivedAt,
+      updatedAt: threads.updatedAt,
+    })
+    .from(threads)
+    .innerJoin(projects, eq(projects.id, threads.projectId))
+    .where(
+      and(
+        eq(threads.spaceId, spaceId),
+        isNull(threads.deletedAt),
+        options.excludeThreadId === undefined
+          ? undefined
+          : ne(threads.id, options.excludeThreadId),
+      ),
+    )
+    .orderBy(desc(threads.updatedAt), desc(threads.id));
+  return options.limit === undefined
+    ? query.all()
+    : query.limit(options.limit).all();
+}
+
+export function listSpaceThreadSummaries(
+  db: DbQueryConnection,
+  spaceId: string,
+  options: ListSpaceThreadsOptions = {},
+): SpaceSummaryRow[] {
+  const query = db
+    .select({
+      threadId: spaceThreadSummaries.threadId,
+      summary: spaceThreadSummaries.summary,
+      updatedAt: spaceThreadSummaries.updatedAt,
+    })
+    .from(spaceThreadSummaries)
+    .innerJoin(threads, eq(threads.id, spaceThreadSummaries.threadId))
+    .where(
+      and(
+        eq(threads.spaceId, spaceId),
+        isNull(threads.deletedAt),
+        options.excludeThreadId === undefined
+          ? undefined
+          : ne(threads.id, options.excludeThreadId),
+      ),
+    )
+    .orderBy(desc(spaceThreadSummaries.updatedAt), desc(threads.id));
+  return options.limit === undefined
+    ? query.all()
+    : query.limit(options.limit).all();
+}

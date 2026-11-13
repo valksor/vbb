@@ -213,6 +213,7 @@ export function seedThread(
     lifecycleOwnerThreadId?: string | null;
     originKind?: ThreadOriginKind | null;
     originPluginId?: string | null;
+    spaceId?: string | null;
     titleFallback?: string | null;
     visibility?: ThreadVisibility;
     parentNotifications?: ThreadParentNotifications;
@@ -233,6 +234,7 @@ export function seedThread(
     lifecycleOwnerThreadId: args.lifecycleOwnerThreadId ?? null,
     originKind: args.originKind ?? null,
     originPluginId: args.originPluginId ?? null,
+    spaceId: args.spaceId ?? null,
     visibility: args.visibility ?? "visible",
     parentNotifications: args.parentNotifications ?? "auto",
     worktreePromotion: args.worktreePromotion ?? "armed",

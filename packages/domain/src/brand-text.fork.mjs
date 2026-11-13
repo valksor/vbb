@@ -3,7 +3,7 @@ const NPM_PACKAGE = "@valksor/vbb";
 const FENCE_LINE = /^\s*(?:```|~~~)/u;
 const FENCED_COMMAND_LINE = /^(\s*(?:\$ )?)bb(?= [a-z<[-])/u;
 const CORE_COMMAND_LINE =
-  /^(\s*(?:\$ )?)bb(?= (?:thread|plugin|settings|terminal|project|machine|environment|marketplace|server|maintenance|provider|theme|updates|spend|prompt-history|run-in-terminal|status|skill|guide|file|voice)(?![\w-]))/u;
+  /^(\s*(?:\$ )?)bb(?= (?:thread|plugin|settings|terminal|project|machine|environment|marketplace|server|maintenance|provider|theme|updates|spend|space|prompt-history|run-in-terminal|status|skill|guide|file|voice)(?![\w-]))/u;
 const INLINE_COMMAND = /`bb(?= [a-z<])/gu;
 const NPX_PACKAGE_RUN = /npx -p bb-app@latest bb(?![\w-])/gu;
 const NPX_LAUNCH = /npx bb-app(?![\w-])/gu;

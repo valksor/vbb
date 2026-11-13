@@ -20,6 +20,12 @@ const SPEND_GROUP = group(
   (m) => (program, deps) => m.registerSpendCommands(program, deps.getUrl),
 );
 
+const SPACE_GROUP = group(
+  "space",
+  () => import("./commands/space.fork.js"),
+  (m) => (program, deps) => m.registerSpaceCommands(program, deps.getUrl),
+);
+
 const RUN_IN_TERMINAL_GROUP = group(
   "run-in-terminal",
   () => import("./commands/run-in-terminal.js"),
@@ -43,7 +49,7 @@ export function withForkCommandGroups(
   coreGroups: readonly CommandGroup[],
 ): readonly CommandGroup[] {
   return insertAfter(
-    [MAINTENANCE_GROUP, SPEND_GROUP, ...coreGroups],
+    [MAINTENANCE_GROUP, SPEND_GROUP, SPACE_GROUP, ...coreGroups],
     "terminal",
     RUN_IN_TERMINAL_GROUP,
   );

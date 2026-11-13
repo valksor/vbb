@@ -168,7 +168,7 @@ function buildBootstrap(threadCount: number): SidebarBootstrapResponse {
         : projects.find((candidate) => candidate.id === thread.projectId)!;
     target.threads.push(thread);
   }
-  return { sections, projects, personalProject };
+  return { sections, spaces: [], projects, personalProject };
 }
 
 export function seedSidebarQueryClient(threadCount: number): QueryClient {

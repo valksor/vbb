@@ -352,6 +352,14 @@ kinds need their own indicator.
 
 **Stabilization criteria.** The settings controls live in the core Settings → Valksor tab and `bb settings cold-storage`; that placement is decided. Decide whether the status fields (especially `returnedBytes` and the separate file sizes) belong in the stable contract, and whether the mover needs a manual "run now" operation. Then run the audit, rename project-wide, and remove this entry.
 
+## `bb.sdk.experimental_spaces`
+
+**What it does.** `list({ signal? })` reads `GET /spaces`, `get({ id, signal? })` reads `GET /spaces/:id` (the Space plus its threads and model-generated summaries), `create({ name, brief?, signal? })` sends `POST /spaces`, `update({ id, name?, brief?, signal? })` sends `PATCH /spaces`, and `delete({ id, signal? })` sends `DELETE /spaces`. A Space is a named group of threads from any project, or from no project, with a brief (at most 20000 characters) and a directory under the server's data dir. The server rejects a name over 120 characters, a duplicate name (HTTP 409 `space_name_conflict`) and an unknown id (HTTP 404 `space_not_found`). A brief written from a thread is refused with HTTP 400 when it has invisible or bidirectional control characters, a role-like prompt tag, a prompt injection phrase, a private key, a token or a credential assignment. The server learns the thread from the CLI caller-thread header, so `briefUpdatedBy` names that thread; an edit without it names the user (`null`). `delete` returns the threads to their projects, removes their summaries and keeps the directory, which the response returns. Every call also changes the sidebar bootstrap `spaces` list. `threads.create`, `threads.update` and `threads.list` take `spaceId`.
+
+**Core callers.** The `bb space` commands (`apps/cli/src/commands/space.fork.ts`), `bb thread spawn|update|list --space`, and the status area behind `bb status`, which read this same area and the thread `spaceId` field.
+
+**Stabilization criteria.** Decide whether the brief safety check belongs on the route or on a stable plugin hook, whether a thread may have more than one Space, and whether `get` should page its threads. The summaries are written by a later change; confirm their `kind` field before it ships. Then run the audit, rename project-wide, and remove this entry.
+
 ## `bb.sdk.threads.experimental_restoreHistory`
 
 **What it does.** `POST /threads/:id/history/restore` starts, or retries after a failure, loading a thread's history from cold storage and returns `{ state: "ready" }` or `{ state: "restoring", processedRows, totalRows }`. A restore that cannot start answers with the stored reason: HTTP 503 `restore_busy` or `restore_failed` (retryable), or HTTP 409 `history_unavailable` (permanent). The core SDK takes `{ threadId, signal? }`.

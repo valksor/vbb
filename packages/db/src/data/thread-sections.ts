@@ -48,7 +48,7 @@ export function normalizeThreadSectionName(
   return normalized.length > 0 ? normalized : null;
 }
 
-function notifyThreadSectionListChanged(notifier: DbNotifier): void {
+export function notifyThreadSectionListChanged(notifier: DbNotifier): void {
   notifier.notifyProject(PERSONAL_PROJECT_ID, ["threads-changed"]);
 }
 

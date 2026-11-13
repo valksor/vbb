@@ -15,6 +15,7 @@ import {
   parseNonNegativeIntegerOption,
   printListPageNotice,
 } from "../helpers.js";
+import { resolveSpaceId } from "../space-reference.fork.js";
 import {
   resolveMachineHostId,
   resolveMachineTargetOption,
@@ -30,6 +31,7 @@ interface ThreadListCommandOptions {
   archived?: boolean;
   includeArchived?: boolean;
   section?: string;
+  space?: string;
   unsectioned?: boolean;
   json?: boolean;
   includeHidden?: boolean;
@@ -59,6 +61,7 @@ export function registerListCommand(
       [],
     )
     .option("--section <id>", "Filter by thread section ID")
+    .option("--space <id-or-name>", "Filter by Space ID or name")
     .option("--unsectioned", "Show only threads outside sections")
     .option("--archived", "Show only archived threads")
     .option("--include-archived", "Include archived threads")
@@ -115,6 +118,10 @@ export function registerListCommand(
           flagName: "--section",
           value: opts.section,
         });
+        const spaceId =
+          opts.space === undefined
+            ? undefined
+            : await resolveSpaceId(sdk, opts.space);
         const archived = opts.archived
           ? true
           : opts.includeArchived || threadIds.length > 0
@@ -128,6 +135,7 @@ export function registerListCommand(
           ...(threadIds.length > 0 ? { threadIds } : {}),
           ...(archived === undefined ? {} : { archived }),
           ...(sectionId ? { sectionId } : {}),
+          ...(spaceId ? { spaceId } : {}),
           ...(opts.unsectioned ? { unsectioned: true } : {}),
           ...(opts.includeHidden ? { includeHidden: true } : {}),
           limit,

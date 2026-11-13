@@ -52,3 +52,22 @@ export {
   type ColdMoveCandidateQuery,
   type ColdStoragePolicy,
 } from "./cold-storage-policy.fork.js";
+export {
+  createSpace,
+  deleteSpace,
+  getSpaceById,
+  listSpaces,
+  listSpaceThreadSummaries,
+  listSpaceThreads,
+  normalizeSpaceName,
+  updateSpace,
+  type CreateSpaceInput,
+  type CreateSpaceResult,
+  type DeleteSpaceInput,
+  type DeleteSpaceResult,
+  type SpaceRow,
+  type SpaceSummaryRow,
+  type SpaceThreadRow,
+  type UpdateSpaceInput,
+  type UpdateSpaceResult,
+} from "./spaces.fork.js";

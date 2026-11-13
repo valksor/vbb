@@ -5,6 +5,7 @@ import type {
 } from "@bb/domain";
 import type {
   ProjectResponse,
+  Space,
   ThreadListResponse,
   ThreadResponse,
   ThreadTimelineResponse,
@@ -26,11 +27,13 @@ export interface StatusThreadSummary {
   parentThreadId: string | null;
   pinnedAt: number | null;
   projectId: string;
+  spaceId: string | null;
   status: ThreadStatus;
   title: string | null;
 }
 
 export type StatusProject = ProjectResponse;
+export type StatusSpace = Pick<Space, "id" | "name">;
 export type StatusSourceThread = ThreadResponse | ThreadWithIncludesResponse;
 export type StatusChildThreads = ThreadListResponse;
 export type StatusTimeline = ThreadTimelineResponse;
@@ -39,6 +42,7 @@ export interface StatusResult {
   childThreads: StatusChildThreads | null;
   pendingTodos: ThreadTimelinePendingTodos | null;
   project: StatusProject | null;
+  space: StatusSpace | null;
   thread: StatusThreadSummary | null;
 }
 
@@ -65,6 +69,7 @@ function summarizeThread(thread: StatusSourceThread): StatusThreadSummary {
     parentThreadId: thread.parentThreadId ?? null,
     pinnedAt: thread.pinnedAt,
     projectId: thread.projectId,
+    spaceId: thread.spaceId,
     status: thread.status,
     title: thread.title ?? null,
   };
@@ -129,10 +134,28 @@ export function createStatusArea(args: CreateSdkAreaArgs): StatusArea {
               ),
             );
 
+      const spaceId = thread?.spaceId ?? null;
+      const space =
+        spaceId === null
+          ? null
+          : await fetchSilent(async () => {
+              const spaces = await transport.readJson(
+                transport.api.v1.spaces.$get(
+                  {},
+                  ...signalRequestArgs(signal),
+                ),
+              );
+              const match = spaces.find((candidate) => candidate.id === spaceId);
+              return match === undefined
+                ? null
+                : { id: match.id, name: match.name };
+            });
+
       return {
         childThreads,
         pendingTodos,
         project,
+        space,
         thread: thread === null ? null : summarizeThread(thread),
       };
     },

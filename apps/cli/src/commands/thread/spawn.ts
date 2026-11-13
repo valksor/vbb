@@ -20,6 +20,7 @@ import {
   resolveContextThreadId,
 } from "../../context-env.js";
 import { resolveLocalHostId } from "../../daemon.js";
+import { resolveSpaceId } from "../space-reference.fork.js";
 import {
   resolveMachineHostId,
   resolveMachineTargetOption,
@@ -77,6 +78,7 @@ interface ThreadSpawnCommandOptions {
   file?: string[];
   image?: string[];
   section?: string;
+  space?: string;
   pinned?: boolean;
   originKind?: string;
   sourceThread?: string;
@@ -408,6 +410,7 @@ export function registerSpawnCommand(
       [],
     )
     .option("--section <id>", "Create the thread in a section")
+    .option("--space <id-or-name>", "Create the thread in a Space")
     .option("--pinned", "Create the thread in Pinned")
     .option(
       "--visibility <visibility>",
@@ -611,6 +614,10 @@ export function registerSpawnCommand(
             resolveProjectId: async () => projectId,
             sdk,
           });
+          const spaceId =
+            opts.space === undefined
+              ? undefined
+              : await resolveSpaceId(sdk, opts.space);
           thread = await sdk.threads.spawn({
             origin: "cli",
             projectId,
@@ -637,6 +644,7 @@ export function registerSpawnCommand(
               ? { lifecycleOwnerThreadId: opts.lifecycleOwnerThread }
               : {}),
             ...(opts.section ? { sectionId: opts.section } : {}),
+            ...(spaceId ? { spaceId } : {}),
             ...(opts.pinned ? { pinned: true } : {}),
             ...(opts.sourceThread ? { sourceThreadId: opts.sourceThread } : {}),
             ...(sourceSeqEnd !== undefined ? { sourceSeqEnd } : {}),

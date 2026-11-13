@@ -124,6 +124,7 @@ export function makeThread(overrides: MakeThreadArgs): Thread {
     title: null,
     titleFallback: null,
     sectionId: null,
+    spaceId: null,
     environmentId: null,
     parentThreadId: null,
     lifecycleOwnerThreadId: null,

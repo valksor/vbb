@@ -270,6 +270,11 @@ terminal-permissions (TCC) and shell-history notes.
 `bb thread tell` accepts repeatable `--mcp-context <path>` inputs for explicit
 MCP context snapshot attachments.
 
+`bb thread spawn --space <id-or-name>` creates the thread in a Space,
+`bb thread update --space <id-or-name|none>` moves it or removes it from its
+Space, and `bb thread list --space <id-or-name>` filters by Space. Run
+`bb guide spaces` for the rules.
+
 ## environment
 
 - `bb environment`
@@ -373,6 +378,15 @@ MCP context snapshot attachments.
 - `bb spend`
 - `bb spend list`
 - `bb spend backfill`
+
+## space
+
+- `bb space`
+- `bb space list`
+- `bb space create`
+- `bb space show`
+- `bb space update`
+- `bb space delete`
 
 - `bb guide`
 

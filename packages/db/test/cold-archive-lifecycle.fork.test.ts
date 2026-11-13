@@ -14,6 +14,7 @@ import {
   type DbConnection,
 } from "../src/index.js";
 import { FORK_ONLY_PUBLIC_MIGRATIONS } from "../src/migrate.fork.js";
+import { rewindSpacesMigration } from "./helpers/rewind.fork.js";
 
 const openConnections: DbConnection[] = [];
 
@@ -259,6 +260,7 @@ describe("migration 0161 over existing cold archive rows", () => {
     for (const statement of legacySql.split("--> statement-breakpoint")) {
       db.$client.exec(statement);
     }
+    rewindSpacesMigration(db);
     db.$client.prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?").run(
       migration?.createdAt,
     );

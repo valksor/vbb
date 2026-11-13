@@ -125,6 +125,7 @@ export interface ThreadListArgs {
   environmentId?: string;
   hostId?: string;
   sectionId?: string;
+  spaceId?: string;
   hasParent?: boolean;
   includeHidden?: boolean;
   /**
@@ -868,6 +869,7 @@ function listQuery(args: ThreadListArgs | undefined): ThreadListQuery {
     ...(args?.parentThreadId ? { parentThreadId: args.parentThreadId } : {}),
     ...(args?.sourceThreadId ? { sourceThreadId: args.sourceThreadId } : {}),
     ...(args?.sectionId ? { sectionId: args.sectionId } : {}),
+    ...(args?.spaceId ? { spaceId: args.spaceId } : {}),
     ...(args?.originKind ? { originKind: args.originKind } : {}),
     ...(args?.originPluginId ? { originPluginId: args.originPluginId } : {}),
     ...(args?.threadIds === undefined
@@ -907,6 +909,7 @@ function updateJson(args: ThreadUpdateArgs): UpdateThreadRequest {
   return {
     title: args.title,
     sectionId: args.sectionId,
+    spaceId: args.spaceId,
     parentThreadId: args.parentThreadId,
     model: args.model,
     reasoningLevel: args.reasoningLevel,

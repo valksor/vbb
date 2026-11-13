@@ -33,6 +33,7 @@ import { resolveSkillCatalog } from "../skills/skill-catalog.js";
 import { discoverPluginSkillIds } from "../skills/injected-skills.js";
 import { UPDATE_ENVIRONMENT_DIRECTORY_TOOL } from "./thread-environment-directory.js";
 import { resolvePromotionToolContributions } from "./thread-runtime-config.fork.js";
+import { resolveSpaceInstructions } from "./space-instructions.fork.js";
 import {
   DATA_DIR_AGENT_INSTRUCTIONS_RELATIVE_PATH,
   WORKSPACE_AGENT_INSTRUCTIONS_RELATIVE_PATH,
@@ -250,6 +251,10 @@ export async function resolveThreadRuntimeCommandConfig(
         contribution.instructions,
       );
     }
+  }
+  const spaceInstructions = resolveSpaceInstructions(deps, args.thread);
+  if (spaceInstructions !== null) {
+    instructionSections.push(spaceInstructions);
   }
   for (const contribution of listPluginInstructionContributions()) {
     let text = contribution.provider({

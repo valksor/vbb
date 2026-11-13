@@ -81,6 +81,59 @@ describe("vbb status command output", () => {
     );
   });
 
+  it("vbb status prints the Space line after the Thread block, and none outside a Space", async () => {
+    vi.stubEnv("BB_PROJECT_ID", "proj-1");
+    vi.stubEnv("BB_THREAD_ID", "thread-space-1");
+    const getProject = vi.fn(async () => ({ id: "proj-1", name: "Alpha" }));
+    const spaces = [
+      {
+        id: "spc_alpha",
+        name: "Payments v2",
+        brief: "",
+        briefUpdatedBy: null,
+        directory: "/data/spaces/spc_alpha",
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    stubServerApi({
+      "v1.projects.:id.$get": getProject,
+      "v1.threads.:id.$get": vi.fn(async () =>
+        fixtures.makeThread({
+          id: "thread-space-1",
+          projectId: "proj-1",
+          providerId: "codex",
+          spaceId: "spc_alpha",
+        }),
+      ),
+      "v1.spaces.$get": vi.fn(async () => spaces),
+    });
+
+    await runCommand(["status"], register);
+
+    const lines = collectLogLines(vi.mocked(console.log));
+    expect(lines).toContain("Space: Payments v2 (spc_alpha)");
+    expect(lines.indexOf("Space: Payments v2 (spc_alpha)")).toBeGreaterThan(
+      lines.indexOf("Thread: thread-space-1"),
+    );
+
+    vi.mocked(console.log).mockClear();
+    stubServerApi({
+      "v1.projects.:id.$get": getProject,
+      "v1.threads.:id.$get": vi.fn(async () =>
+        fixtures.makeThread({
+          id: "thread-space-1",
+          projectId: "proj-1",
+          providerId: "codex",
+        }),
+      ),
+    });
+    await runCommand(["status", "--json"], register);
+    expect(JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0]))).toMatchObject({
+      space: null,
+    });
+  });
+
   it("vbb status prints pinned state for pinned thread context", async () => {
     vi.stubEnv("BB_PROJECT_ID", "proj-1");
     vi.stubEnv("BB_THREAD_ID", "thread-pinned-1");
