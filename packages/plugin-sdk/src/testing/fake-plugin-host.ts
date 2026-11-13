@@ -293,7 +293,11 @@ export interface FakePluginRegistrations {
   agentConfigurationProvider: FakeAgentConfigurationProvider | null;
   /** Provider from contributeInstructions, or null when none registered. */
   instructionProvider:
-    | ((ctx: { threadId: string; projectId: string }) => string | null)
+    | ((ctx: {
+        threadId: string;
+        projectId: string;
+        experimental_spaceId: string | null;
+      }) => string | null)
     | null;
   threadEventHandlers: Record<PluginThreadEventName, number>;
   /** The handler registered per hook by `bb.experimental_hooks.on`. */
@@ -1062,7 +1066,11 @@ function createFakePluginHostInternal(
   >();
   let agentConfigurationProvider: FakeAgentConfigurationProvider | null = null;
   let instructionProvider:
-    | ((ctx: { threadId: string; projectId: string }) => string | null)
+    | ((ctx: {
+        threadId: string;
+        projectId: string;
+        experimental_spaceId: string | null;
+      }) => string | null)
     | null = null;
   function registerProviderDeclaration(
     declaration: PluginProviderDeclaration,

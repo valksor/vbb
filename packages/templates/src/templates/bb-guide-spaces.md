@@ -58,9 +58,12 @@ What every thread in a Space receives:
   current brief, threads and summaries, and `bb thread log <id>` or
   `bb thread output <id>` to read another thread.
 
-  Space context (the brief, thread titles, summaries and, later, Space
-  memories) is shared with every thread in the Space, whatever its project or
-  provider. Put nothing in a Space that a thread in it should not see.
+  Space context (the brief, thread titles, summaries and Space memories) is
+  shared with every thread in the Space, whatever its project or provider. Put
+  nothing in a Space that a thread in it should not see.
+
+  Space memories: `bb memory add --scope space ...` saves a memory that every
+  thread of the current Space reads in its memory catalog.
 
 Summaries:
 

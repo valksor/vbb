@@ -12,18 +12,24 @@ Settings → Plugins → Claude Code provider and Codex provider, or
 `bb plugin config provider-claude-code set memoryEnabled false` and
 `bb plugin config provider-codex set memoryEnabled false`.
 
-The memory plugin automatically injects a compact index of global memories and
-memories for the current BB project. The index contains summaries only.
-Settings → Memory lists every memory for the user to edit or delete.
+The memory plugin automatically injects a compact index of global memories,
+memories for the current BB project, and memories for the current BB Space. The
+index contains summaries only. Settings → Memory lists every memory for the
+user to edit or delete.
 
 ```sh
-bb memory catalog [--scope project|global|all] [--json]
-bb memory search <query> [--scope project|global|all] [--json]
-bb memory get <id> [--scope project|global|all] [--json]
-bb memory history <id> [--scope project|global|all] [--limit 1-100] [--json]
+bb memory catalog [--scope project|space|global|all] [--space <id>] [--json]
+bb memory search <query> [--scope project|space|global|all] [--space <id>] [--json]
+bb memory get <id> [--scope project|space|global|all] [--space <id>] [--json]
+bb memory history <id> [--space <id>] [--limit 1-100] [--json]
 ```
 
-Project-scoped commands use the invoking CLI's current BB project.
+Project-scoped commands use the invoking CLI's current BB project. Space-scoped
+commands use the Space of the invoking thread. `--space <id>` (an id such as
+`spc_…`) replaces that Space; use it to read or forget the memories of a Space
+that was deleted, because deleting a Space keeps its memories. The space scope
+routes memories by the calling thread's Space; it is not access control, the
+same as the project scope.
 
 ## Retrieve progressively
 
@@ -47,13 +53,23 @@ Use project scope for repository-specific information:
 - project-specific user preferences;
 - verified quirks, failure causes, and reusable workarounds.
 
+Use space scope for information that every thread of the current Space needs,
+whatever its project:
+
+- shared decisions, conventions, and findings of the Space's goal;
+- facts that the other threads of the Space should not rediscover.
+
+Space scope needs a thread that is in a Space. Every thread of the Space reads
+what you save there.
+
 Use global scope only for broadly applicable information:
 
 - user identity, communication preferences, and general workflow habits;
 - preferences that clearly apply across repositories;
 - stable cross-project operating conventions.
 
-When scope is ambiguous, use project scope. Global scope must be explicit.
+When scope is ambiguous, use project scope. Global and space scope must be
+explicit.
 
 Create a memory with:
 
@@ -86,6 +102,9 @@ Forget a revoked or invalid memory with:
 bb memory forget <id> --expected-version <version> \
   --reason "<why it no longer applies>" --json
 ```
+
+`bb memory update` and `bb memory forget` also take `--space <id>` to act on a
+Space other than the thread's own.
 
 ## Flags
 

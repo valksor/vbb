@@ -1,7 +1,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { setExperiments, setThreadExecutionOverride } from "@bb/db";
+import {
+  createSpace,
+  noopNotifier,
+  setExperiments,
+  setThreadExecutionOverride,
+} from "@bb/db";
 import {
   defaultExperiments,
   encodeClientTurnRequestIdNumber,
@@ -1357,6 +1362,7 @@ describe("thread runtime config", () => {
         provider: (ctx: {
           threadId: string;
           projectId: string;
+          experimental_spaceId: string | null;
         }) => string | null;
       }>;
     }): void {
@@ -1459,6 +1465,74 @@ describe("thread runtime config", () => {
         );
         expect(instructions.indexOf(pluginHeader)).toBeLessThan(
           instructions.indexOf(dataDirHeader),
+        );
+      });
+    });
+
+    it("passes the thread's Space id, or null, to instruction providers", async () => {
+      await withTestHarness(async (harness) => {
+        const hostId = "host-runtime-plugin-instr-space";
+        seedHostSession(harness.deps, { id: hostId });
+        const workspacePath = path.join(
+          harness.config.dataDir,
+          "plugin-instr-space-workspace",
+        );
+        const { project } = seedProjectWithSource(harness.deps, {
+          hostId,
+          path: workspacePath,
+        });
+        const environment = seedEnvironment(harness.deps, {
+          hostId,
+          projectId: project.id,
+          path: workspacePath,
+        });
+        const created = createSpace(harness.db, noopNotifier, {
+          name: "Instruction space",
+          brief: "",
+        });
+        if (created.status !== "created") throw new Error("Expected Space");
+        const plainThread = seedThread(harness.deps, {
+          projectId: project.id,
+          environmentId: environment.id,
+          providerId: "codex",
+        });
+        const spaceThread = seedThread(harness.deps, {
+          projectId: project.id,
+          environmentId: environment.id,
+          providerId: "codex",
+          spaceId: created.space.id,
+        });
+        stubContributions({
+          instructions: [
+            {
+              pluginId: "spacedemo",
+              provider: ({ threadId, experimental_spaceId }) =>
+                `Space of ${threadId}: ${experimental_spaceId ?? "none"}`,
+            },
+          ],
+        });
+
+        const resolve = (thread: typeof plainThread) =>
+          resolveThreadRuntimeCommandConfig(harness.deps, {
+            thread,
+            execution: { permissionMode: "auto" },
+            model: "test-model",
+            permissionEscalation: "ask",
+            environment: {
+              hostId: environment.hostId,
+              id: environment.id,
+              path: environment.path,
+              status: environment.status,
+            },
+          });
+
+        const plain = await resolve(plainThread);
+        expect(plain.instructions).toContain(
+          `Space of ${plainThread.id}: none`,
+        );
+        const inSpace = await resolve(spaceThread);
+        expect(inSpace.instructions).toContain(
+          `Space of ${spaceThread.id}: ${created.space.id}`,
         );
       });
     });

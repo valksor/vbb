@@ -360,6 +360,14 @@ kinds need their own indicator.
 
 **Stabilization criteria.** Decide whether the brief safety check belongs on the route or on a stable plugin hook, whether a thread may have more than one Space, and whether `get` should page its threads. The summaries are written by a later change; confirm their `kind` field before it ships. Then run the audit, rename project-wide, and remove this entry.
 
+## `bb.agents.contributeInstructions` context `experimental_spaceId`
+
+**What it does.** The context that `bb.agents.contributeInstructions` passes to the provider is `{ threadId, projectId, experimental_spaceId }`. `experimental_spaceId` is the id of the Space the thread belongs to (`Thread.spaceId`), or `null` when the thread is not in a Space. The server reads it from the thread each time it resolves the runtime command config, so a thread moved to another Space gets the new id the next time its session is constructed. The id only routes content; it is not an access check.
+
+**Core callers.** The runtime config that builds the instruction sections (`apps/server/src/services/threads/thread-runtime-config.ts`) fills the field from the thread. The first-party memory plugin reads it to add the Space's memories to the catalog it contributes.
+
+**Stabilization criteria.** Decide whether plugins need the Space name or brief in the same context, and whether the field should be part of one stable thread-scope object that also carries `projectId`. Then run the audit, rename project-wide, and remove this entry.
+
 ## `bb.sdk.threads.experimental_restoreHistory`
 
 **What it does.** `POST /threads/:id/history/restore` starts, or retries after a failure, loading a thread's history from cold storage and returns `{ state: "ready" }` or `{ state: "restoring", processedRows, totalRows }`. A restore that cannot start answers with the stored reason: HTTP 503 `restore_busy` or `restore_failed` (retryable), or HTTP 409 `history_unavailable` (permanent). The core SDK takes `{ threadId, signal? }`.

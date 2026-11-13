@@ -10,7 +10,7 @@ That avoids duplicated or conflicting memories split between Codex, Claude
 Code, and bb.
 
 - plugin-private SQLite storage with append-only migrations;
-- global and current-project memory scopes;
+- global, current-project, and current-Space memory scopes;
 - an automatically injected, 3,900-character summary catalog through
   `bb.agents.contributeInstructions`;
 - CLI-only agent access through `bb memory` (no native agent tools);
@@ -20,7 +20,7 @@ Code, and bb.
 - basic prompt-injection and secret-pattern rejection;
 - a bundled `memory` skill that teaches agents retrieval and write policy.
 - a Settings → Memory table for reviewing, editing, and deleting every stored
-  global or project memory.
+  global, project, or space memory.
 
 ## Install
 
@@ -51,9 +51,16 @@ bb memory get <id> --scope all --json
 ```
 
 Project writes take the invoking CLI's BB project context. Global writes must
-explicitly pass `--scope global`. The injected catalog refreshes at every
-thread start / turn submission, so a successful CLI write is visible on the
-next turn.
+explicitly pass `--scope global`. Space writes (`--scope space`) take the BB
+Space of the invoking thread and fail outside a Space thread. The injected
+catalog refreshes at every thread start / turn submission, so a successful CLI
+write is visible on the next turn.
+
+The read commands, `update`, and `forget` take `--space <id>` to use a Space
+other than the thread's own. Deleting a Space keeps its memories, and
+`--space <id>` is how to read or forget them afterwards. The space scope routes
+memories by the calling thread's Space; it is not access control, the same as
+the project scope.
 
 ## Limitations
 

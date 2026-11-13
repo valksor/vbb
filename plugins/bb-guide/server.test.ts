@@ -22,6 +22,7 @@ it("introduces bb without user-question guidance", async () => {
     const introduction = harness.registrations.instructionProvider?.({
       threadId: "thr_test",
       projectId: "proj_test",
+      experimental_spaceId: null,
     });
     expect(introduction).toContain("You are working inside bb");
     expect(introduction).toContain("agentic IDE");
@@ -50,6 +51,7 @@ it("keeps the introduction and skill switches independent across reloads", async
       harness.registrations.instructionProvider?.({
         threadId: "thr_test",
         projectId: "proj_test",
+        experimental_spaceId: null,
       });
     const skills = async () =>
       (

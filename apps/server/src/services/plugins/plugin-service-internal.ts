@@ -176,7 +176,11 @@ export interface PluginAgentToolContribution {
 
 export interface PluginInstructionContribution {
   pluginId: string;
-  provider: (ctx: { threadId: string; projectId: string }) => string | null;
+  provider: (ctx: {
+    threadId: string;
+    projectId: string;
+    experimental_spaceId: string | null;
+  }) => string | null;
 }
 
 export interface PluginResolvedAgentConfiguration {

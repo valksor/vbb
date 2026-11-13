@@ -260,6 +260,7 @@ export async function resolveThreadRuntimeCommandConfig(
     let text = contribution.provider({
       threadId: args.thread.id,
       projectId: args.thread.projectId,
+      experimental_spaceId: args.thread.spaceId,
     });
     if (text === null || text.trim().length === 0) continue;
     text = sliceUtf16Head(text, PLUGIN_DYNAMIC_INSTRUCTIONS_MAX_CHARS);

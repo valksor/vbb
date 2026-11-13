@@ -1511,6 +1511,7 @@ describe("connect plugin", () => {
         harness.registrations.instructionProvider?.({
           threadId: "thr_test",
           projectId: "proj_test",
+          experimental_spaceId: null,
         });
       expect(instructions()).toContain("bb connect expose");
       await harness.behavior.setSettings({ sendRemoteInstructions: false });

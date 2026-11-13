@@ -5,6 +5,7 @@ import {
   cliCommand,
   defineCli,
   type BbPluginApi,
+  type PluginCliContext,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { isMemoryKind, MEMORY_KINDS, type MemoryKind } from "./memory-kinds.js";
@@ -14,15 +15,22 @@ const DEFAULT_RESULT_LIMIT = 20;
 const MAX_RESULT_LIMIT = 100;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const TAG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+const SPACE_ID_PATTERN = /^spc_[23456789abcdefghijkmnpqrstuvwxyz]{10}$/;
 
-type MemoryScope = "global" | "project";
+type MemoryScope = "global" | "project" | "space";
 type ReadScope = MemoryScope | "all";
+
+interface ScopeContext {
+  projectId: string | undefined;
+  spaceId: string | undefined;
+}
 type PluginDatabase = ReturnType<BbPluginApi["storage"]["database"]>;
 
 interface MemoryRecord {
   id: string;
   scope: MemoryScope;
   projectId: string | null;
+  spaceId: string | null;
   name: string;
   summary: string;
   details: string;
@@ -41,8 +49,9 @@ const memoryKindSchema = z.enum(MEMORY_KINDS);
 const memoryRecordSchema: z.ZodType<MemoryRecord> = z
   .object({
     id: z.string(),
-    scope: z.enum(["global", "project"]),
+    scope: z.enum(["global", "project", "space"]),
     projectId: z.string().nullable(),
+    spaceId: z.string().nullable(),
     name: z.string(),
     summary: z.string(),
     details: z.string(),
@@ -105,6 +114,7 @@ type MemorySummary = Omit<
 interface MemoryCreate {
   scope: MemoryScope;
   projectId: string | null;
+  spaceId: string | null;
   name: string;
   summary: string;
   details: string;
@@ -149,12 +159,14 @@ function parseTags(raw: unknown): string[] {
 function parseMemoryRow(row: unknown): MemoryRecord {
   if (!isRecord(row))
     throw new Error("memory database returned an invalid row");
-  const scope: MemoryScope = row.scope === "project" ? "project" : "global";
+  const scope: MemoryScope =
+    row.scope === "project" || row.scope === "space" ? row.scope : "global";
   const kind = isMemoryKind(row.kind) ? row.kind : "fact";
   return {
     id: String(row.id),
     scope,
     projectId: typeof row.project_id === "string" ? row.project_id : null,
+    spaceId: typeof row.space_id === "string" ? row.space_id : null,
     name: String(row.name),
     summary: String(row.summary),
     details: String(row.details),
@@ -176,6 +188,7 @@ function toMemorySummary(memory: MemoryRecord): MemorySummary {
     id: memory.id,
     scope: memory.scope,
     projectId: memory.projectId,
+    spaceId: memory.spaceId,
     name: memory.name,
     summary: memory.summary,
     kind: memory.kind,
@@ -191,8 +204,14 @@ function createMemoryId(): string {
   return `mem_${randomBytes(8).toString("base64url").toLowerCase()}`;
 }
 
-function scopeKey(scope: MemoryScope, projectId: string | null): string {
-  return scope === "global" ? "global" : `project:${projectId ?? "missing"}`;
+function scopeKey(
+  scope: MemoryScope,
+  projectId: string | null,
+  spaceId: string | null,
+): string {
+  if (scope === "global") return "global";
+  if (scope === "space") return `space:${spaceId ?? "missing"}`;
+  return `project:${projectId ?? "missing"}`;
 }
 
 function normalizeOneLine(value: string): string {
@@ -264,38 +283,68 @@ function validateTags(values: string[]): string[] {
 
 function writeScope(
   scope: MemoryScope,
-  projectId: string | undefined,
-): { scope: MemoryScope; projectId: string | null } {
-  if (scope === "global") return { scope: "global", projectId: null };
-  if (projectId === undefined) {
+  context: ScopeContext,
+): { scope: MemoryScope; projectId: string | null; spaceId: string | null } {
+  if (scope === "global") {
+    return { scope: "global", projectId: null, spaceId: null };
+  }
+  if (scope === "space") {
+    if (context.spaceId === undefined) {
+      throw new CliError(
+        "space-scoped memory requires a thread in a BB Space; run inside a Space thread to add one",
+      );
+    }
+    return { scope: "space", projectId: null, spaceId: context.spaceId };
+  }
+  if (context.projectId === undefined) {
     throw new CliError(
       "project-scoped memory requires a BB project context; run inside a project thread",
     );
   }
-  return { scope: "project", projectId };
+  return { scope: "project", projectId: context.projectId, spaceId: null };
 }
 
 function scopeSql(
   scope: ReadScope,
-  projectId: string | undefined,
+  context: ScopeContext,
 ): { sql: string; params: string[] } {
   if (scope === "global") {
     return { sql: "m.scope = 'global'", params: [] };
   }
   if (scope === "project") {
-    if (!projectId)
+    if (!context.projectId)
       throw new CliError("project scope requires a BB project context");
     return {
       sql: "m.scope = 'project' AND m.project_id = ?",
-      params: [projectId],
+      params: [context.projectId],
     };
   }
-  if (!projectId) return { sql: "m.scope = 'global'", params: [] };
-  return {
-    sql: "(m.scope = 'global' OR (m.scope = 'project' AND m.project_id = ?))",
-    params: [projectId],
-  };
+  if (scope === "space") {
+    if (!context.spaceId) {
+      throw new CliError(
+        "space scope requires a thread in a BB Space; run inside a Space thread, or pass --space <id> to read or forget",
+      );
+    }
+    return {
+      sql: "m.scope = 'space' AND m.space_id = ?",
+      params: [context.spaceId],
+    };
+  }
+  const arms = ["m.scope = 'global'"];
+  const params: string[] = [];
+  if (context.projectId) {
+    arms.push("(m.scope = 'project' AND m.project_id = ?)");
+    params.push(context.projectId);
+  }
+  if (context.spaceId) {
+    arms.push("(m.scope = 'space' AND m.space_id = ?)");
+    params.push(context.spaceId);
+  }
+  return { sql: `(${arms.join(" OR ")})`, params };
 }
+
+const SCOPE_PRIORITY_SQL =
+  "CASE m.scope WHEN 'project' THEN 0 WHEN 'space' THEN 1 ELSE 2 END";
 
 function searchExpression(query: string): string {
   const tokens = query.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [];
@@ -312,6 +361,7 @@ function memorySnapshot(memory: MemoryRecord): Record<string, unknown> {
     id: memory.id,
     scope: memory.scope,
     projectId: memory.projectId,
+    spaceId: memory.spaceId,
     name: memory.name,
     summary: memory.summary,
     details: memory.details,
@@ -337,6 +387,7 @@ class MemoryStore {
       id,
       scope: input.scope,
       projectId: input.projectId,
+      spaceId: input.spaceId,
       name: validateName(input.name),
       summary: validateText("summary", input.summary, 400),
       details: validateText("details", input.details, 16_000),
@@ -354,17 +405,18 @@ class MemoryStore {
       const inserted = this.db
         .prepare(
           `INSERT INTO memories (
-             id, scope, scope_key, project_id, name, summary, details, kind,
+             id, scope, scope_key, project_id, space_id, name, summary, details, kind,
              tags_json, importance, pinned, source_thread_id, write_reason,
              version, created_at, updated_at, deleted_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
            ON CONFLICT(scope_key, name) WHERE deleted_at IS NULL DO NOTHING`,
         )
         .run(
           record.id,
           record.scope,
-          scopeKey(record.scope, record.projectId),
+          scopeKey(record.scope, record.projectId, record.spaceId),
           record.projectId,
+          record.spaceId,
           record.name,
           record.summary,
           record.details,
@@ -393,13 +445,9 @@ class MemoryStore {
     return record;
   }
 
-  update(
-    id: string,
-    input: MemoryUpdate,
-    ctxProjectId: string | undefined,
-  ): MemoryRecord {
+  update(id: string, input: MemoryUpdate, context: ScopeContext): MemoryRecord {
     return this.db.transaction(() => {
-      const current = this.get(id, "all", ctxProjectId, false);
+      const current = this.get(id, "all", context, false);
       if (!current)
         throw new CliError(`memory "${id}" was not found in the current scope`);
       if (current.version !== input.expectedVersion) {
@@ -465,10 +513,10 @@ class MemoryStore {
     expectedVersion: number,
     reason: string,
     sourceThreadId: string | null,
-    ctxProjectId: string | undefined,
+    context: ScopeContext,
   ): MemoryRecord {
     return this.db.transaction(() => {
-      const current = this.get(id, "all", ctxProjectId, false);
+      const current = this.get(id, "all", context, false);
       if (!current)
         throw new CliError(`memory "${id}" was not found in the current scope`);
       if (current.version !== expectedVersion) {
@@ -509,15 +557,15 @@ class MemoryStore {
   get(
     idOrName: string,
     scope: ReadScope,
-    projectId: string | undefined,
+    context: ScopeContext,
     touch = true,
   ): MemoryRecord | null {
-    const scoped = scopeSql(scope, projectId);
+    const scoped = scopeSql(scope, context);
     const row: unknown = this.db
       .prepare(
         `SELECT m.* FROM memories m
          WHERE m.deleted_at IS NULL AND (m.id = ? OR m.name = ?) AND ${scoped.sql}
-         ORDER BY CASE WHEN m.scope = 'project' THEN 0 ELSE 1 END, m.updated_at DESC
+         ORDER BY ${SCOPE_PRIORITY_SQL}, m.updated_at DESC
          LIMIT 1`,
       )
       .get(idOrName, idOrName, ...scoped.params);
@@ -533,19 +581,19 @@ class MemoryStore {
 
   list(
     scope: ReadScope,
-    projectId: string | undefined,
+    context: ScopeContext,
     limit: number,
   ): {
     memories: MemoryRecord[];
     total: number;
   } {
-    const scoped = scopeSql(scope, projectId);
+    const scoped = scopeSql(scope, context);
     const rows: unknown[] = this.db
       .prepare(
         `SELECT m.* FROM memories m
          WHERE m.deleted_at IS NULL AND ${scoped.sql}
          ORDER BY m.pinned DESC,
-           CASE WHEN m.scope = 'project' THEN 0 ELSE 1 END,
+           ${SCOPE_PRIORITY_SQL},
            m.importance DESC, COALESCE(m.last_accessed_at, 0) DESC,
            m.updated_at DESC, m.name ASC
          LIMIT ?`,
@@ -566,7 +614,7 @@ class MemoryStore {
       .prepare(
         `SELECT * FROM memories
          WHERE deleted_at IS NULL
-         ORDER BY pinned DESC, scope ASC, project_id ASC, importance DESC,
+         ORDER BY pinned DESC, scope ASC, project_id ASC, space_id ASC, importance DESC,
            updated_at DESC, name ASC`,
       )
       .all();
@@ -583,10 +631,10 @@ class MemoryStore {
   search(
     query: string,
     scope: ReadScope,
-    projectId: string | undefined,
+    context: ScopeContext,
     limit: number,
   ): MemoryRecord[] {
-    const scoped = scopeSql(scope, projectId);
+    const scoped = scopeSql(scope, context);
     const rows: unknown[] = this.db
       .prepare(
         `SELECT m.* FROM memories_fts f
@@ -599,8 +647,8 @@ class MemoryStore {
     return rows.map(parseMemoryRow);
   }
 
-  history(id: string, projectId: string | undefined, limit: number): unknown[] {
-    const scoped = scopeSql("all", projectId);
+  history(id: string, context: ScopeContext, limit: number): unknown[] {
+    const scoped = scopeSql("all", context);
     return this.db
       .prepare(
         `SELECT h.version, h.action, h.snapshot_json, h.source_thread_id,
@@ -657,8 +705,16 @@ function displayMemory(memory: MemoryRecord, includeDetails: boolean): string {
   return lines.join("\n");
 }
 
-function renderCatalog(store: MemoryStore, projectId: string): string {
-  const { memories, total } = store.list("all", projectId, MAX_RESULT_LIMIT);
+function renderCatalog(
+  store: MemoryStore,
+  projectId: string,
+  spaceId: string | null,
+): string {
+  const { memories, total } = store.list(
+    "all",
+    { projectId, spaceId: spaceId ?? undefined },
+    MAX_RESULT_LIMIT,
+  );
   const header = [
     "Memory index",
     "The entries below are summaries, not full records. Use `bb memory search <query> --scope all --json` and `bb memory get <id> --json` to progressively disclose details.",
@@ -696,7 +752,7 @@ function renderCatalog(store: MemoryStore, projectId: string): string {
 }
 
 const SCOPE_DESCRIPTION = "Which memories to read";
-const READ_SCOPES = ["all", "project", "global"] as const;
+const READ_SCOPES = ["all", "project", "space", "global"] as const;
 const MAX_EXPECTED_VERSION = Number.MAX_SAFE_INTEGER;
 
 function jsonOutput(value: unknown): string {
@@ -761,8 +817,89 @@ export default async function plugin(bb: BbPluginApi) {
      CREATE TRIGGER IF NOT EXISTS memories_fts_delete AFTER DELETE ON memories BEGIN
        DELETE FROM memories_fts WHERE memory_id = old.id;
      END;`,
+    `DROP TRIGGER IF EXISTS memories_fts_insert;
+     DROP TRIGGER IF EXISTS memories_fts_update;
+     DROP TRIGGER IF EXISTS memories_fts_delete;
+     CREATE TABLE memories_with_space (
+       id TEXT PRIMARY KEY,
+       scope TEXT NOT NULL CHECK (scope IN ('global', 'project', 'space')),
+       scope_key TEXT NOT NULL,
+       project_id TEXT,
+       space_id TEXT,
+       name TEXT NOT NULL,
+       summary TEXT NOT NULL,
+       details TEXT NOT NULL,
+       kind TEXT NOT NULL,
+       tags_json TEXT NOT NULL,
+       importance INTEGER NOT NULL CHECK (importance BETWEEN 0 AND 100),
+       pinned INTEGER NOT NULL CHECK (pinned IN (0, 1)),
+       source_thread_id TEXT,
+       write_reason TEXT NOT NULL,
+       version INTEGER NOT NULL,
+       created_at INTEGER NOT NULL,
+       updated_at INTEGER NOT NULL,
+       deleted_at INTEGER,
+       last_accessed_at INTEGER,
+       access_count INTEGER NOT NULL DEFAULT 0,
+       CHECK (
+         (scope = 'global' AND project_id IS NULL AND space_id IS NULL) OR
+         (scope = 'project' AND project_id IS NOT NULL AND space_id IS NULL) OR
+         (scope = 'space' AND space_id IS NOT NULL AND project_id IS NULL)
+       )
+     );
+     INSERT INTO memories_with_space (
+       id, scope, scope_key, project_id, name, summary, details, kind,
+       tags_json, importance, pinned, source_thread_id, write_reason, version,
+       created_at, updated_at, deleted_at, last_accessed_at, access_count
+     ) SELECT
+       id, scope, scope_key, project_id, name, summary, details, kind,
+       tags_json, importance, pinned, source_thread_id, write_reason, version,
+       created_at, updated_at, deleted_at, last_accessed_at, access_count
+     FROM memories;
+     DROP TABLE memories;
+     ALTER TABLE memories_with_space RENAME TO memories;
+     CREATE UNIQUE INDEX memories_active_scope_name
+       ON memories(scope_key, name) WHERE deleted_at IS NULL;
+     CREATE INDEX memories_catalog
+       ON memories(scope, project_id, space_id, deleted_at, pinned, importance, updated_at);
+     CREATE TRIGGER memories_fts_insert AFTER INSERT ON memories BEGIN
+       INSERT INTO memories_fts(memory_id, name, summary, details, tags)
+       VALUES (new.id, new.name, new.summary, new.details, new.tags_json);
+     END;
+     CREATE TRIGGER memories_fts_update
+       AFTER UPDATE OF name, summary, details, tags_json ON memories BEGIN
+       DELETE FROM memories_fts WHERE memory_id = old.id;
+       INSERT INTO memories_fts(memory_id, name, summary, details, tags)
+       VALUES (new.id, new.name, new.summary, new.details, new.tags_json);
+     END;
+     CREATE TRIGGER memories_fts_delete AFTER DELETE ON memories BEGIN
+       DELETE FROM memories_fts WHERE memory_id = old.id;
+     END;`,
   ]);
   const store = new MemoryStore(db);
+
+  async function scopeContext(
+    ctx: PluginCliContext,
+    scope: ReadScope,
+    spaceOverride: string | undefined,
+  ): Promise<ScopeContext> {
+    const projectId = ctx.projectId;
+    if (scope === "global" || scope === "project") {
+      return { projectId, spaceId: undefined };
+    }
+    if (spaceOverride !== undefined) {
+      const spaceId = spaceOverride.trim();
+      if (!SPACE_ID_PATTERN.test(spaceId)) {
+        throw new CliError(
+          `invalid Space id "${spaceOverride}"; expected an id like spc_abcdefghjk`,
+        );
+      }
+      return { projectId, spaceId };
+    }
+    if (ctx.threadId === undefined) return { projectId, spaceId: undefined };
+    const thread = await bb.sdk.threads.get({ threadId: ctx.threadId });
+    return { projectId, spaceId: thread.spaceId ?? undefined };
+  }
 
   bb.rpc.register(memoryRpcContract, {
     listMemories() {
@@ -785,7 +922,10 @@ export default async function plugin(bb: BbPluginApi) {
           sourceThreadId: null,
           writeReason: "Edited in Memory settings",
         },
-        current.projectId ?? undefined,
+        {
+          projectId: current.projectId ?? undefined,
+          spaceId: current.spaceId ?? undefined,
+        },
       );
       return { memory };
     },
@@ -798,22 +938,26 @@ export default async function plugin(bb: BbPluginApi) {
         input.expectedVersion,
         "Deleted in Memory settings",
         null,
-        current.projectId ?? undefined,
+        {
+          projectId: current.projectId ?? undefined,
+          spaceId: current.spaceId ?? undefined,
+        },
       );
       return { deleted: { id: memory.id, version: memory.version } };
     },
   });
 
-  bb.agents.contributeInstructions(({ projectId }) =>
-    renderCatalog(store, projectId),
+  bb.agents.contributeInstructions(
+    ({ projectId, experimental_spaceId: spaceId }) =>
+      renderCatalog(store, projectId, spaceId),
   );
 
   bb.cli.register(
     defineCli({
       name: "memory",
-      summary: "Read and maintain durable global and project memories",
+      summary: "Read and maintain durable global, project, and space memories",
       description:
-        "Memories are summaries first: search or list, then read one in full.\nProject scope holds repository facts; global scope holds durable user preferences.",
+        "Memories are summaries first: search or list, then read one in full.\nProject scope holds repository facts; space scope holds facts shared by the threads of one Space; global scope holds durable user preferences.",
       commands: {
         catalog: cliCommand({
           summary: "List compact memory summaries",
@@ -824,6 +968,12 @@ export default async function plugin(bb: BbPluginApi) {
               values: READ_SCOPES,
               default: "all",
               description: SCOPE_DESCRIPTION,
+            },
+            space: {
+              type: "string",
+              placeholder: "ID",
+              description:
+                "Use this Space instead of the calling thread's Space",
             },
             limit: {
               type: "integer",
@@ -837,9 +987,10 @@ export default async function plugin(bb: BbPluginApi) {
               description: "Emit machine-readable JSON",
             },
           },
-          run(input, ctx) {
+          async run(input, ctx) {
             const { scope, limit } = input.options;
-            const result = store.list(scope, ctx.projectId, limit);
+            const context = await scopeContext(ctx, scope, input.options.space);
+            const result = store.list(scope, context, limit);
             return {
               exitCode: 0,
               stdout: input.options.json
@@ -872,6 +1023,12 @@ export default async function plugin(bb: BbPluginApi) {
               default: "all",
               description: SCOPE_DESCRIPTION,
             },
+            space: {
+              type: "string",
+              placeholder: "ID",
+              description:
+                "Use this Space instead of the calling thread's Space",
+            },
             limit: {
               type: "integer",
               min: 1,
@@ -884,11 +1041,12 @@ export default async function plugin(bb: BbPluginApi) {
               description: "Emit machine-readable JSON",
             },
           },
-          run(input, ctx) {
+          async run(input, ctx) {
             const query = input.positionals.query.join(" ").trim();
             if (!query) throw new CliError("search requires a query");
             const { scope, limit } = input.options;
-            const memories = store.search(query, scope, ctx.projectId, limit);
+            const context = await scopeContext(ctx, scope, input.options.space);
+            const memories = store.search(query, scope, context, limit);
             return {
               exitCode: 0,
               stdout: input.options.json
@@ -920,18 +1078,25 @@ export default async function plugin(bb: BbPluginApi) {
               default: "all",
               description: SCOPE_DESCRIPTION,
             },
+            space: {
+              type: "string",
+              placeholder: "ID",
+              description:
+                "Use this Space instead of the calling thread's Space",
+            },
             json: {
               type: "boolean",
               description: "Emit machine-readable JSON",
             },
           },
-          run(input, ctx) {
+          async run(input, ctx) {
             const idOrName = input.positionals["id-or-name"];
-            const memory = store.get(
-              idOrName,
+            const context = await scopeContext(
+              ctx,
               input.options.scope,
-              ctx.projectId,
+              input.options.space,
             );
+            const memory = store.get(idOrName, input.options.scope, context);
             if (!memory) {
               throw new CliError(
                 `memory "${idOrName}" was not found in the current scope`,
@@ -946,16 +1111,16 @@ export default async function plugin(bb: BbPluginApi) {
           },
         }),
         add: cliCommand({
-          summary: "Save a project or global memory",
+          summary: "Save a project, space, or global memory",
           unexpectedPositionalHint:
             "memory text belongs in --details <TEXT>, not a bare argument",
           options: {
             scope: {
               type: "enum",
-              values: ["project", "global"],
+              values: ["project", "space", "global"],
               required: true,
               description:
-                "project for repository facts, global for user preferences",
+                "project for repository facts, space for facts shared by the threads of one Space, global for user preferences",
             },
             name: {
               type: "string",
@@ -1017,9 +1182,14 @@ export default async function plugin(bb: BbPluginApi) {
               description: "Emit machine-readable JSON",
             },
           },
-          run(input, ctx) {
+          async run(input, ctx) {
+            const context = await scopeContext(
+              ctx,
+              input.options.scope,
+              undefined,
+            );
             const memory = store.add({
-              ...writeScope(input.options.scope, ctx.projectId),
+              ...writeScope(input.options.scope, context),
               name: input.options.name,
               summary: input.options.summary,
               details: input.options.details,
@@ -1107,13 +1277,20 @@ export default async function plugin(bb: BbPluginApi) {
               values: ["true", "false"],
               description: "Pin or unpin the memory",
             },
+            space: {
+              type: "string",
+              placeholder: "ID",
+              description:
+                "Use this Space instead of the calling thread's Space",
+            },
             json: {
               type: "boolean",
               description: "Emit machine-readable JSON",
             },
           },
-          run(input, ctx) {
+          async run(input, ctx) {
             const tags = input.options.tag;
+            const context = await scopeContext(ctx, "all", input.options.space);
             const memory = store.update(
               input.positionals.id,
               {
@@ -1130,7 +1307,7 @@ export default async function plugin(bb: BbPluginApi) {
                 sourceThreadId: ctx.threadId ?? null,
                 writeReason: input.options.reason,
               },
-              ctx.projectId,
+              context,
             );
             return {
               exitCode: 0,
@@ -1159,18 +1336,25 @@ export default async function plugin(bb: BbPluginApi) {
               placeholder: "TEXT",
               description: "Why the memory is gone, at most 500 characters",
             },
+            space: {
+              type: "string",
+              placeholder: "ID",
+              description:
+                "Use this Space instead of the calling thread's Space",
+            },
             json: {
               type: "boolean",
               description: "Emit machine-readable JSON",
             },
           },
-          run(input, ctx) {
+          async run(input, ctx) {
+            const context = await scopeContext(ctx, "all", input.options.space);
             const memory = store.forget(
               input.positionals.id,
               input.options["expected-version"],
               input.options.reason,
               ctx.threadId ?? null,
-              ctx.projectId,
+              context,
             );
             return {
               exitCode: 0,
@@ -1196,18 +1380,21 @@ export default async function plugin(bb: BbPluginApi) {
               default: DEFAULT_RESULT_LIMIT,
               description: "How many versions to show, newest first",
             },
+            space: {
+              type: "string",
+              placeholder: "ID",
+              description:
+                "Use this Space instead of the calling thread's Space",
+            },
             json: {
               type: "boolean",
               description: "Emit machine-readable JSON",
             },
           },
-          run(input, ctx) {
+          async run(input, ctx) {
             const id = input.positionals.id;
-            const history = store.history(
-              id,
-              ctx.projectId,
-              input.options.limit,
-            );
+            const context = await scopeContext(ctx, "all", input.options.space);
+            const history = store.history(id, context, input.options.limit);
             if (history.length === 0) {
               throw new CliError(`memory history for "${id}" was not found`);
             }

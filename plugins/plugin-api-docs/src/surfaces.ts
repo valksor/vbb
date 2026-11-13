@@ -1131,10 +1131,11 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Give agents native tools that work like bb's built-in ones",
           "Hold a native tool call while a plugin interaction is pending",
           "Await a shared service decision before selecting tools, skills, and instructions",
-          "Add instructions to the system prompt when a session starts",
+          "Add instructions to the system prompt, knowing the thread's project and Space",
         ],
         apiSymbols: [
           "PluginAgents",
+          "PluginAgents.contributeInstructions",
           "PluginAgents.experimental_configureAsync",
           "PluginAgentToolContext",
           "PluginUi",

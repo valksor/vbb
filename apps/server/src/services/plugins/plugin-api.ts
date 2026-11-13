@@ -335,6 +335,7 @@ interface PluginHostSignalHandler {
 type PluginInstructionProvider = (ctx: {
   threadId: string;
   projectId: string;
+  experimental_spaceId: string | null;
 }) => string | null;
 
 type PluginAgentConfigurationProvider = (

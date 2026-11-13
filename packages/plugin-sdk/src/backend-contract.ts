@@ -1806,9 +1806,15 @@ export interface PluginAgents {
    * thread-start path. Output longer than 32768 characters is truncated; a
    * throwing provider is logged against the plugin and contributes nothing.
    * A repeated registration within one factory execution is rejected.
+   * `experimental_spaceId` is the thread's Space id, or null when the thread
+   * is not in a Space (see docs/api_to_audit.md before relying on it).
    */
   contributeInstructions(
-    provider: (ctx: { threadId: string; projectId: string }) => string | null,
+    provider: (ctx: {
+      threadId: string;
+      projectId: string;
+      experimental_spaceId: string | null;
+    }) => string | null,
   ): void;
 }
 

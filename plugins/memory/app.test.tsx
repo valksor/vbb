@@ -9,6 +9,7 @@ const memory = {
   id: "mem_1",
   scope: "project",
   projectId: "proj_1",
+  spaceId: null,
   name: "validation",
   summary: "Run focused tests.",
   details: "Use the repository test command.",
@@ -63,6 +64,32 @@ describe("memory settings", () => {
       }),
     );
     await slot.findByText("Run all focused tests.");
+  });
+
+  it("shows a space memory with its scope and Space id", async () => {
+    const spaceMemory = {
+      ...memory,
+      id: "mem_2",
+      scope: "space",
+      projectId: null,
+      spaceId: "spc_abcdefghjk",
+      name: "space-notes",
+    };
+    const slot = renderSlot(
+      app.settingsSections[0]!,
+      {},
+      {
+        rpc: {
+          listMemories: () => ({ memories: [memory, spaceMemory] }),
+        },
+      },
+    );
+
+    expect(await slot.findByText("space-notes")).toBeTruthy();
+    expect(slot.getByText("space")).toBeTruthy();
+    expect(slot.getByText("spc_abcdefghjk")).toBeTruthy();
+    expect(slot.getByText("proj_1")).toBeTruthy();
+    expect(slot.getByText("validation")).toBeTruthy();
   });
 
   it("confirms and deletes a memory", async () => {

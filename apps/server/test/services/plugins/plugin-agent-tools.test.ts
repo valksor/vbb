@@ -735,7 +735,13 @@ describe("bb.agents.contributeInstructions", () => {
     const listed = service.listInstructionContributions();
     expect(listed.map((c) => c.pluginId)).toEqual(["alpha", "zebra"]);
     expect(
-      listed.map((c) => c.provider({ threadId: "thr_1", projectId: "proj_1" })),
+      listed.map((c) =>
+        c.provider({
+          threadId: "thr_1",
+          projectId: "proj_1",
+          experimental_spaceId: null,
+        }),
+      ),
     ).toEqual(["from alpha", "from zebra"]);
   });
 

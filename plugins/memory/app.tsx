@@ -241,6 +241,14 @@ function MemorySettings() {
                           {memory.projectId}
                         </div>
                       ) : null}
+                      {memory.spaceId ? (
+                        <div
+                          className="mt-1 max-w-36 truncate text-xs"
+                          title={memory.spaceId}
+                        >
+                          {memory.spaceId}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex flex-col items-end gap-1">
@@ -327,7 +335,7 @@ export default definePluginApp((app) => {
     id: "memory",
     title: "Memory",
     description:
-      "Review and manage provider-independent global and project memories.",
+      "Review and manage provider-independent global, project, and space memories.",
     component: MemorySettings,
   });
 });

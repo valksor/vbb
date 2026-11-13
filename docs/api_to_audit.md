@@ -1647,6 +1647,10 @@ See [fork additions](./api_to_audit.fork.md#bbsdkexperimental_coldstorage).
 
 See [fork additions](./api_to_audit.fork.md#bbsdkexperimental_spaces).
 
+## `bb.agents.contributeInstructions` context `experimental_spaceId`
+
+See [fork additions](./api_to_audit.fork.md#bbagentscontributeinstructions-context-experimental_spaceid).
+
 ## `bb.sdk.threads.experimental_restoreHistory`
 
 See [fork additions](./api_to_audit.fork.md#bbsdkthreadsexperimental_restorehistory).

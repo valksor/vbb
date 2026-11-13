@@ -64,7 +64,11 @@ export async function resolvePluginAgentConfiguration(args: {
 
 export function listPluginInstructionContributions(): Array<{
   pluginId: string;
-  provider: (ctx: { threadId: string; projectId: string }) => string | null;
+  provider: (ctx: {
+    threadId: string;
+    projectId: string;
+    experimental_spaceId: string | null;
+  }) => string | null;
 }> {
   return contributions?.listInstructionContributions() ?? [];
 }

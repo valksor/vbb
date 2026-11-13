@@ -29,6 +29,7 @@ describe("custom instructions plugin", () => {
       harness.registrations.instructionProvider?.({
         threadId: "thr_1",
         projectId: "proj_1",
+        experimental_spaceId: null,
       }),
     ).toBe("Use concise answers.");
   });
@@ -45,6 +46,7 @@ describe("custom instructions plugin", () => {
       harness.registrations.instructionProvider?.({
         threadId: "thr_1",
         projectId: "proj_1",
+        experimental_spaceId: null,
       }),
     ).toBe("Always run focused tests.");
   });
@@ -80,6 +82,7 @@ describe("custom instructions plugin", () => {
       harness.registrations.instructionProvider?.({
         threadId: "thr_1",
         projectId: "proj_1",
+        experimental_spaceId: null,
       }),
     ).toBeNull();
     await expect(
