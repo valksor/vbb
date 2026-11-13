@@ -1651,6 +1651,18 @@ See [fork additions](./api_to_audit.fork.md#bbsdkexperimental_spaces).
 
 See [fork additions](./api_to_audit.fork.md#bbagentscontributeinstructions-context-experimental_spaceid).
 
+## `PluginSidebarThread.experimental_spaceId`
+
+See [fork additions](./api_to_audit.fork.md#pluginsidebarthreadexperimental_spaceid).
+
+## `PluginSidebarThreadsState.experimental_spaces`
+
+See [fork additions](./api_to_audit.fork.md#pluginsidebarthreadsstateexperimental_spaces).
+
+## `BbNavigate.toCompose` `placement.experimental_spaceId`
+
+See [fork additions](./api_to_audit.fork.md#bbnavigatetocompose-placementexperimental_spaceid).
+
 ## `bb.sdk.threads.experimental_restoreHistory`
 
 See [fork additions](./api_to_audit.fork.md#bbsdkthreadsexperimental_restorehistory).

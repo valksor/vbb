@@ -64,6 +64,7 @@ export { lookupCachedThread, resolveThread } from "./cached-thread.js";
 const EMPTY_THREADS: readonly PluginSidebarThread[] = [];
 const EMPTY_PROJECTS: readonly PluginSidebarProject[] = [];
 const EMPTY_SECTIONS: readonly PluginSidebarSection[] = [];
+const EMPTY_SPACES: PluginSidebarThreadsState["experimental_spaces"] = [];
 const EMPTY_HOST_NAMES: ReadonlyMap<string, string> = new Map();
 
 const hostNamesByHosts = new WeakMap<
@@ -171,6 +172,7 @@ export function useSidebarThreads(
         experimental_hosts: hosts ?? [],
         projects: EMPTY_PROJECTS,
         sections: EMPTY_SECTIONS,
+        experimental_spaces: EMPTY_SPACES,
       };
     }
     const allProjects = [...data.projects, data.personalProject];
@@ -202,6 +204,7 @@ export function useSidebarThreads(
         settingsHref: getSettingsProjectRoutePath(project.id),
       })),
       sections: data.sections,
+      experimental_spaces: data.spaces,
     };
   }, [
     data,

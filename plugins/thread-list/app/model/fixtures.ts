@@ -63,6 +63,7 @@ export function makeSidebarThread(
     lifecycleOwnerThreadId: null,
     sourceThreadId: null,
     sectionId: null,
+    experimental_spaceId: null,
     originKind: null,
     originPluginId: null,
     providerId: "provider-test",

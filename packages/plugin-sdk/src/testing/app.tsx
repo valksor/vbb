@@ -3094,6 +3094,7 @@ export function renderSlot<
     experimental_hosts: options.sidebarThreads?.experimental_hosts ?? [],
     projects: options.sidebarThreads?.projects ?? [],
     sections: options.sidebarThreads?.sections ?? [],
+    experimental_spaces: options.sidebarThreads?.experimental_spaces ?? [],
   };
   const providers: PluginProvidersState = {
     status: options.providers?.status ?? "ready",

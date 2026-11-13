@@ -118,6 +118,7 @@ export interface NewThreadModeConfig {
   sessionOptionsControl?: ReactNode;
   environmentProviderInputsSlot?: ReactNode;
   machineProviderInputsSlot?: ReactNode;
+  spaceControl?: ReactNode;
   banner?: ReactNode;
   handoff?: ReactNode;
 }
@@ -345,6 +346,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
               className="shrink-0"
             />
           ) : null}
+          {modeConfig.spaceControl}
           <EnvironmentSlot
             projectless={project?.value === null}
             environment={modeConfig.environment}

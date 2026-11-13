@@ -368,6 +368,30 @@ kinds need their own indicator.
 
 **Stabilization criteria.** Decide whether plugins need the Space name or brief in the same context, and whether the field should be part of one stable thread-scope object that also carries `projectId`. Then run the audit, rename project-wide, and remove this entry.
 
+## `PluginSidebarThread.experimental_spaceId`
+
+**What it does.** Each `PluginSidebarThread` carries `experimental_spaceId`: the id of the Space the thread belongs to (`ThreadListEntry.spaceId`), or `null` when it is in none. It is copied once in `toPluginSidebarThread`, so a thread moved to another Space gets a new DTO with the new id. The id only routes: look the Space up in `PluginSidebarThreadsState.experimental_spaces`.
+
+**Core callers.** The same `toPluginSidebarThread` conversion feeds every plugin-built thread list and the sidebar thread view that `experimental_useSidebarThreads` returns. No core row renders the field; the Space grouping of the sidebar is a plugin's job.
+
+**Stabilization criteria.** Decide whether a thread may have more than one Space, and whether the field belongs next to `sectionId` as one stable grouping object. Then run the audit, rename project-wide, and remove this entry.
+
+## `PluginSidebarThreadsState.experimental_spaces`
+
+**What it does.** `experimental_useSidebarThreads` returns `experimental_spaces`: every Space as `ExperimentalPluginSidebarSpace` (`id`, `name`, `brief`, `directory`, `createdAt`, `updatedAt`, times in epoch milliseconds), in the server's order. The list comes from the `spaces` field of the sidebar bootstrap response, so it updates with the same cache as `sections`. It is empty while `status` is `"loading"` or `"error"`. The server-only `briefUpdatedBy` field is not exposed.
+
+**Core callers.** The composer's Space picker (`apps/app/src/components/promptbox/NewThreadComposer.space.fork.tsx`) reads the same bootstrap `spaces` list, sorted by name, so plugin lists and the core picker show the same Spaces.
+
+**Stabilization criteria.** Decide whether plugins also need the Space's threads or summaries here, or only through `bb.sdk.experimental_spaces`, and whether `directory` should be exposed to the browser at all. Then run the audit, rename project-wide, and remove this entry.
+
+## `BbNavigate.toCompose` `placement.experimental_spaceId`
+
+**What it does.** The `placement` option of `toCompose` accepts `experimental_spaceId?: string | null`. `useBbNavigate().toCompose` passes the whole `placement` object in the router location state; the root compose screen reads `experimental_spaceId` from it and selects that Space in the composer's Space picker. Omitted, `null`, empty, or an id with no Space in the sidebar bootstrap data selects no Space. The selection is held in memory only: it is cleared after a thread is created, and a composer opened without a placement starts with no Space. With a Space and no project, the thread runs in the Space directory through the `space-workspace` environment; with a project, only `spaceId` is added to the create request.
+
+**Core callers.** The composer's Space picker writes the same selection state when the user picks a Space, and `RootComposeView` reads and clears it on submit.
+
+**Stabilization criteria.** Decide whether the Space belongs in `placement` (which files the thread) or in a separate `spaceId` option next to `projectId`, and whether the selection should survive a reload. Then run the audit, rename project-wide, and remove this entry.
+
 ## `bb.sdk.threads.experimental_restoreHistory`
 
 **What it does.** `POST /threads/:id/history/restore` starts, or retries after a failure, loading a thread's history from cold storage and returns `{ state: "ready" }` or `{ state: "restoring", processedRows, totalRows }`. A restore that cannot start answers with the stored reason: HTTP 503 `restore_busy` or `restore_failed` (retryable), or HTTP 409 `history_unavailable` (permanent). The core SDK takes `{ threadId, signal? }`.

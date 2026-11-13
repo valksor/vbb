@@ -17,6 +17,22 @@ function makeThread(overrides: Partial<ThreadListEntry> = {}): ThreadListEntry {
   });
 }
 
+describe("toPluginSidebarThread spaces", () => {
+  it("copies the thread's space id", () => {
+    expect(
+      toPluginSidebarThread(makeThread({ spaceId: "spc_aaaaaaaaaa" }))
+        .experimental_spaceId,
+    ).toBe("spc_aaaaaaaaaa");
+  });
+
+  it("reports null for a thread outside any space", () => {
+    expect(
+      toPluginSidebarThread(makeThread({ spaceId: null }))
+        .experimental_spaceId,
+    ).toBeNull();
+  });
+});
+
 describe("toPluginSidebarThread", () => {
   it("resolves a pending plan approval into its own waiting indicator", () => {
     const mapped = toPluginSidebarThread(

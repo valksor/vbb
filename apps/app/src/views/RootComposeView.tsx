@@ -9,6 +9,11 @@ import {
   DEFAULT_THREAD_CREATION_PLACEMENT,
 } from "@/lib/thread-creation-placement";
 import { useRootComposePlacement } from "@/lib/root-compose-selection";
+import {
+  readThreadCreationSpaceId,
+  useRootComposeSpaceId,
+  useRootComposeSpaceSelection,
+} from "@/lib/root-compose-space.fork";
 import { useInitialPromptDraft } from "@/components/promptbox/mentions/initial-prompt-draft";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -417,6 +422,7 @@ export function RootComposeView() {
   const [handoffSeed, setHandoffSeed] = useRootComposeHandoffSeed();
   const createThread = useCreateThread();
   const [placement, setPlacement] = useRootComposePlacement();
+  const [spaceId, setSpaceId] = useRootComposeSpaceSelection();
   const [lastCreatedThreadId, setLastCreatedThreadId] = useState<string | null>(
     null,
   );
@@ -435,6 +441,7 @@ export function RootComposeView() {
         handoffSeed !== null || navigateToThreadAfterCreate;
       setLastCreatedThreadId(thread.id);
       setPlacement(DEFAULT_THREAD_CREATION_PLACEMENT);
+      setSpaceId(null);
       setHandoffSeed(null);
       if (shouldNavigateToCreatedThread) {
         navigateInPane({ projectId: thread.projectId, threadId: thread.id });
@@ -447,6 +454,7 @@ export function RootComposeView() {
       navigateToThreadAfterCreate,
       placement,
       setPlacement,
+      setSpaceId,
       setHandoffSeed,
     ],
   );
@@ -466,6 +474,7 @@ export function RootComposeView() {
       seed={composerSeed}
       resetKey={handoffSeed?.sourceThreadId ?? null}
       preferReadyProviderWhenUnset={handoffSeed === null}
+      space={{ value: spaceId, onChange: setSpaceId }}
       onSubmit={handleSubmit}
     >
       {(composer) => (
@@ -504,6 +513,7 @@ function RootComposeSurface({
   const location = useLocation();
   const navigate = useNavigate();
   const [, setPlacement] = useRootComposePlacement();
+  const [, setSpaceId] = useRootComposeSpaceId();
   const isPointerCoarse = usePointerCoarse();
   const quickCreateProject = useQuickCreateProjectController();
   const {
@@ -617,6 +627,7 @@ function RootComposeSurface({
     const targetPlacement = readThreadCreationPlacement(location.state);
     if (targetPlacement !== null) {
       setPlacement(targetPlacement);
+      setSpaceId(readThreadCreationSpaceId(location.state));
     } else if (sectionTarget !== null || environmentTarget !== null) {
       setPlacement({
         sectionId:
@@ -648,6 +659,7 @@ function RootComposeSurface({
     seedEnvironmentSelectionValue,
     selectHostForNewEnvironment,
     setPlacement,
+    setSpaceId,
     stateInitialPrompt,
     stateInitialDraft,
   ]);

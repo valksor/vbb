@@ -137,6 +137,7 @@ describe("buildSidebarData structural sharing", () => {
       experimental_hosts: [],
       projects,
       sections: [],
+      experimental_spaces: [],
       experimental_archived: null,
     };
     const data = getSidebarData(state);

@@ -60,10 +60,21 @@ type SidebarSection = {
   updatedAt: number;
 };
 
+type SidebarSpace = {
+  id: string;
+  name: string;
+  brief: string;
+  briefUpdatedBy: string | null;
+  directory: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
 const state = vi.hoisted(() => ({
   data: undefined as
     | {
         sections: SidebarSection[];
+        spaces: SidebarSpace[];
         projects: { id: string; name: string; threads: ThreadListEntry[] }[];
         personalProject: {
           id: string;
@@ -168,9 +179,14 @@ vi.mock("@/hooks/usePromptDraftStorage", async () => {
   };
 });
 
-function payload(threads: ThreadListEntry[], sections: SidebarSection[] = []) {
+function payload(
+  threads: ThreadListEntry[],
+  sections: SidebarSection[] = [],
+  spaces: SidebarSpace[] = [],
+) {
   return {
     sections,
+    spaces,
     projects: [{ id: "proj_app", name: "App", threads }],
     personalProject: { id: PERSONAL_PROJECT_ID, name: "Personal", threads: [] },
   };
@@ -282,6 +298,52 @@ describe("sidebar lifecycle selection", () => {
     expect(result.current.status).toBe("ready");
     expect(result.current.threads).toHaveLength(1);
     expect(result.current.experimental_archived?.status).toBe("error");
+  });
+});
+
+describe("useSidebarThreads spaces", () => {
+  it("passes the bootstrap spaces array through by reference", () => {
+    const spaces = [
+      {
+        id: "spc_aaaaaaaaaa",
+        name: "Launch",
+        brief: "Ship it",
+        briefUpdatedBy: "thr_1",
+        directory: "/data/spaces/spc_aaaaaaaaaa",
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    ];
+    state.data = payload([], [], spaces);
+    const { result } = renderHook(() => useSidebarThreads());
+    expect(result.current.experimental_spaces).toBe(spaces);
+  });
+
+  it("reports no spaces while loading", () => {
+    const { result } = renderHook(() => useSidebarThreads());
+    expect(result.current.status).toBe("loading");
+    expect(result.current.experimental_spaces).toEqual([]);
+  });
+
+  it("exposes the thread's space id on its DTO", () => {
+    state.data = payload([
+      makeThreadListEntry({
+        id: "thr_in_space",
+        projectId: "proj_app",
+        spaceId: "spc_aaaaaaaaaa",
+      }),
+      makeThreadListEntry({ id: "thr_free", projectId: "proj_app" }),
+    ]);
+    const { result } = renderHook(() => useSidebarThreads());
+    expect(
+      result.current.threads.map((thread) => [
+        thread.id,
+        thread.experimental_spaceId,
+      ]),
+    ).toEqual([
+      ["thr_in_space", "spc_aaaaaaaaaa"],
+      ["thr_free", null],
+    ]);
   });
 });
 

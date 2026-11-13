@@ -1449,6 +1449,13 @@ export interface PluginSidebarThread {
   /** The thread this one was forked from; null unless `originKind` is "fork". */
   sourceThreadId: string | null;
   sectionId: string | null;
+  /**
+   * The Space this thread belongs to, or null. A Space is a named group of
+   * threads from any project, with a brief and a directory. Look the id up in
+   * {@link PluginSidebarThreadsState.experimental_spaces}. Experimental: see
+   * docs/api_to_audit.md.
+   */
+  experimental_spaceId: string | null;
   /** How this thread came to exist under its parent; null for root threads. */
   originKind: "fork" | null;
   /** The plugin that spawned it, or null for non-plugin origins. */
@@ -1580,6 +1587,21 @@ export interface PluginSidebarSection {
   updatedAt: number;
 }
 
+/**
+ * One Space in the sidebar's live view. Timestamps are epoch milliseconds.
+ * `directory` is the absolute path of the Space's shared directory on the
+ * server's machine. Experimental: see docs/api_to_audit.md.
+ */
+export interface ExperimentalPluginSidebarSpace {
+  id: string;
+  name: string;
+  /** The Space's brief; an empty string when none is set. */
+  brief: string;
+  directory: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface PluginSidebarThreadsState {
   /** Null when archived threads were not requested. */
   experimental_archived: {
@@ -1595,6 +1617,11 @@ export interface PluginSidebarThreadsState {
   projects: readonly PluginSidebarProject[];
   /** Every section, in the server's order (creation order). */
   sections: readonly PluginSidebarSection[];
+  /**
+   * Every Space, in the server's order. Empty while `status` is "loading" or
+   * "error". Experimental: see docs/api_to_audit.md.
+   */
+  experimental_spaces: readonly ExperimentalPluginSidebarSpace[];
 }
 
 /**
@@ -5609,12 +5636,18 @@ export interface BbNavigate {
    * and outside sections. `environmentId` reuses that environment and
    * `hostId` picks a machine for a new one (`environmentId` wins when both
    * are set).
+   * `placement.experimental_spaceId` preselects a Space in
+   * the composer's Space picker (omitted: no Space; an unknown id selects none);
    */
   toCompose(options?: {
     projectId?: string;
     initialPrompt?: string;
     focusPrompt?: boolean;
-    placement?: { sectionId: string | null; pinned: boolean };
+    placement?: {
+      sectionId: string | null;
+      pinned: boolean;
+      experimental_spaceId?: string | null;
+    };
     environmentId?: string;
     hostId?: string;
   }): void;

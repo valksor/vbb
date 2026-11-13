@@ -57,6 +57,12 @@ import {
   projectDefaultProviderId,
   useProjectDefaultSelection,
 } from "./NewThreadComposer.fork";
+import {
+  applySpaceEnvironmentValue,
+  filterSpaceEnvironmentProviders,
+  useNewThreadSpace,
+  type NewThreadSpaceProps,
+} from "./NewThreadComposer.space.fork";
 import { providerInputsControlRequired } from "@/components/pickers/environment-provider-inputs";
 import { useMachineProviderInputs } from "@/components/pickers/machine-provider-inputs";
 import { formatModelLoadErrorText } from "@/components/pickers/model-load-error-message";
@@ -299,6 +305,7 @@ export function resolveSubmittedExecutionSources(
 export interface NewThreadComposerSubmission extends NewThreadRequest {
   pluginSubmission?: CreateThreadRequest["pluginSubmission"];
   sendAt?: number;
+  spaceId?: string;
 }
 
 export interface NewThreadComposerProps {
@@ -310,6 +317,7 @@ export interface NewThreadComposerProps {
   resetKey?: string | number | null;
   carryDraftToProject?: CarryDraftToProject;
   preferReadyProviderWhenUnset?: boolean;
+  space?: NewThreadSpaceProps;
   onSubmit: (request: NewThreadComposerSubmission) => void | Promise<void>;
   focusRequest?: number;
   children: (state: NewThreadComposerState) => ReactNode;
@@ -813,6 +821,7 @@ export function NewThreadComposer({
   resetKey,
   carryDraftToProject,
   preferReadyProviderWhenUnset = false,
+  space,
   onSubmit,
   focusRequest,
   children,
@@ -908,14 +917,23 @@ export function NewThreadComposer({
 
   const { providers: registeredEnvironmentProviders } =
     useSystemEnvironmentProviders();
+  const spaceState = useNewThreadSpace({
+    space,
+    spaces: sidebarNavigationQuery.data?.spaces,
+    isProjectless,
+    registeredProviders: registeredEnvironmentProviders,
+  });
   const environmentProviders = useMemo(
     () =>
-      registeredEnvironmentProviders?.filter((provider) =>
-        isProjectless
-          ? !provider.requires.projectCheckout && !provider.requires.gitRemote
-          : !provider.requires.projectless,
+      filterSpaceEnvironmentProviders(
+        registeredEnvironmentProviders?.filter((provider) =>
+          isProjectless
+            ? !provider.requires.projectCheckout && !provider.requires.gitRemote
+            : !provider.requires.projectless,
+        ),
+        spaceState.environmentForced,
       ),
-    [isProjectless, registeredEnvironmentProviders],
+    [isProjectless, registeredEnvironmentProviders, spaceState.environmentForced],
   );
   const { providers: projectEnvironmentProviders } =
     useSystemEnvironmentProviders({ projectId });
@@ -1339,18 +1357,22 @@ export function NewThreadComposer({
   );
   const effectiveEnvironmentValue = useMemo(
     () =>
-      resolveRootComposeEffectiveEnvironmentValue({
-        environmentSelectionValue,
-        environmentProviders,
-        isProjectless,
-        knownHostIds,
-        primaryHostId,
-        projectSources,
-        reuseThreadOptions,
-        reuseThreadOptionsLoading,
-        seededReuseEnvironment,
-      }),
+      applySpaceEnvironmentValue(
+        resolveRootComposeEffectiveEnvironmentValue({
+          environmentSelectionValue,
+          environmentProviders,
+          isProjectless,
+          knownHostIds,
+          primaryHostId,
+          projectSources,
+          reuseThreadOptions,
+          reuseThreadOptionsLoading,
+          seededReuseEnvironment,
+        }),
+        spaceState.environmentForced,
+      ),
     [
+      spaceState.environmentForced,
       environmentSelectionValue,
       environmentProviders,
       isProjectless,
@@ -1526,6 +1548,7 @@ export function NewThreadComposer({
       ? environmentProviderInputsBlocked
       : null;
   const providerTakesInputs =
+    spaceState.providerInputs === null &&
     inputEnvironmentProvider !== undefined &&
     inputEnvironmentProvider.inputs !== null;
   const environmentProviderInputsSlots = usePluginSlotKind(
@@ -1690,12 +1713,13 @@ export function NewThreadComposer({
                 inputs: machineProviderInputs.value,
               }
             : providerMachine,
-        providerInputs: submissionProviderInputs,
+        providerInputs: spaceState.providerInputs ?? submissionProviderInputs,
       }),
     [
       effectiveEnvironmentValue,
       environmentProviders,
       projectId,
+      spaceState.providerInputs,
       submissionProviderInputs,
       compositionMachineInputsSchema,
       compositionMachineProviderId,
@@ -1977,6 +2001,9 @@ export function NewThreadComposer({
         input,
         ...(sendAt === undefined ? {} : { sendAt }),
         ...(pluginSubmission === undefined ? {} : { pluginSubmission }),
+        ...(spaceState.spaceId === undefined
+          ? {}
+          : { spaceId: spaceState.spaceId }),
       };
       await submitNewThreadRequest({
         request,
@@ -2005,6 +2032,7 @@ export function NewThreadComposer({
       selectedThreadModel,
       serviceTier,
       sessionOptionSelections,
+      spaceState.spaceId,
       supportsServiceTier,
       setIsSubmitting,
       setAttachmentError,
@@ -2217,7 +2245,7 @@ export function NewThreadComposer({
             environment: {
               value: effectiveEnvironmentValue,
               sources: projectSources,
-              disabled: locks.environment,
+              disabled: locks.environment || spaceState.environmentForced,
               isLoading: environmentProviders === undefined,
               providers: environmentProviders ?? [],
               providersByHostId: environmentProvidersByHostId,
@@ -2253,6 +2281,7 @@ export function NewThreadComposer({
               ),
             environmentProviderInputsSlot,
             machineProviderInputsSlot: machineProviderInputs.control,
+            spaceControl: spaceState.control,
             banner: withQuickReplies(
               options.banner ??
                 (machineServerAccessReason !== null ? (
@@ -2421,6 +2450,8 @@ export function NewThreadComposer({
       navigate,
       environmentProviderInputsSlot,
       machineProviderInputs.control,
+      spaceState.control,
+      spaceState.environmentForced,
       inputsControlProviderIds,
       providerHostId,
       textEffects,
