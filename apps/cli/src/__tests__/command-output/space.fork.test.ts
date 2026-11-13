@@ -387,6 +387,41 @@ describe("Space flags on thread commands", () => {
     });
   });
 
+  it("bb thread spawn --space without --project sends the personal project", async () => {
+    const post = vi.fn(async () =>
+      fixtures.makeThread({ id: "thr_new", projectId: "proj_personal", providerId: "codex", spaceId: "spc_alpha" }),
+    );
+    stubServerApi({ "v1.spaces.$get": spaces, "v1.threads.$post": post });
+
+    await runCommand(
+      ["thread", "spawn", "--space", "Alpha", "--prompt", "work"],
+      registerThread,
+    );
+
+    expect(post).toHaveBeenCalledWith({
+      json: expect.objectContaining({
+        projectId: "proj_personal",
+        spaceId: "spc_alpha",
+      }),
+    });
+  });
+
+  it("bb thread spawn without --project and --space fails with code missing_required", async () => {
+    const stderrWrite = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+
+    await expect(
+      runCommand(["thread", "spawn", "--prompt", "work"], registerThread),
+    ).rejects.toThrow("process.exit:1");
+
+    expect(stderrWrite).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "error: required option '--project <id>' not specified",
+      ),
+    );
+  });
+
   it("bb thread update --space moves a thread and none clears it", async () => {
     const patch = vi.fn(async () =>
       fixtures.makeThread({ id: "thr_1", projectId: "proj-1", providerId: "codex", spaceId: "spc_alpha" }),

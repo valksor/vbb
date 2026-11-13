@@ -347,7 +347,10 @@ export function registerSpawnCommand(
       "Archive/delete this thread with its lifecycle owner",
     )
     .option("--json", "Print machine-readable JSON output")
-    .requiredOption("--project <id>", "Project ID")
+    .option(
+      "--project <id>",
+      "Project ID; defaults to the personal project with --space",
+    )
     .option(
       "--promote <target>",
       "Start in the shared project checkout, then promote to worktree or branch",
@@ -432,6 +435,15 @@ export function registerSpawnCommand(
       "--source-seq-end <seq>",
       "Fork after the source turn containing this event sequence",
     )
+    .hook("preAction", (command) => {
+      const opts = command.opts<ThreadSpawnCommandOptions>();
+      if (opts.project === undefined && opts.space === undefined) {
+        command.error(
+          "error: required option '--project <id>' not specified",
+          { code: "commander.missingMandatoryOptionValue" },
+        );
+      }
+    })
     .action(
       action(async (opts: ThreadSpawnCommandOptions) => {
         const promotion = parsePromotionOption(opts);
@@ -441,10 +453,11 @@ export function registerSpawnCommand(
           inline: opts.prompt,
           inlineLabel: "--prompt <prompt>",
         });
-        const projectId = resolveExplicitIdFlag({
-          flagName: "--project flag",
-          value: opts.project,
-        });
+        const projectId =
+          resolveExplicitIdFlag({
+            flagName: "--project flag",
+            value: opts.project,
+          }) ?? (opts.space === undefined ? undefined : PERSONAL_PROJECT_ID);
         if (!projectId) {
           throw new CliUsageError({
             code: "missing_required",
