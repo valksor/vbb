@@ -3,11 +3,11 @@ import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createVpsOperationStore } from "./local-vps-operation.fork.mjs";
+import { createCliOperationStore } from "./local-cli-operation.fork.mjs";
 
 void test("fixture: operation transitions are durable, restrictive, and append-only", async () => {
-  const root = await mkdtemp(join(tmpdir(), "bb-vps-operation-"));
-  const store = await createVpsOperationStore({
+  const root = await mkdtemp(join(tmpdir(), "bb-cli-operation-"));
+  const store = await createCliOperationStore({
     updatesDir: root,
     operationId: "op-1",
     now: () => 42,

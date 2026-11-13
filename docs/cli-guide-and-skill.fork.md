@@ -2,8 +2,8 @@
 
 ## End of "CLI, Guide, And Skill"
 
-Headless Linux ARM64 deployment and the local-only `vbb maintenance` command
-family are documented in [linux-arm64-vps.md](linux-arm64-vps.md). Keep that
+Headless CLI deployment on Linux and macOS and the local-only `vbb maintenance` command
+family are documented in [cli-deployment.md](cli-deployment.md). Keep that
 guide, `vbb guide maintenance`, and the bb-cli command index aligned whenever
 maintenance flags, TTL bounds, phases, paths, or recovery behavior change.
 

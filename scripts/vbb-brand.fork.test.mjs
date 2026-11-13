@@ -46,7 +46,7 @@ void test("the updaters' pause names are the brand's, and differ from bb Local's
 
 for (const file of [
   "update-local-desktop.fork.mjs",
-  "update-local-vps.fork.mjs",
+  "update-local-cli.fork.mjs",
 ]) {
   void test(`${file} has no hard-coded official bb server port`, async () => {
     const source = await readFile(path.join(repoRoot, "scripts", file), "utf8");

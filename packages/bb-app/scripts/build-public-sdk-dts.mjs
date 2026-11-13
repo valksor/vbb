@@ -10,6 +10,10 @@ import { dts } from "rollup-plugin-dts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.resolve(here, "..");
+const runtimeDependencies = Object.keys(
+  JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"))
+    .dependencies,
+);
 const packagesRoot = path.resolve(packageRoot, "..");
 const entryPoint = path.join(packageRoot, "src/public-sdk.ts");
 const execFileAsync = promisify(execFile);
@@ -136,7 +140,11 @@ try {
     tempRoot === null ? null : await emitNativeDeclarations(tempRoot);
   const build = await rollup({
     input: declarationPath(entryPoint, declarationRoot),
-    external: [/^zod($|\/)/u],
+    external: (id) =>
+      id.startsWith("node:") ||
+      runtimeDependencies.some(
+        (dependency) => id === dependency || id.startsWith(`${dependency}/`),
+      ),
     plugins: [
       {
         name: "inline-bb-workspace",
@@ -148,7 +156,7 @@ try {
         },
       },
       dts({
-        respectExternal: false,
+        respectExternal: true,
         compilerOptions: {
           baseUrl: packagesRoot,
           paths:
