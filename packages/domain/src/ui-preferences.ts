@@ -32,7 +32,7 @@ const uiPreferenceStringListSchema = z
   .array(uiPreferenceStringSchema)
   .max(UI_PREFERENCE_LIST_MAX_LENGTH);
 const sidebarHiddenGroupsSchema = z
-  .array(uiPreferenceStringSchema.regex(/^(project|section|machine):\S+$/))
+  .array(uiPreferenceStringSchema.regex(/^(project|section|machine|space):\S+$/))
   .max(UI_PREFERENCE_LIST_MAX_LENGTH)
   .transform((value) => [...new Set(value)]);
 const composerQuickReplyTextSchema = z
@@ -145,7 +145,7 @@ export const uiPreferenceDefinitions = {
   "sidebar.hiddenGroups": defineUiPreference(
     sidebarHiddenGroupsSchema,
     [],
-    "Project, custom section, and machine groups moved into More, using project:<id>, section:<id>, or machine:<id>. Setting this list replaces the hidden groups across all sidebar organizations; reset shows every group.",
+    "Project, custom section, machine, and Space groups moved into More, using project:<id>, section:<id>, machine:<id>, or space:<id>. Setting this list replaces the hidden groups across all sidebar organizations; reset shows every group.",
   ),
   "sidebar.footerOrder": defineUiPreference(
     uiPreferenceStringListSchema,

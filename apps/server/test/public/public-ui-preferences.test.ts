@@ -150,6 +150,7 @@ describe("public ui preferences", () => {
         "project:proj_hidden",
         "section:section_review",
         "machine:host_offline",
+        "space:spc_launch",
         "project:proj_deleted",
       ];
       const saved = await putPreference(harness, key, {
@@ -201,6 +202,7 @@ describe("public ui preferences", () => {
         ["project:"],
         ["section:"],
         ["machine:"],
+        ["space:"],
         ["project: "],
         [`project:${"x".repeat(1_024)}`],
         Array.from({ length: 10_001 }, () => "project:proj_hidden"),
