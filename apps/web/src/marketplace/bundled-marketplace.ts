@@ -11,6 +11,7 @@ export const UNLISTED_BUNDLED_PLUGINS: ReadonlySet<string> = new Set([
   "environment-git-worktree",
   "environment-personal-workspace",
   "environment-project-checkout",
+  "environment-space-workspace",
   "plugin-api-tester",
   "provider-acp",
   "provider-claude-code",

@@ -30,6 +30,11 @@ import { withEnvironmentCleanupSlot } from "./cleanup-concurrency.js";
 import { ensureHostSessionReadyForWork } from "../hosts/host-lifecycle.js";
 import { foreignProjectOwnedPathRefusal } from "../threads/workspace-path-claims.js";
 import {
+  assertNotSameProviderPathClaim,
+  WaitForSameProviderPathClaimError,
+  WAITING_FOR_PATH_PROVISIONING_MESSAGE,
+} from "./path-claim-wait.fork.js";
+import {
   cancelPendingEnvironmentHook,
   isEnvironmentHookOutcomeUnknown,
   runEnvironmentHook,
@@ -580,10 +585,18 @@ async function runCreate(
           projectId: context.project.id,
         });
         if (refusal !== null) throw new Error(refusal);
-        if (!claimEnvironmentPath(deps.db, provisioning, producedPath, true))
+        if (!claimEnvironmentPath(deps.db, provisioning, producedPath, true)) {
+          assertNotSameProviderPathClaim(deps.db, {
+            hostId: context.host.id,
+            path: producedPath,
+            provisioning,
+            providerId: record.provider.id,
+            pluginId: record.pluginId,
+          });
           throw new Error(
             "Workspace path is already claimed by another provisioning.",
           );
+        }
         const declared = target.row;
         if (
           declared !== null &&
@@ -751,6 +764,12 @@ async function runCreate(
         try {
           await bindPath(producedPath);
         } catch (error) {
+          if (error instanceof WaitForSameProviderPathClaimError) {
+            mutateProvisioning(deps, provisioning, ["creating"], (row) => {
+              row.statusMessage = WAITING_FOR_PATH_PROVISIONING_MESSAGE;
+            });
+            return;
+          }
           mutateProvisioning(
             deps,
             provisioning,

@@ -33,6 +33,17 @@ Which Space a new thread gets:
   no Space. `bb thread update --space none` removes a thread from its Space.
   `bb status` prints the Space of the current thread.
 
+Threads without a project:
+
+  A thread that is in a Space and has no project uses the `space-workspace`
+  environment (`bb thread spawn --space <id> --environment-provider
+  space-workspace --environment-inputs '{"spaceId":"<id>"}'`). Its working
+  directory is
+  `<data dir>/spaces/<id>` on the thread's machine, where `<data dir>` is that
+  machine's bb data directory. All project-less threads of the Space on one
+  machine share that one directory and one environment. Removing the
+  environment never deletes the directory.
+
 What every thread in a Space receives:
 
   When a session starts, the thread's instructions gain one section with the

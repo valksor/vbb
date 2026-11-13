@@ -1068,6 +1068,21 @@ describe("PluginHostManager", () => {
     await expect(stat(paths.tempDir)).rejects.toThrow();
   });
 
+  it("exposes the daemon data directory, not the plugin data directory, as the root data dir", async () => {
+    const { dataDir, manager } = await createManagerFixture();
+    const result = await manager.call(
+      callCommand({ method: "pathsAndSignal" }),
+    );
+    const paths = result.output as {
+      dataDir: string;
+      internal_DO_NOT_USE_rootDataDir: string;
+    };
+
+    expect(paths.internal_DO_NOT_USE_rootDataDir).toBe(dataDir);
+    expect(paths.dataDir).not.toBe(dataDir);
+    expect(paths.dataDir.startsWith(`${dataDir}/plugins/`)).toBe(true);
+  });
+
   it("backpressures native watch delivery and disposes watches with the worker", async () => {
     const onSignal = vi.fn();
     const stop = vi.fn(async () => undefined);

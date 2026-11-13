@@ -91,6 +91,11 @@ export const BUILTIN_PLUGINS = [
     defaultEnabled: true,
   },
   {
+    name: "environment-space-workspace",
+    pluginId: "bb--environment-space-workspace",
+    defaultEnabled: true,
+  },
+  {
     name: "custom-instructions",
     pluginId: "custom-instructions",
     defaultEnabled: true,

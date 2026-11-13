@@ -22,7 +22,13 @@ const contract = defineRpcContract({
   },
   inspect: {
     input: z.object({ sequence: z.number().int() }).strict(),
-    output: z.object({ dataDir: z.string(), tempDir: z.string() }).strict(),
+    output: z
+      .object({
+        dataDir: z.string(),
+        tempDir: z.string(),
+        internal_DO_NOT_USE_rootDataDir: z.string(),
+      })
+      .strict(),
   },
   watch: {
     input: z.object({ rootPath: z.string() }).strict(),
@@ -154,13 +160,18 @@ describe("experimental_createHostEntryHarness", () => {
       experimental_paths: {
         dataDir: "/plugin/data",
         tempDir: "/plugin/temp",
+        internal_DO_NOT_USE_rootDataDir: "/daemon/root",
       },
       experimental_watch: watch,
     });
 
     await expect(
       harness.experimental_call("inspect", { sequence: 2 }),
-    ).resolves.toEqual({ dataDir: "/plugin/data", tempDir: "/plugin/temp" });
+    ).resolves.toEqual({
+      dataDir: "/plugin/data",
+      tempDir: "/plugin/temp",
+      internal_DO_NOT_USE_rootDataDir: "/daemon/root",
+    });
     expect(harness.experimental_getSignals()).toEqual([
       { signal: "changed", payload: { sequence: 2 } },
     ]);

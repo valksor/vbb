@@ -45,6 +45,7 @@ describe("plugin host worker lifecycle", () => {
         "generation-1",
         dataDir,
         workerTempDir,
+        join(root, "root"),
         String(disposeTimeoutMs),
       ],
       { stdio: ["ignore", "ignore", "pipe", "ipc"] },

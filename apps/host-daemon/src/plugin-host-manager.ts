@@ -470,7 +470,14 @@ export class PluginHostManager {
     try {
       child = fork(
         defaultWorkerEntryPath(),
-        [artifactPath, command.pluginId, command.generation, dataDir, tempDir],
+        [
+          artifactPath,
+          command.pluginId,
+          command.generation,
+          dataDir,
+          tempDir,
+          this.options.dataDir,
+        ],
         {
           env: sanitizeInheritedChildProcessEnv({
             env: process.env,

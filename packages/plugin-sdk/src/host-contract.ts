@@ -67,6 +67,11 @@ export interface ExperimentalHostPaths {
   readonly dataDir: string;
   /** Temporary directory scoped to this worker process. */
   readonly tempDir: string;
+  /**
+   * The daemon's own data directory, shared by every host plugin on this
+   * machine. Internal to bb's first-party plugins; do not use.
+   */
+  readonly internal_DO_NOT_USE_rootDataDir: string;
 }
 
 export type ExperimentalHostWatchChangeType = "create" | "update" | "delete";

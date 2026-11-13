@@ -377,3 +377,15 @@ kinds need their own indicator.
 **Core callers.** The thread list's unarchive action, the plugin-bound `bb.sdk.threads.unarchive`, and `bb thread unarchive`, which print progress through the same option.
 
 **Stabilization criteria.** Decide whether the progress callback belongs on every long-running SDK call and whether the deadline should be a caller option. Then run the audit, rename project-wide, and remove this entry.
+
+## `ExperimentalHostPaths.internal_DO_NOT_USE_rootDataDir` (`@get-bb/plugin-sdk/host`)
+
+Placement: after the entry "Host plugin foundation", which describes `experimental_paths`.
+
+**What it does.** `context.experimental_paths.internal_DO_NOT_USE_rootDataDir` is the absolute path of the host daemon's own data directory: the value the daemon reports as `host_daemon_sessions.data_dir`, not the plugin's `dataDir`, which lives below it at `plugins/<plugin id>/host-data`. The daemon passes it to each host worker as a process argument, so no server/daemon wire message carries it. The test harness (`experimental_createHostEntryHarness`) defaults it to `/test/data-root` and accepts an override through `experimental_paths`.
+
+**Only caller.** `plugins/environment-space-workspace`, whose host entry creates `<root>/spaces/<spaceId>`. The `internal_DO_NOT_USE_` prefix marks the member as not part of the plugin API.
+
+**Exposure.** Every host plugin can read this value, and all host plugins run as the same OS user as the daemon, so the value grants no access a host plugin lacks already. Do not treat it as a boundary.
+
+**Stabilization criteria.** Do not stabilize. Replace it with a narrower per-purpose path, for example a core-owned Space directory API, before any third-party plugin needs it. Then remove this entry and the member.

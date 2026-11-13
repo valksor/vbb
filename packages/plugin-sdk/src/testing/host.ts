@@ -1,5 +1,6 @@
 import type {
   ExperimentalHostEntry,
+  ExperimentalHostPaths,
   ExperimentalHostSignals,
   ExperimentalHostWatchListener,
   ExperimentalHostWatchOptions,
@@ -34,6 +35,7 @@ export interface ExperimentalCreateHostEntryHarnessOptions {
   readonly experimental_paths?: {
     readonly dataDir: string;
     readonly tempDir: string;
+    readonly internal_DO_NOT_USE_rootDataDir?: string;
   };
   readonly experimental_watch?: (
     options: ExperimentalHostWatchOptions,
@@ -107,9 +109,11 @@ export function experimental_createHostEntryHarness<
   const capturedSignals: Array<{ signal: string; payload: unknown }> = [];
   const watchSubscriptions = new Set<ExperimentalHostWatchSubscription>();
   const retainedWorkerLeases = new Set<ExperimentalHostWorkerLease>();
-  const paths = harnessOptions.experimental_paths ?? {
+  const paths: ExperimentalHostPaths = {
     dataDir: "/test/plugin-data",
     tempDir: "/test/plugin-temp",
+    internal_DO_NOT_USE_rootDataDir: "/test/data-root",
+    ...harnessOptions.experimental_paths,
   };
   let disposePromise: Promise<void> | null = null;
 

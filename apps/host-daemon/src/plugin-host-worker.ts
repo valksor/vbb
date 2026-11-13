@@ -107,6 +107,7 @@ interface HostContext {
   readonly experimental_paths: {
     readonly dataDir: string;
     readonly tempDir: string;
+    readonly internal_DO_NOT_USE_rootDataDir: string;
   };
   experimental_emitSignal(signal: string, payload: unknown): Promise<void>;
   experimental_watch(
@@ -359,6 +360,7 @@ const [
   generation,
   dataDir,
   tempDir,
+  rootDataDir,
   disposeTimeoutArg,
 ] = process.argv.slice(2);
 const disposeTimeoutMs =
@@ -374,6 +376,8 @@ if (
   !isAbsolute(dataDir) ||
   tempDir === undefined ||
   !isAbsolute(tempDir) ||
+  rootDataDir === undefined ||
+  !isAbsolute(rootDataDir) ||
   !Number.isSafeInteger(disposeTimeoutMs) ||
   disposeTimeoutMs <= 0
 ) {
@@ -547,7 +551,11 @@ async function handleCall(
     const result = await handler(input, {
       signal: controller.signal,
       lifecycle: { signal: lifecycleController.signal },
-      experimental_paths: { dataDir, tempDir },
+      experimental_paths: {
+        dataDir,
+        tempDir,
+        internal_DO_NOT_USE_rootDataDir: rootDataDir,
+      },
       async experimental_emitSignal(signalName, payload) {
         const signal = currentEntry.experimental_signals?.[signalName];
         if (signal === undefined) {
