@@ -411,7 +411,7 @@ describe("remembering the permission mode from a send", () => {
 });
 
 describe("permission mode defaults for new and existing threads", () => {
-  it("shows a project with no saved mode as auto for a new thread", async () => {
+  it("shows a project with no saved mode as full for a new thread", async () => {
     await withTestHarness(async (harness) => {
       const { host } = seedHostSession(harness.deps);
       const { project } = seedProjectWithSource(harness.deps, {
@@ -454,7 +454,7 @@ describe("permission mode defaults for new and existing threads", () => {
       if (start.command.type !== "thread.start") {
         throw new Error("Expected thread.start command");
       }
-      expect(start.command.options.permissionMode).toBe("auto");
+      expect(start.command.options.permissionMode).toBe("full");
     });
   });
 
@@ -483,7 +483,7 @@ describe("permission mode defaults for new and existing threads", () => {
       });
 
       expect(resolveExistingThreadPermissionMode(harness.deps, thread.id)).toBe(
-        "auto",
+        "full",
       );
     });
   });

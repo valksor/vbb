@@ -478,7 +478,7 @@ describe("public thread default routes", () => {
         options: {
           model: "gpt-provider-default",
           reasoningLevel: "medium",
-          permissionMode: "auto",
+          permissionMode: "full",
         },
       });
     });
