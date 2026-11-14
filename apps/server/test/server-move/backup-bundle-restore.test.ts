@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { listDbBackups } from "@bb/config/db-backups";
@@ -34,11 +34,24 @@ describe("migration backup bundle restore", () => {
     }
     const coldFiles = coldIds.map((id) => coldPath(source.db, id));
     source.db.$client.exec(
-      "DROP INDEX threads_space_archived_deleted_idx; ALTER TABLE threads DROP COLUMN space_id; DROP TABLE space_thread_summaries; DROP TABLE spaces;",
+      "DROP INDEX threads_space_archived_deleted_idx; ALTER TABLE threads DROP COLUMN space_id; DROP TABLE space_projects; DROP TABLE space_thread_summaries; DROP TABLE spaces;",
     );
-    source.db.$client.exec(
-      "DELETE FROM __drizzle_migrations WHERE created_at >= (SELECT MAX(created_at) FROM __drizzle_migrations WHERE created_at < (SELECT MAX(created_at) FROM __drizzle_migrations))",
+    const journal = JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          "../../../../packages/db/drizzle/meta/_journal.json",
+        ),
+        "utf8",
+      ),
+    ) as { entries: { tag: string; when: number }[] };
+    const moveAttempts = journal.entries.find(
+      (entry) => entry.tag === "0163_cold_move_attempts",
     );
+    expect(moveAttempts).toBeDefined();
+    source.db.$client
+      .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
+      .run(moveAttempts!.when);
     source.db.$client.exec(
       "ALTER TABLE cold_thread_archives DROP COLUMN move_attempts",
     );

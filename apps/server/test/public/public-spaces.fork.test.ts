@@ -1,4 +1,12 @@
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createSpace,
@@ -6,6 +14,7 @@ import {
   getSpaceById,
   getThread,
   listSpaces,
+  replaceSpaceProjects,
   markThreadDeleted,
   spaceThreadSummaries,
   threads,
@@ -22,7 +31,7 @@ import {
   deleteSpaceResponseSchema,
   threadResponseSchema,
 } from "@bb/server-contract";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { installFakeEnvironmentProvider } from "../helpers/environment-provider.js";
 import { readJson } from "../helpers/json.js";
@@ -54,7 +63,12 @@ function fromThread(threadId: string): Record<string, string> {
 
 async function createSpaceViaRoute(
   harness: TestAppHarness,
-  body: { name: string; brief?: string },
+  body: {
+    name: string;
+    brief?: string;
+    directoryRoot?: string;
+    projectIds?: string[];
+  },
 ) {
   const response = await harness.app.request(
     "/api/v1/spaces",
@@ -101,7 +115,13 @@ describe("Space routes", () => {
         directory: join(harness.config.dataDir, "spaces", created.id),
       });
       expect(created.id).toMatch(/^spc_/u);
-      expect(existsSync(created.directory)).toBe(true);
+      expect(existsSync(created.directory)).toBe(false);
+      expect(created).toMatchObject({
+        archivedAt: null,
+        directoryLocked: false,
+        directoryRoot: null,
+        projectIds: [],
+      });
 
       const list = await harness.app.request("/api/v1/spaces");
       expect(spaceSchema.array().parse(await readJson(list))).toEqual([
@@ -166,23 +186,9 @@ describe("Space routes", () => {
     });
   });
 
-  it("creates no Space row when the directory cannot be made", async () => {
+  it("creates no directory on create, also for a duplicate name", async () => {
     await withTestHarness(async (harness) => {
-      writeFileSync(join(harness.config.dataDir, "spaces"), "not a directory");
-
-      const response = await harness.app.request(
-        "/api/v1/spaces",
-        json("POST", { name: "No directory" }),
-      );
-
-      expect(response.status).toBeGreaterThanOrEqual(500);
-      expect(listSpaces(harness.db)).toEqual([]);
-    });
-  });
-
-  it("leaves no directory behind for a duplicate name", async () => {
-    await withTestHarness(async (harness) => {
-      const first = await createSpaceViaRoute(harness, { name: "Taken" });
+      await createSpaceViaRoute(harness, { name: "Taken" });
 
       const duplicate = await harness.app.request(
         "/api/v1/spaces",
@@ -190,9 +196,7 @@ describe("Space routes", () => {
       );
 
       expect(duplicate.status).toBe(409);
-      expect(readdirSync(join(harness.config.dataDir, "spaces"))).toEqual([
-        first.id,
-      ]);
+      expect(existsSync(join(harness.config.dataDir, "spaces"))).toBe(false);
     });
   });
 
@@ -424,6 +428,7 @@ describe("Space routes", () => {
         spaceId: space.id,
       });
       addSummary(harness, member.id);
+      mkdirSync(space.directory, { recursive: true });
       const notifyProject = vi.spyOn(harness.hub, "notifyProject");
       const notifyThread = vi.spyOn(harness.hub, "notifyThread");
 
@@ -1003,6 +1008,763 @@ describe("thread Space routes", () => {
           "/api/v1/threads?spaceId=spc_missing",
         );
         expect(unknown.status).toBe(404);
+      });
+    });
+  });
+});
+
+const SPACE_WORKSPACE_INPUTS = z.object({
+  spaceId: z.string().regex(/^spc_[a-z0-9]+$/u),
+  directoryRoot: z.string().nullable().optional(),
+});
+
+describe("Space directory root, allowed projects and archive", () => {
+  const scratch: string[] = [];
+
+  function scratchDir(): string {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "vbb-space-root-")));
+    scratch.push(dir);
+    return dir;
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const dir of scratch.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function patchSpace(
+    harness: TestAppHarness,
+    body: object,
+    headers: Record<string, string> = {},
+  ) {
+    return harness.app.request("/api/v1/spaces", json("PATCH", body, headers));
+  }
+
+  function seedSecondProject(harness: TestAppHarness, hostId: string, name: string) {
+    return seedProjectWithSource(harness.deps, {
+      hostId,
+      name,
+      path: `/tmp/public-spaces-${name}`,
+    }).project;
+  }
+
+  function seedPlainSpace(harness: TestAppHarness, name: string) {
+    const result = createSpace(harness.db, harness.hub, { name });
+    if (result.status !== "created") throw new Error("Expected Space");
+    return result.space;
+  }
+
+  function threadBody(projectId: string, hostId: string, extra: object) {
+    return {
+      origin: "sdk",
+      projectId,
+      providerId: "codex",
+      input: [{ type: "text", text: "Work" }],
+      environment: {
+        type: "host",
+        hostId,
+        workspace: { type: "unmanaged", path: null },
+      },
+      ...extra,
+    };
+  }
+
+  function postThread(harness: TestAppHarness, body: object) {
+    return harness.app.request("/api/v1/threads", json("POST", body));
+  }
+
+  function installSpaceWorkspace() {
+    return installFakeEnvironmentProvider({
+      id: "space-workspace",
+      pluginId: "environment-space-workspace",
+      displayName: "Space workspace",
+      requires: {
+        projectCheckout: false,
+        gitCheckout: false,
+        gitRemote: false,
+        projectless: true,
+      },
+      inputs: SPACE_WORKSPACE_INPUTS,
+      decide: () => ({ action: "wait", reason: "Preparing" }),
+    });
+  }
+
+  function composerCreate(
+    harness: TestAppHarness,
+    args: { hostId: string; inputs: unknown; spaceId: string },
+  ) {
+    ensurePersonalProject(harness.db);
+    return postThread(harness, {
+      origin: "sdk",
+      projectId: PERSONAL_PROJECT_ID,
+      providerId: "codex",
+      model: "requested-model",
+      input: [{ type: "text", text: "Work" }],
+      environment: {
+        type: "provider",
+        environmentProviderId: "space-workspace",
+        machine: { type: "existing", hostId: args.hostId },
+        inputs: args.inputs,
+      },
+      spaceId: args.spaceId,
+    });
+  }
+
+  describe("root validation", () => {
+    it("stores the real path, expands ~/ and reports the effective directory", async () => {
+      await withTestHarness(async (harness) => {
+        const root = scratchDir();
+        mkdirSync(join(root, "work"));
+        vi.stubEnv("HOME", root);
+
+        const created = await createSpaceViaRoute(harness, {
+          name: "Home",
+          directoryRoot: "~/work",
+        });
+
+        expect(created.directoryRoot).toBe(join(root, "work"));
+        expect(created.directory).toBe(
+          join(root, "work", ".bb", "spaces", created.id),
+        );
+        expect(existsSync(created.directory)).toBe(false);
+      });
+    });
+
+    it("clears the root and falls back to the data directory", async () => {
+      await withTestHarness(async (harness) => {
+        const root = scratchDir();
+        const space = await createSpaceViaRoute(harness, {
+          name: "Clear",
+          directoryRoot: root,
+        });
+
+        const response = await patchSpace(harness, {
+          id: space.id,
+          directoryRoot: null,
+        });
+
+        expect(response.status).toBe(200);
+        expect(spaceSchema.parse(await readJson(response))).toMatchObject({
+          directoryRoot: null,
+          directory: join(harness.config.dataDir, "spaces", space.id),
+        });
+      });
+    });
+
+    it("refuses a relative path, a missing directory, a file and a path inside a git work tree", async () => {
+      await withTestHarness(async (harness) => {
+        const root = scratchDir();
+        const file = join(root, "file.txt");
+        writeFileSync(file, "x");
+        mkdirSync(join(root, "repo", "sub"), { recursive: true });
+        mkdirSync(join(root, "repo", ".git"));
+        mkdirSync(join(root, "worktree", "sub"), { recursive: true });
+        writeFileSync(join(root, "worktree", ".git"), "gitdir: elsewhere");
+        const missing = join(root, "missing");
+        const cases: [string, string][] = [
+          [
+            "relative/dir",
+            "Space directory must be an absolute path or start with ~/: relative/dir",
+          ],
+          [
+            missing,
+            `Space directory does not exist on the bb server's machine: ${missing}`,
+          ],
+          [file, `Space directory is not a directory: ${file}`],
+          [
+            join(root, "repo", "sub"),
+            `Space directory is inside the git work tree ${join(root, "repo")}. Choose a directory outside any repository.`,
+          ],
+          [
+            join(root, "worktree", "sub"),
+            `Space directory is inside the git work tree ${join(root, "worktree")}. Choose a directory outside any repository.`,
+          ],
+        ];
+        for (const [directoryRoot, message] of cases) {
+          const response = await harness.app.request(
+            "/api/v1/spaces",
+            json("POST", { name: `Bad ${directoryRoot}`, directoryRoot }),
+          );
+          expect(response.status).toBe(400);
+          expect(await readJson(response)).toMatchObject({
+            code: "invalid_request",
+            message,
+          });
+        }
+        expect(listSpaces(harness.db)).toEqual([]);
+        const space = await createSpaceViaRoute(harness, { name: "Fine" });
+        const refused = await patchSpace(harness, {
+          id: space.id,
+          directoryRoot: join(root, "repo", "sub"),
+        });
+        expect(refused.status).toBe(400);
+        expect(getSpaceById(harness.db, space.id)?.directoryRoot).toBeNull();
+      });
+    });
+  });
+
+  describe("directory lock", () => {
+    it("locks on a project-less thread that is not provisioned yet and unlocks when it is deleted", async () => {
+      await withTestHarness(async (harness) => {
+        const { host } = seedHostSession(harness.deps);
+        installSpaceWorkspace();
+        const first = scratchDir();
+        const second = scratchDir();
+        const space = await createSpaceViaRoute(harness, {
+          name: "Locked",
+          directoryRoot: first,
+        });
+
+        const free = await patchSpace(harness, {
+          id: space.id,
+          directoryRoot: second,
+        });
+        expect(free.status).toBe(200);
+        expect(spaceSchema.parse(await readJson(free)).directoryLocked).toBe(false);
+        await patchSpace(harness, { id: space.id, directoryRoot: first });
+
+        const created = await composerCreate(harness, {
+          hostId: host.id,
+          inputs: { spaceId: space.id },
+          spaceId: space.id,
+        });
+        expect(created.status).toBe(201);
+        const thread = threadSchema.parse(await readJson(created));
+
+        const locked = await patchSpace(harness, {
+          id: space.id,
+          directoryRoot: second,
+        });
+        expect(locked.status).toBe(409);
+        expect(await readJson(locked)).toMatchObject({
+          code: "space_directory_in_use",
+        });
+        expect(getSpaceById(harness.db, space.id)?.directoryRoot).toBe(first);
+
+        const same = await patchSpace(harness, {
+          id: space.id,
+          directoryRoot: first,
+        });
+        expect(same.status).toBe(200);
+        const shown = await harness.app.request(`/api/v1/spaces/${space.id}`);
+        expect(
+          spaceDetailResponseSchema.parse(await readJson(shown)).directoryLocked,
+        ).toBe(true);
+
+        markThreadDeleted(harness.db, harness.hub, { threadId: thread.id });
+
+        const unlocked = await patchSpace(harness, {
+          id: space.id,
+          directoryRoot: second,
+        });
+        expect(unlocked.status).toBe(200);
+        expect(getSpaceById(harness.db, space.id)?.directoryRoot).toBe(second);
+      });
+    });
+
+    it("is not locked by threads of a project", async () => {
+      await withTestHarness(async (harness) => {
+        const { project } = seedHostProject(harness);
+        const root = scratchDir();
+        const space = await createSpaceViaRoute(harness, { name: "Projects" });
+        seedThread(harness.deps, { projectId: project.id, spaceId: space.id });
+
+        const response = await patchSpace(harness, {
+          id: space.id,
+          directoryRoot: root,
+        });
+
+        expect(response.status).toBe(200);
+      });
+    });
+
+    it("applies nothing when one field of a combined update is refused", async () => {
+      await withTestHarness(async (harness) => {
+        const { project } = seedHostProject(harness);
+        ensurePersonalProject(harness.db);
+        const first = scratchDir();
+        const second = scratchDir();
+        const space = await createSpaceViaRoute(harness, {
+          name: "Atomic",
+          directoryRoot: first,
+        });
+        seedThread(harness.deps, {
+          projectId: PERSONAL_PROJECT_ID,
+          spaceId: space.id,
+        });
+
+        const response = await patchSpace(harness, {
+          id: space.id,
+          name: "Renamed",
+          directoryRoot: second,
+          projectIds: [project.id],
+          archived: true,
+        });
+
+        expect(response.status).toBe(409);
+        expect(getSpaceById(harness.db, space.id)).toMatchObject({
+          name: "Atomic",
+          directoryRoot: first,
+          archivedAt: null,
+        });
+        const detail = await harness.app.request(`/api/v1/spaces/${space.id}`);
+        expect(
+          spaceDetailResponseSchema.parse(await readJson(detail)).projectIds,
+        ).toEqual([]);
+      });
+    });
+
+    it("does not change the root when the same request also renames to a taken name", async () => {
+      await withTestHarness(async (harness) => {
+        const root = scratchDir();
+        await createSpaceViaRoute(harness, { name: "Taken" });
+        const space = await createSpaceViaRoute(harness, { name: "Other" });
+
+        const response = await patchSpace(harness, {
+          id: space.id,
+          name: "Taken",
+          directoryRoot: root,
+        });
+
+        expect(response.status).toBe(409);
+        expect(getSpaceById(harness.db, space.id)?.directoryRoot).toBeNull();
+      });
+    });
+  });
+
+  describe("provider inputs", () => {
+    it("fills directoryRoot from the Space on a composer-shaped create, null and set", async () => {
+      await withTestHarness(async (harness) => {
+        const { host } = seedHostSession(harness.deps);
+        const provider = installSpaceWorkspace();
+        const root = scratchDir();
+        const plain = await createSpaceViaRoute(harness, { name: "Plain" });
+        const rooted = await createSpaceViaRoute(harness, {
+          name: "Rooted",
+          directoryRoot: root,
+        });
+
+        const first = await composerCreate(harness, {
+          hostId: host.id,
+          inputs: { spaceId: plain.id },
+          spaceId: plain.id,
+        });
+        expect(first.status).toBe(201);
+        expect((await provider.waitForProvision()).inputs).toEqual({
+          spaceId: plain.id,
+          directoryRoot: null,
+        });
+
+        const second = await composerCreate(harness, {
+          hostId: host.id,
+          inputs: { spaceId: rooted.id },
+          spaceId: rooted.id,
+        });
+        expect(second.status).toBe(201);
+        const contexts = [
+          await provider.waitForProvision(),
+          ...provider.contexts,
+        ];
+        expect(
+          contexts.some(
+            (context) =>
+              JSON.stringify(context.inputs) ===
+              JSON.stringify({ spaceId: rooted.id, directoryRoot: root }),
+          ),
+        ).toBe(true);
+      });
+    });
+
+    it("refuses a directoryRoot sent by the client and creates no thread", async () => {
+      await withTestHarness(async (harness) => {
+        const { host } = seedHostSession(harness.deps);
+        installSpaceWorkspace();
+        const space = await createSpaceViaRoute(harness, { name: "Sent" });
+
+        for (const directoryRoot of ["/etc", null]) {
+          const response = await composerCreate(harness, {
+            hostId: host.id,
+            inputs: { spaceId: space.id, directoryRoot },
+            spaceId: space.id,
+          });
+          expect(response.status).toBe(400);
+          expect(await readJson(response)).toMatchObject({
+            code: "invalid_request",
+            message:
+              "directoryRoot is set by the server from the Space. Do not send it.",
+          });
+        }
+        expect(harness.db.select().from(threads).all()).toEqual([]);
+      });
+    });
+  });
+
+  describe("agent callers", () => {
+    it("refuses directoryRoot, projectIds and archived from a thread and accepts them from the UI", async () => {
+      await withTestHarness(async (harness) => {
+        const { project } = seedHostProject(harness);
+        const root = scratchDir();
+        const agent = fromThread("thr_agent");
+        const space = await createSpaceViaRoute(harness, { name: "Policy" });
+
+        const refused = [
+          { id: space.id, directoryRoot: root },
+          { id: space.id, projectIds: [project.id] },
+          { id: space.id, archived: true },
+        ];
+        for (const body of refused) {
+          const response = await patchSpace(harness, body, agent);
+          expect(response.status).toBe(403);
+          expect(await readJson(response)).toMatchObject({
+            code: "space_policy_user_only",
+            message:
+              "Only the user can change a Space's directory, allowed projects, or archive state. Use Settings → Valksor → Spaces.",
+          });
+        }
+        for (const body of [
+          { name: "Agent created", directoryRoot: root },
+          { name: "Agent created", projectIds: [project.id] },
+        ]) {
+          const response = await harness.app.request(
+            "/api/v1/spaces",
+            json("POST", body, agent),
+          );
+          expect(response.status).toBe(403);
+        }
+        expect(getSpaceById(harness.db, space.id)).toMatchObject({
+          archivedAt: null,
+          directoryRoot: null,
+        });
+
+        const rename = await patchSpace(harness, { id: space.id, name: "Renamed" }, agent);
+        expect(rename.status).toBe(200);
+
+        const ui = await patchSpace(harness, {
+          id: space.id,
+          directoryRoot: root,
+          projectIds: [project.id],
+          archived: true,
+        });
+        expect(ui.status).toBe(200);
+        expect(spaceSchema.parse(await readJson(ui))).toMatchObject({
+          directoryRoot: root,
+          projectIds: [project.id],
+        });
+        const cli = await harness.app.request(
+          "/api/v1/spaces",
+          json("POST", { name: "From user CLI", projectIds: [project.id] }, {
+            [CLI_REQUEST_HEADER_NAME]: "1",
+          }),
+        );
+        expect(cli.status).toBe(201);
+      });
+    });
+  });
+
+  describe("allowed projects and archive on the routes", () => {
+    it("rejects an unknown or personal project and replaces and clears the list", async () => {
+      await withTestHarness(async (harness) => {
+        const { host, project } = seedHostProject(harness);
+        const other = seedSecondProject(harness, host.id, "Second");
+        ensurePersonalProject(harness.db);
+        const space = await createSpaceViaRoute(harness, { name: "Allowed" });
+
+        for (const id of ["proj_missing", PERSONAL_PROJECT_ID]) {
+          const response = await patchSpace(harness, {
+            id: space.id,
+            projectIds: [id],
+          });
+          expect(response.status).toBe(400);
+          expect(await readJson(response)).toMatchObject({
+            code: "invalid_request",
+            message: `Unknown project: ${id}`,
+          });
+        }
+        const created = await harness.app.request(
+          "/api/v1/spaces",
+          json("POST", { name: "Bad", projectIds: ["proj_missing"] }),
+        );
+        expect(created.status).toBe(400);
+
+        const set = await patchSpace(harness, {
+          id: space.id,
+          projectIds: [project.id, other.id],
+        });
+        expect(spaceSchema.parse(await readJson(set)).projectIds.sort()).toEqual(
+          [project.id, other.id].sort(),
+        );
+        const replaced = await patchSpace(harness, {
+          id: space.id,
+          projectIds: [other.id],
+        });
+        expect(spaceSchema.parse(await readJson(replaced)).projectIds).toEqual([
+          other.id,
+        ]);
+        const cleared = await patchSpace(harness, {
+          id: space.id,
+          projectIds: [],
+        });
+        expect(spaceSchema.parse(await readJson(cleared)).projectIds).toEqual([]);
+      });
+    });
+
+    it("lists archived Spaces and computes projectIds and directoryLocked per Space", async () => {
+      await withTestHarness(async (harness) => {
+        const { project } = seedHostProject(harness);
+        await createSpaceViaRoute(harness, {
+          name: "Kept",
+          projectIds: [project.id],
+        });
+        const archived = await createSpaceViaRoute(harness, { name: "Old" });
+        const archiveResponse = await patchSpace(harness, {
+          id: archived.id,
+          archived: true,
+        });
+        expect(spaceSchema.parse(await readJson(archiveResponse)).archivedAt).not.toBeNull();
+
+        const list = spaceSchema
+          .array()
+          .parse(await readJson(await harness.app.request("/api/v1/spaces")));
+        expect(list.map((space) => [space.name, space.projectIds, space.archivedAt === null])).toEqual([
+          ["Kept", [project.id], true],
+          ["Old", [], false],
+        ]);
+        const bootstrap = await harness.app.request("/api/v1/sidebar-bootstrap");
+        expect(
+          sidebarBootstrapResponseSchema.parse(await readJson(bootstrap)).spaces,
+        ).toEqual(list);
+
+        const unarchived = await patchSpace(harness, {
+          id: archived.id,
+          archived: false,
+        });
+        expect(spaceSchema.parse(await readJson(unarchived)).archivedAt).toBeNull();
+      });
+    });
+
+    it("notifies the sidebar for every new mutation", async () => {
+      await withTestHarness(async (harness) => {
+        const { project } = seedHostProject(harness);
+        const root = scratchDir();
+        const space = await createSpaceViaRoute(harness, { name: "Events" });
+        const notifyProject = vi.spyOn(harness.hub, "notifyProject");
+
+        for (const body of [
+          { directoryRoot: root },
+          { projectIds: [project.id] },
+          { archived: true },
+        ]) {
+          notifyProject.mockClear();
+          await patchSpace(harness, { id: space.id, ...body });
+          expect(notifyProject).toHaveBeenCalled();
+        }
+      });
+    });
+  });
+
+  describe("archive on thread create and move", () => {
+    it("refuses an explicit create into an archived Space, allows an inherited one and an unarchived one", async () => {
+      await withTestHarness(async (harness) => {
+        const { host, project } = seedHostProject(harness);
+        const space = seedPlainSpace(harness, "Archivable");
+        const parent = seedThread(harness.deps, {
+          projectId: project.id,
+          spaceId: space.id,
+        });
+        await patchSpace(harness, { id: space.id, archived: true });
+
+        const explicit = await postThread(
+          harness,
+          threadBody(project.id, host.id, { spaceId: space.id }),
+        );
+        expect(explicit.status).toBe(400);
+        expect(await readJson(explicit)).toMatchObject({
+          code: "space_archived",
+          message: "Space Archivable is archived. Unarchive it in Settings → Valksor → Spaces.",
+        });
+        expect(
+          harness.db.select().from(threads).all().filter((row) => row.id !== parent.id),
+        ).toEqual([]);
+
+        const inherited = await postThread(
+          harness,
+          threadBody(project.id, host.id, { parentThreadId: parent.id }),
+        );
+        expect(inherited.status).toBe(201);
+        expect(threadSchema.parse(await readJson(inherited)).spaceId).toBe(space.id);
+
+        await patchSpace(harness, { id: space.id, archived: false });
+        const again = await postThread(
+          harness,
+          threadBody(project.id, host.id, { spaceId: space.id }),
+        );
+        expect(again.status).toBe(201);
+      });
+    });
+
+    it("refuses a move into an archived Space and allows it after unarchive", async () => {
+      await withTestHarness(async (harness) => {
+        const { project } = seedHostProject(harness);
+        const space = seedPlainSpace(harness, "Moves");
+        const thread = seedThread(harness.deps, { projectId: project.id });
+        await patchSpace(harness, { id: space.id, archived: true });
+
+        const refused = await harness.app.request(
+          `/api/v1/threads/${thread.id}`,
+          json("PATCH", { spaceId: space.id }),
+        );
+        expect(refused.status).toBe(400);
+        expect(await readJson(refused)).toMatchObject({ code: "space_archived" });
+
+        await patchSpace(harness, { id: space.id, archived: false });
+        const allowed = await harness.app.request(
+          `/api/v1/threads/${thread.id}`,
+          json("PATCH", { spaceId: space.id }),
+        );
+        expect(allowed.status).toBe(200);
+      });
+    });
+  });
+
+  describe("allowed projects on thread create and move", () => {
+    function refusal(name: string, space: string, allowed: string) {
+      return `Project ${name} is not allowed in Space ${space}. Allowed projects: ${allowed}.`;
+    }
+
+    it("refuses a not-allowed project, allows an allowed one and a project-less thread", async () => {
+      await withTestHarness(async (harness) => {
+        const { host, project } = seedHostProject(harness);
+        const blocked = seedSecondProject(harness, host.id, "Blocked");
+        const space = seedPlainSpace(harness, "Restricted");
+        replaceSpaceProjects(harness.db, harness.hub, {
+          id: space.id,
+          projectIds: [project.id],
+        });
+        installSpaceWorkspace();
+
+        const refused = await postThread(
+          harness,
+          threadBody(blocked.id, host.id, { spaceId: space.id }),
+        );
+        expect(refused.status).toBe(400);
+        expect(await readJson(refused)).toMatchObject({
+          code: "invalid_request",
+          message: refusal("Blocked", "Restricted", project.name),
+        });
+        expect(harness.db.select().from(threads).all()).toEqual([]);
+
+        const allowed = await postThread(
+          harness,
+          threadBody(project.id, host.id, { spaceId: space.id }),
+        );
+        expect(allowed.status).toBe(201);
+
+        const projectless = await composerCreate(harness, {
+          hostId: host.id,
+          inputs: { spaceId: space.id },
+          spaceId: space.id,
+        });
+        expect(projectless.status).toBe(201);
+      });
+    });
+
+    it("allows any project when the list is empty", async () => {
+      await withTestHarness(async (harness) => {
+        const { host, project } = seedHostProject(harness);
+        const space = seedPlainSpace(harness, "Open");
+        const response = await postThread(
+          harness,
+          threadBody(project.id, host.id, { spaceId: space.id }),
+        );
+        expect(response.status).toBe(201);
+      });
+    });
+
+    it("lets an inherited child stay in its parent's project and refuses a different not-allowed project", async () => {
+      await withTestHarness(async (harness) => {
+        const { host, project } = seedHostProject(harness);
+        const allowedProject = seedSecondProject(harness, host.id, "Allowed");
+        const space = seedPlainSpace(harness, "Inherit");
+        const parent = seedThread(harness.deps, {
+          projectId: project.id,
+          spaceId: space.id,
+        });
+        replaceSpaceProjects(harness.db, harness.hub, {
+          id: space.id,
+          projectIds: [allowedProject.id],
+        });
+
+        const same = await postThread(
+          harness,
+          threadBody(project.id, host.id, { parentThreadId: parent.id }),
+        );
+        expect(same.status).toBe(201);
+        expect(threadSchema.parse(await readJson(same)).spaceId).toBe(space.id);
+
+        const other = seedSecondProject(harness, host.id, "Elsewhere");
+        const different = await postThread(
+          harness,
+          threadBody(other.id, host.id, { parentThreadId: parent.id }),
+        );
+        expect(different.status).toBe(400);
+        expect(await readJson(different)).toMatchObject({
+          message: refusal("Elsewhere", "Inherit", "Allowed"),
+        });
+
+        const explicitSame = await postThread(
+          harness,
+          threadBody(project.id, host.id, {
+            parentThreadId: parent.id,
+            spaceId: space.id,
+          }),
+        );
+        expect(explicitSame.status).toBe(400);
+      });
+    });
+
+    it("checks every family member on a move and names the child", async () => {
+      await withTestHarness(async (harness) => {
+        const { host, project } = seedHostProject(harness);
+        const allowedProject = seedSecondProject(harness, host.id, "Allowed");
+        const space = seedPlainSpace(harness, "Family");
+        replaceSpaceProjects(harness.db, harness.hub, {
+          id: space.id,
+          projectIds: [project.id],
+        });
+        const root = seedThread(harness.deps, { projectId: project.id });
+        const child = seedThread(harness.deps, {
+          projectId: allowedProject.id,
+          parentThreadId: root.id,
+        });
+
+        const refused = await harness.app.request(
+          `/api/v1/threads/${root.id}`,
+          json("PATCH", { spaceId: space.id }),
+        );
+        expect(refused.status).toBe(400);
+        expect(await readJson(refused)).toMatchObject({
+          message: `${refusal("Allowed", "Family", project.name)} (child thread ${child.id})`,
+        });
+        expect(getThread(harness.db, root.id)?.spaceId).toBeNull();
+        expect(getThread(harness.db, child.id)?.spaceId).toBeNull();
+
+        const direct = await harness.app.request(
+          `/api/v1/threads/${child.id}`,
+          json("PATCH", { spaceId: space.id }),
+        );
+        expect(direct.status).toBe(400);
+        expect(await readJson(direct)).toMatchObject({
+          message: refusal("Allowed", "Family", project.name),
+        });
+
+        const lone = seedThread(harness.deps, { projectId: project.id });
+        const allowed = await harness.app.request(
+          `/api/v1/threads/${lone.id}`,
+          json("PATCH", { spaceId: space.id }),
+        );
+        expect(allowed.status).toBe(200);
       });
     });
   });

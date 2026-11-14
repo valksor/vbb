@@ -24,7 +24,12 @@ export default async function spaceWorkspacePlugin(
       try {
         const ensured = await host.call(
           "ensureSpaceDirectory",
-          { spaceId: inputs.spaceId },
+          {
+            spaceId: inputs.spaceId,
+            ...(inputs.directoryRoot === undefined
+              ? {}
+              : { directoryRoot: inputs.directoryRoot }),
+          },
           { hostId: machine.id, signal },
         );
         return {

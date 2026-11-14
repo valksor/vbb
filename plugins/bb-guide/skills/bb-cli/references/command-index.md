@@ -386,6 +386,8 @@ Space, and `bb thread list --space <id-or-name>` filters by Space. Run
 - `bb space create`
 - `bb space show`
 - `bb space update`
+- `bb space archive`
+- `bb space unarchive`
 - `bb space delete`
 
 - `bb guide`

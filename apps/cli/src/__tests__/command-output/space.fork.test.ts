@@ -35,6 +35,10 @@ function makeSpace(overrides: Partial<Space> = {}): Space {
     brief: "",
     briefUpdatedBy: null,
     directory: "/data/spaces/spc_alpha",
+    directoryRoot: null,
+    directoryLocked: false,
+    projectIds: [],
+    archivedAt: null,
     createdAt: 1,
     updatedAt: 1,
     ...overrides,
@@ -85,6 +89,26 @@ describe("vbb space list", () => {
     expect(output).toContain("/data/spaces/spc_beta");
   });
 
+  it("hides archived Spaces unless --archived is given", async () => {
+    stubServerApi({
+      "v1.spaces.$get": vi.fn(async () => [
+        makeSpace(),
+        makeSpace({ id: "spc_old", name: "Old", archivedAt: 5 }),
+      ]),
+    });
+
+    await runCommand(["space", "list"], registerSpace);
+    expect(logs().join("\n")).not.toContain("spc_old");
+
+    vi.mocked(console.log).mockClear();
+    await runCommand(["space", "list", "--archived"], registerSpace);
+    expect(logs().join("\n")).toContain("Old (archived)");
+
+    vi.mocked(console.log).mockClear();
+    await runCommand(["space", "list", "--json"], registerSpace);
+    expect(JSON.parse(logs()[0] ?? "")).toEqual([makeSpace()]);
+  });
+
   it("prints JSON and an empty message", async () => {
     stubServerApi({ "v1.spaces.$get": vi.fn(async () => [makeSpace()]) });
     await runCommand(["space", "list", "--json"], registerSpace);
@@ -112,7 +136,56 @@ describe("vbb space create", () => {
       "Space created: spc_alpha",
       "Name: Alpha",
       "Directory: /data/spaces/spc_alpha",
+      "Allowed projects: (none: any project is allowed)",
     ]);
+  });
+
+  it("sends the directory and the allowed projects resolved by id or name", async () => {
+    const post = vi.fn(async () =>
+      makeSpace({ directoryRoot: "/work", projectIds: ["proj_1", "proj_2"] }),
+    );
+    stubServerApi({
+      "v1.projects.$get": vi.fn(async () => [
+        { id: "proj_1", name: "Payments" },
+        { id: "proj_2", name: "Web" },
+      ]),
+      "v1.spaces.$post": post,
+    });
+
+    await runCommand(
+      [
+        "space", "create", "Alpha",
+        "--directory", "/work",
+        "--project", "payments",
+        "--project", "proj_2",
+      ],
+      registerSpace,
+    );
+
+    expect(post).toHaveBeenCalledWith({
+      json: {
+        name: "Alpha",
+        directoryRoot: "/work",
+        projectIds: ["proj_1", "proj_2"],
+      },
+    });
+    expect(logs()).toContain("Allowed projects: proj_1, proj_2");
+  });
+
+  it("fails for an unknown project before calling the server", async () => {
+    const post = vi.fn(async () => makeSpace());
+    stubServerApi({
+      "v1.projects.$get": vi.fn(async () => [{ id: "proj_1", name: "Payments" }]),
+      "v1.spaces.$post": post,
+    });
+
+    await expect(
+      runCommand(
+        ["space", "create", "Alpha", "--project", "Nope"],
+        registerSpace,
+      ),
+    ).rejects.toThrow("process.exit:1");
+    expect(post).not.toHaveBeenCalled();
   });
 
   it("reads the brief from a file and omits it when none is given", async () => {
@@ -239,6 +312,30 @@ describe("vbb space show", () => {
     );
   });
 
+  it("prints the directory root, lock, allowed projects and archive state", async () => {
+    stubServerApi({
+      "v1.spaces.$get": vi.fn(async () => [makeSpace()]),
+      "v1.spaces.:id.$get": vi.fn(async () =>
+        makeDetail({
+          directoryRoot: "/work",
+          directory: "/work/.bb/spaces/spc_alpha",
+          directoryLocked: true,
+          projectIds: ["proj_1"],
+          archivedAt: Date.parse("2026-01-02T03:04:05.000Z"),
+        }),
+      ),
+    });
+
+    await runCommand(["space", "show", "spc_alpha"], registerSpace);
+
+    const output = logs();
+    expect(output).toContain("Directory root: /work");
+    expect(output).toContain("Directory: /work/.bb/spaces/spc_alpha");
+    expect(output).toContain("Directory locked: yes");
+    expect(output).toContain("Allowed projects: proj_1");
+    expect(output).toContain("Archived: 2026-01-02T03:04:05.000Z");
+  });
+
   it("prints the detail as JSON", async () => {
     stubServerApi({
       "v1.spaces.$get": vi.fn(async () => [makeSpace()]),
@@ -275,6 +372,54 @@ describe("vbb space update", () => {
     expect(logs()[0]).toBe("Space updated: Renamed (spc_alpha)");
   });
 
+  it("sends the directory, clears it, and replaces or clears the projects", async () => {
+    const patch = vi.fn(async () => makeSpace());
+    stubServerApi({
+      "v1.projects.$get": vi.fn(async () => [{ id: "proj_1", name: "Payments" }]),
+      "v1.spaces.$get": vi.fn(async () => [makeSpace()]),
+      "v1.spaces.$patch": patch,
+    });
+
+    await runCommand(
+      ["space", "update", "Alpha", "--directory", "~/work", "--project", "Payments"],
+      registerSpace,
+    );
+    await runCommand(
+      ["space", "update", "Alpha", "--clear-directory", "--clear-projects"],
+      registerSpace,
+    );
+
+    expect(patch).toHaveBeenNthCalledWith(1, {
+      json: { id: "spc_alpha", directoryRoot: "~/work", projectIds: ["proj_1"] },
+    });
+    expect(patch).toHaveBeenNthCalledWith(2, {
+      json: { id: "spc_alpha", directoryRoot: null, projectIds: [] },
+    });
+  });
+
+  it("rejects --directory with --clear-directory and --project with --clear-projects", async () => {
+    const patch = vi.fn(async () => makeSpace());
+    stubServerApi({
+      "v1.projects.$get": vi.fn(async () => [{ id: "proj_1", name: "Payments" }]),
+      "v1.spaces.$get": vi.fn(async () => [makeSpace()]),
+      "v1.spaces.$patch": patch,
+    });
+
+    await expect(
+      runCommand(
+        ["space", "update", "Alpha", "--directory", "/x", "--clear-directory"],
+        registerSpace,
+      ),
+    ).rejects.toThrow("process.exit:1");
+    await expect(
+      runCommand(
+        ["space", "update", "Alpha", "--project", "proj_1", "--clear-projects"],
+        registerSpace,
+      ),
+    ).rejects.toThrow("process.exit:1");
+    expect(patch).not.toHaveBeenCalled();
+  });
+
   it("rejects an update with no change and --brief with --brief-file", async () => {
     const patch = vi.fn(async () => makeSpace());
     stubServerApi({
@@ -294,6 +439,30 @@ describe("vbb space update", () => {
     ).rejects.toThrow("process.exit:1");
 
     expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe("vbb space archive and unarchive", () => {
+  it("sends archived true and false by resolved id", async () => {
+    const patch = vi.fn(async () => makeSpace({ archivedAt: 5 }));
+    stubServerApi({
+      "v1.spaces.$get": vi.fn(async () => [makeSpace()]),
+      "v1.spaces.$patch": patch,
+    });
+
+    await runCommand(["space", "archive", "Alpha"], registerSpace);
+    await runCommand(["space", "unarchive", "spc_alpha"], registerSpace);
+
+    expect(patch).toHaveBeenNthCalledWith(1, {
+      json: { id: "spc_alpha", archived: true },
+    });
+    expect(patch).toHaveBeenNthCalledWith(2, {
+      json: { id: "spc_alpha", archived: false },
+    });
+    expect(logs()).toEqual([
+      "Space archived: Alpha (spc_alpha)",
+      "Space unarchived: Alpha (spc_alpha)",
+    ]);
   });
 });
 

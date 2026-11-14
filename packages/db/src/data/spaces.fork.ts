@@ -1,14 +1,12 @@
+import { PERSONAL_PROJECT_ID } from "@bb/domain";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import type {
-  DbConnection,
-  DbQueryConnection,
-  DbTransaction,
-} from "../connection.js";
+import type { DbConnection, DbQueryConnection } from "../connection.js";
 import { createSpaceId } from "../ids.js";
 import type { DbNotifier } from "../notifier.js";
 import {
   events,
   projects,
+  spaceProjects,
   spaces,
   spaceThreadSummaries,
   threads,
@@ -18,8 +16,6 @@ import { notifyThreadSectionListChanged } from "./thread-sections.js";
 
 export { createSpaceId };
 
-type SpaceWriteConnection = DbConnection | DbTransaction;
-
 export type SpaceRow = typeof spaces.$inferSelect;
 
 export interface CreateSpaceInput {
@@ -27,6 +23,8 @@ export interface CreateSpaceInput {
   name: string;
   brief?: string;
   briefUpdatedBy?: string | null;
+  directoryRoot?: string | null;
+  projectIds?: string[];
 }
 
 export interface UpdateSpaceInput {
@@ -34,7 +32,30 @@ export interface UpdateSpaceInput {
   name?: string;
   brief?: string;
   briefUpdatedBy?: string | null;
+  directoryRoot?: string | null;
+  projectIds?: string[];
+  archived?: boolean;
 }
+
+export interface SetSpaceArchivedInput {
+  id: string;
+  archived: boolean;
+}
+
+export interface SetSpaceDirectoryRootInput {
+  id: string;
+  directoryRoot: string | null;
+}
+
+export interface ReplaceSpaceProjectsInput {
+  id: string;
+  projectIds: string[];
+}
+
+export type SetSpaceDirectoryRootResult =
+  | { status: "updated"; space: SpaceRow }
+  | { status: "locked" }
+  | { status: "not_found" };
 
 export interface ThreadFamilyMember {
   id: string;
@@ -54,6 +75,7 @@ export type CreateSpaceResult =
 export type UpdateSpaceResult =
   | { status: "updated"; space: SpaceRow }
   | { status: "duplicate"; space: SpaceRow }
+  | { status: "locked" }
   | { status: "not_found" };
 
 export interface DeleteSpaceResult {
@@ -112,7 +134,7 @@ export function getSpaceByName(
 }
 
 export function createSpace(
-  db: SpaceWriteConnection,
+  db: DbConnection,
   notifier: DbNotifier,
   input: CreateSpaceInput,
 ): CreateSpaceResult {
@@ -120,25 +142,43 @@ export function createSpace(
   if (!name) {
     throw new Error("Space name cannot be empty");
   }
-  const existing = getSpaceByName(db, name);
-  if (existing) {
-    return { status: "duplicate", space: existing };
-  }
-  const now = Date.now();
-  const space = db
-    .insert(spaces)
-    .values({
-      id: input.id ?? createSpaceId(),
-      name,
-      brief: input.brief ?? "",
-      briefUpdatedBy: input.briefUpdatedBy ?? null,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning()
-    .get();
-  notifyThreadSectionListChanged(notifier);
-  return { status: "created", space };
+  return db.transaction(
+    (tx): CreateSpaceResult => {
+      const existing = getSpaceByName(tx, name);
+      if (existing) {
+        return { status: "duplicate", space: existing };
+      }
+      const now = Date.now();
+      const space = tx
+        .insert(spaces)
+        .values({
+          id: input.id ?? createSpaceId(),
+          name,
+          brief: input.brief ?? "",
+          briefUpdatedBy: input.briefUpdatedBy ?? null,
+          directoryRoot: input.directoryRoot ?? null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .get();
+      const projectIds = [...new Set(input.projectIds ?? [])];
+      if (projectIds.length > 0) {
+        tx.insert(spaceProjects)
+          .values(
+            projectIds.map((projectId) => ({
+              spaceId: space.id,
+              projectId,
+              createdAt: now,
+            })),
+          )
+          .run();
+      }
+      notifyThreadSectionListChanged(notifier);
+      return { status: "created", space };
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export function updateSpace(
@@ -163,13 +203,42 @@ export function updateSpace(
           return { status: "duplicate", space: duplicate };
         }
       }
-      const set: Partial<typeof spaces.$inferInsert> = {
-        updatedAt: Date.now(),
-      };
+      if (
+        input.directoryRoot !== undefined &&
+        input.directoryRoot !== existing.directoryRoot &&
+        listLockedSpaceIds(tx, [input.id]).size > 0
+      ) {
+        return { status: "locked" };
+      }
+      const now = Date.now();
+      const set: Partial<typeof spaces.$inferInsert> = { updatedAt: now };
       if (name !== undefined) set.name = name;
       if (input.brief !== undefined) {
         set.brief = input.brief;
         set.briefUpdatedBy = input.briefUpdatedBy ?? null;
+      }
+      if (input.directoryRoot !== undefined) {
+        set.directoryRoot = input.directoryRoot;
+      }
+      if (input.archived !== undefined) {
+        set.archivedAt = input.archived ? now : null;
+      }
+      if (input.projectIds !== undefined) {
+        tx.delete(spaceProjects)
+          .where(eq(spaceProjects.spaceId, input.id))
+          .run();
+        const projectIds = [...new Set(input.projectIds)];
+        if (projectIds.length > 0) {
+          tx.insert(spaceProjects)
+            .values(
+              projectIds.map((projectId) => ({
+                spaceId: input.id,
+                projectId,
+                createdAt: now,
+              })),
+            )
+            .run();
+        }
       }
       const space = tx
         .update(spaces)
@@ -182,6 +251,84 @@ export function updateSpace(
     },
     { behavior: "immediate" },
   );
+}
+
+export function setSpaceArchived(
+  db: DbConnection,
+  notifier: DbNotifier,
+  input: SetSpaceArchivedInput,
+): SpaceRow | null {
+  const result = updateSpace(db, notifier, input);
+  return result.status === "updated" ? result.space : null;
+}
+
+export function listLockedSpaceIds(
+  db: DbQueryConnection,
+  spaceIds: string[],
+): Set<string> {
+  if (spaceIds.length === 0) {
+    return new Set();
+  }
+  const rows = db
+    .select({ spaceId: threads.spaceId })
+    .from(threads)
+    .where(
+      and(
+        inArray(threads.spaceId, spaceIds),
+        eq(threads.projectId, PERSONAL_PROJECT_ID),
+        isNull(threads.deletedAt),
+      ),
+    )
+    .groupBy(threads.spaceId)
+    .all();
+  return new Set(
+    rows.flatMap((row) => (row.spaceId === null ? [] : [row.spaceId])),
+  );
+}
+
+export function setSpaceDirectoryRoot(
+  db: DbConnection,
+  notifier: DbNotifier,
+  input: SetSpaceDirectoryRootInput,
+): SetSpaceDirectoryRootResult {
+  const result = updateSpace(db, notifier, input);
+  if (result.status === "duplicate") {
+    throw new Error("A directory root change cannot conflict on the name");
+  }
+  return result;
+}
+
+export function listSpaceProjectIds(
+  db: DbQueryConnection,
+  spaceIds: string[],
+): Map<string, string[]> {
+  const bySpace = new Map<string, string[]>();
+  if (spaceIds.length === 0) {
+    return bySpace;
+  }
+  const rows = db
+    .select({
+      spaceId: spaceProjects.spaceId,
+      projectId: spaceProjects.projectId,
+    })
+    .from(spaceProjects)
+    .where(inArray(spaceProjects.spaceId, spaceIds))
+    .orderBy(asc(spaceProjects.projectId))
+    .all();
+  for (const row of rows) {
+    const projectIds = bySpace.get(row.spaceId) ?? [];
+    projectIds.push(row.projectId);
+    bySpace.set(row.spaceId, projectIds);
+  }
+  return bySpace;
+}
+
+export function replaceSpaceProjects(
+  db: DbConnection,
+  notifier: DbNotifier,
+  input: ReplaceSpaceProjectsInput,
+): boolean {
+  return updateSpace(db, notifier, input).status === "updated";
 }
 
 export function listThreadFamily(

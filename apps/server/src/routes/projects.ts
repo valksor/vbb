@@ -11,7 +11,7 @@ import {
   deleteMachineEnvironmentVariable,
 } from "../services/machines/environment-storage.js";
 import { getGateAuthKind } from "../request-context.js";
-import { toSpaceResponse } from "../services/spaces/space-directory.fork.js";
+import { toSpaceResponses } from "../services/spaces/space-directory.fork.js";
 import {
   countProjectSources,
   findOrCreateProjectByLocalPathSource,
@@ -285,9 +285,7 @@ function buildSidebarBootstrapResponse(deps: AppDeps) {
   }
   return {
     sections: listThreadSections(deps.db),
-    spaces: listSpaces(deps.db).map((row) =>
-      toSpaceResponse(deps.config.dataDir, row),
-    ),
+    spaces: toSpaceResponses(deps, deps.config.dataDir, listSpaces(deps.db)),
     projects: buildProjectsWithThreadsResponseFromRows(
       deps,
       listPublicProjects(deps.db),

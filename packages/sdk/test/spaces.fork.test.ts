@@ -8,6 +8,10 @@ const space = {
   brief: "",
   briefUpdatedBy: null,
   directory: "/data/spaces/spc_one",
+  directoryRoot: null,
+  directoryLocked: false,
+  projectIds: [],
+  archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -69,6 +73,34 @@ describe("experimental_spaces", () => {
     await expect(requests[0]?.json()).resolves.toEqual({ name: "One", brief: "b" });
     await expect(requests[1]?.json()).resolves.toEqual({ id: "spc_one", brief: "c" });
     await expect(requests[2]?.json()).resolves.toEqual({ id: "spc_one" });
+  });
+
+  it("sends the directory root, allowed projects and archive flag unchanged", async () => {
+    const { requests, sdk } = createSdk(() => Response.json(space));
+
+    await sdk.experimental_spaces.create({
+      name: "One",
+      directoryRoot: "~/work",
+      projectIds: ["proj_1"],
+    });
+    await sdk.experimental_spaces.update({
+      id: "spc_one",
+      directoryRoot: null,
+      projectIds: [],
+      archived: true,
+    });
+
+    await expect(requests[0]?.json()).resolves.toEqual({
+      name: "One",
+      directoryRoot: "~/work",
+      projectIds: ["proj_1"],
+    });
+    await expect(requests[1]?.json()).resolves.toEqual({
+      id: "spc_one",
+      directoryRoot: null,
+      projectIds: [],
+      archived: true,
+    });
   });
 
   it("rejects a response that does not match the Space contract", async () => {

@@ -1,16 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { PERSONAL_PROJECT_ID } from "@bb/domain";
 import type { DbConnection } from "../../src/connection.js";
-import { createProject } from "../../src/data/projects.js";
+import {
+  createProject,
+  deleteProject,
+  ensurePersonalProject,
+} from "../../src/data/projects.js";
 import { upsertHost } from "../../src/data/hosts.js";
 import {
   createSpace,
   deleteSpace,
   getSpaceById,
+  listLockedSpaceIds,
+  listSpaceProjectIds,
   listSpaces,
   listSpaceThreadSummaries,
   listSpaceThreads,
+  replaceSpaceProjects,
+  setSpaceArchived,
+  setSpaceDirectoryRoot,
   updateSpace,
 } from "../../src/data/spaces.fork.js";
 import {
@@ -328,5 +337,91 @@ describe("thread spaceId", () => {
     expect(
       listThreadsWithPendingInteractionState(db, { spaceId: "spc_none" }),
     ).toEqual([]);
+  });
+});
+
+describe("Space archive, directory root and allowed projects", () => {
+  it("archives and unarchives a Space and notifies the sidebar", () => {
+    const { db } = setup();
+    const space = requireCreated(db, "Archive");
+    const notifier = recordingNotifier();
+    const notifyChanged = vi.spyOn(notifier, "notifyProject");
+
+    const archived = setSpaceArchived(db, notifier, { id: space.id, archived: true });
+    expect(archived?.archivedAt).not.toBeNull();
+    expect(notifyChanged).toHaveBeenCalled();
+    expect(
+      setSpaceArchived(db, notifier, { id: space.id, archived: false })?.archivedAt,
+    ).toBeNull();
+    expect(setSpaceArchived(db, notifier, { id: "spc_none", archived: true })).toBeNull();
+  });
+
+  it("locks the root on a live project-less thread only and unlocks when it is deleted", () => {
+    const { db, project } = setup();
+    ensurePersonalProject(db);
+    const space = requireCreated(db, "Lock");
+    const other = requireCreated(db, "Other");
+    createThread(db, noopNotifier, {
+      projectId: project.id,
+      providerId: "codex",
+      spaceId: space.id,
+    });
+    expect(listLockedSpaceIds(db, [space.id, other.id]).size).toBe(0);
+    expect(listLockedSpaceIds(db, [])).toEqual(new Set());
+
+    const projectless = createThread(db, noopNotifier, {
+      projectId: PERSONAL_PROJECT_ID,
+      providerId: "codex",
+      spaceId: space.id,
+    });
+    expect(listLockedSpaceIds(db, [space.id, other.id])).toEqual(
+      new Set([space.id]),
+    );
+    expect(
+      setSpaceDirectoryRoot(db, noopNotifier, { id: space.id, directoryRoot: "/a" }),
+    ).toEqual({ status: "locked" });
+    expect(
+      setSpaceDirectoryRoot(db, noopNotifier, { id: space.id, directoryRoot: null }),
+    ).toMatchObject({ status: "updated" });
+
+    markThreadDeleted(db, noopNotifier, { threadId: projectless.id });
+    expect(listLockedSpaceIds(db, [space.id]).size).toBe(0);
+    const set = setSpaceDirectoryRoot(db, noopNotifier, {
+      id: space.id,
+      directoryRoot: "/a",
+    });
+    expect(set.status === "updated" && set.space.directoryRoot).toBe("/a");
+    expect(
+      setSpaceDirectoryRoot(db, noopNotifier, { id: "spc_none", directoryRoot: "/a" }),
+    ).toEqual({ status: "not_found" });
+  });
+
+  it("replaces allowed projects, groups them per Space and drops a deleted project", () => {
+    const { db, project } = setup();
+    const host = upsertHost(db, noopNotifier, { name: "second-host" });
+    const second = createProject(db, noopNotifier, {
+      name: "Second",
+      source: { type: "local_path", hostId: host.id, path: "/tmp/second" },
+    }).project;
+    const first = requireCreated(db, "First");
+    const emptySpace = requireCreated(db, "Empty");
+
+    expect(
+      replaceSpaceProjects(db, noopNotifier, {
+        id: first.id,
+        projectIds: [second.id, project.id, project.id],
+      }),
+    ).toBe(true);
+    expect(listSpaceProjectIds(db, [first.id, emptySpace.id])).toEqual(
+      new Map([[first.id, [project.id, second.id].sort()]]),
+    );
+    replaceSpaceProjects(db, noopNotifier, { id: first.id, projectIds: [second.id] });
+    expect(listSpaceProjectIds(db, [first.id]).get(first.id)).toEqual([second.id]);
+    expect(
+      replaceSpaceProjects(db, noopNotifier, { id: "spc_none", projectIds: [] }),
+    ).toBe(false);
+
+    deleteProject(db, noopNotifier, second.id);
+    expect(listSpaceProjectIds(db, [first.id]).size).toBe(0);
   });
 });

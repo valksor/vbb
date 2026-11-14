@@ -34,6 +34,10 @@ const spacesMigration = FORK_ONLY_PUBLIC_MIGRATIONS.find(
   (entry) => entry.tag === "0165_spaces",
 );
 
+const directoryProjectsMigration = FORK_ONLY_PUBLIC_MIGRATIONS.find(
+  (entry) => entry.tag === "0166_spaces_directory_projects",
+);
+
 const tempDirs: string[] = [];
 const openConnections: DbConnection[] = [];
 
@@ -75,14 +79,20 @@ afterEach(() => {
 });
 
 describe("migration 0165_spaces", () => {
-  it("is registered as the newest fork-only public migration", () => {
+  it("is registered, followed by the newest fork-only public migration 0166", () => {
     expect(spacesMigration).toBeDefined();
-    expect(FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.tag).toBe("0165_spaces");
+    expect(directoryProjectsMigration).toBeDefined();
+    expect(FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.tag).toBe(
+      "0166_spaces_directory_projects",
+    );
     const journalOrder = readMigrationFiles({ migrationsFolder }).map(
       (migration) => migration.folderMillis,
     );
-    expect(journalOrder.at(-1)).toBe(spacesMigration?.createdAt);
-    expect(Math.max(...journalOrder)).toBe(spacesMigration?.createdAt);
+    expect(journalOrder.at(-1)).toBe(directoryProjectsMigration?.createdAt);
+    expect(Math.max(...journalOrder)).toBe(
+      directoryProjectsMigration?.createdAt,
+    );
+    expect(journalOrder.at(-2)).toBe(spacesMigration?.createdAt);
   });
 
   it("leaves existing thread rows with a null space_id on a database at the previous release", () => {
@@ -128,7 +138,10 @@ describe("migration 0165_spaces", () => {
     expect(tableNames(db)).toEqual(
       expect.arrayContaining(["spaces", "space_thread_summaries"]),
     );
-    expect(publicLedgerCreatedAts(db).at(-1)).toBe(spacesMigration?.createdAt);
+    expect(publicLedgerCreatedAts(db).at(-1)).toBe(
+      directoryProjectsMigration?.createdAt,
+    );
+    expect(tableNames(db)).toContain("space_projects");
     expect(db.$client.pragma("foreign_key_check")).toEqual([]);
   });
 
@@ -140,7 +153,7 @@ describe("migration 0165_spaces", () => {
     const settled = publicLedgerCreatedAts(db);
     migrate(db);
 
-    expect(settled.at(-1)).toBe(spacesMigration?.createdAt);
+    expect(settled.at(-1)).toBe(directoryProjectsMigration?.createdAt);
     expect(publicLedgerCreatedAts(db)).toEqual(settled);
     expect(tableNames(db)).toContain("spaces");
     expect(db.$client.pragma("foreign_key_check")).toEqual([]);

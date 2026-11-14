@@ -72,6 +72,11 @@ export const FORK_ONLY_PUBLIC_MIGRATIONS: readonly {
     hash: "0f4f75aea86c5ec463bcb6d74cab35eb42702a0a6904cb254247d7416041fec4",
     tag: "0165_spaces",
   },
+  {
+    createdAt: 1794677369966,
+    hash: "2ddb8f011c58b97979b8a789460278ee82407031bf93a4659543d8b2328f3c1d",
+    tag: "0166_spaces_directory_projects",
+  },
 ];
 const legacyWorkQuiesceMigrationHash =
   "f162a056f845a9e712b63f50351f0651858c5659c6c2fc05cd063f49c15ca87f";

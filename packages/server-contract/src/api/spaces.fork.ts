@@ -14,6 +14,10 @@ export const spaceSchema = z
     brief: z.string(),
     briefUpdatedBy: z.string().nullable(),
     directory: z.string(),
+    directoryRoot: z.string().nullable(),
+    directoryLocked: z.boolean(),
+    projectIds: z.array(z.string()),
+    archivedAt: z.number().nullable(),
     createdAt: z.number(),
     updatedAt: z.number(),
   })
@@ -24,6 +28,8 @@ export const createSpaceRequestSchema = z
   .object({
     name: spaceNameSchema,
     brief: spaceBriefSchema.optional(),
+    directoryRoot: z.string().min(1).optional(),
+    projectIds: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type CreateSpaceRequest = z.infer<typeof createSpaceRequestSchema>;
@@ -33,6 +39,9 @@ export const updateSpaceRequestSchema = z
     id: z.string().min(1),
     name: spaceNameSchema.optional(),
     brief: spaceBriefSchema.optional(),
+    directoryRoot: z.string().min(1).nullable().optional(),
+    projectIds: z.array(z.string().min(1)).optional(),
+    archived: z.boolean().optional(),
   })
   .strict();
 export type UpdateSpaceRequest = z.infer<typeof updateSpaceRequestSchema>;

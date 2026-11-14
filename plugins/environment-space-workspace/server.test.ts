@@ -98,6 +98,24 @@ describe("space workspace provider", () => {
     expect(other).toMatchObject({ path: SPACE_PATH });
   });
 
+  it("passes directoryRoot to the host, including null, and omits it for stored legacy inputs", async () => {
+    const f = await setup();
+    await f.provider.create({
+      ...f.context,
+      inputs: { spaceId: SPACE_ID, directoryRoot: "/work" },
+    });
+    await f.provider.create({
+      ...f.context,
+      inputs: { spaceId: SPACE_ID, directoryRoot: null },
+    });
+    await f.provider.create(f.context);
+    expect(f.calls).toEqual([
+      { hostId: HOST_ID, input: { spaceId: SPACE_ID, directoryRoot: "/work" } },
+      { hostId: HOST_ID, input: { spaceId: SPACE_ID, directoryRoot: null } },
+      { hostId: HOST_ID, input: { spaceId: SPACE_ID } },
+    ]);
+  });
+
   it("reports a host failure as a failed result", async () => {
     const { bb, harness } = createFakePluginHost({
       experimental_callHostRpc: async () => {
@@ -151,6 +169,18 @@ describe("space workspace inputs", () => {
     ]) {
       expect(spaceWorkspaceInputsSchema.safeParse(bad).success).toBe(false);
     }
+    for (const good of [
+      { spaceId: SPACE_ID, directoryRoot: "/work" },
+      { spaceId: SPACE_ID, directoryRoot: null },
+    ]) {
+      expect(spaceWorkspaceInputsSchema.safeParse(good).success).toBe(true);
+    }
+    expect(
+      spaceWorkspaceInputsSchema.safeParse({
+        spaceId: SPACE_ID,
+        directoryRoot: "",
+      }).success,
+    ).toBe(false);
     expect(SPACE_ID_PATTERN.test("spc_2345abcdef\n")).toBe(false);
   });
 });

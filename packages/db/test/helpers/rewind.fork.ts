@@ -7,6 +7,7 @@ export function rewindSpacesMigration(db: DbConnection): void {
   db.$client.pragma("foreign_keys = OFF");
   try {
     db.$client.exec(`
+      DROP TABLE IF EXISTS space_projects;
       DROP TABLE IF EXISTS space_thread_summaries;
       DROP TABLE IF EXISTS spaces;
       DROP INDEX IF EXISTS threads_space_archived_deleted_idx;

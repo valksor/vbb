@@ -7,11 +7,12 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { threads } from "./schema.js";
+import { projects, threads } from "./schema.js";
 
 export const workQuiescePhaseValues = [
   "draining",
@@ -142,10 +143,29 @@ export const spaces = sqliteTable(
     name: text("name").notNull(),
     brief: text("brief").notNull().default(""),
     briefUpdatedBy: text("brief_updated_by"),
+    archivedAt: integer("archived_at"),
+    directoryRoot: text("directory_root"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [uniqueIndex("spaces_name_idx").on(table.name)],
+);
+
+export const spaceProjects = sqliteTable(
+  "space_projects",
+  {
+    spaceId: text("space_id")
+      .notNull()
+      .references(() => spaces.id, { onDelete: "cascade" }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.spaceId, table.projectId] }),
+    index("space_projects_project_idx").on(table.projectId),
+  ],
 );
 
 export const spaceThreadSummaries = sqliteTable("space_thread_summaries", {

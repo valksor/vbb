@@ -1,4 +1,12 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { experimental_createHostEntryHarness } from "@get-bb/plugin-sdk/testing/host";
@@ -112,5 +120,145 @@ describe("space workspace host entry", () => {
       expect((failure as Error).message).toContain(spaceId);
     }
     await expect(stat(join(root, "spaces"))).rejects.toThrow();
+  });
+});
+
+describe("space workspace host entry with a directory root", () => {
+  async function createDirectoryRoot(): Promise<string> {
+    return realpath(await createRoot());
+  }
+
+  it("creates <real root>/.bb/spaces/<id> lazily and returns it", async () => {
+    const dataRoot = await createRoot();
+    const directoryRoot = await createDirectoryRoot();
+    const harness = createHarness(dataRoot);
+    await expect(stat(join(directoryRoot, ".bb"))).rejects.toThrow();
+
+    const result = await harness.experimental_call("ensureSpaceDirectory", {
+      spaceId: VALID_ID,
+      directoryRoot,
+    });
+
+    expect(result).toEqual({
+      path: join(directoryRoot, ".bb", "spaces", VALID_ID),
+    });
+    expect((await stat(result.path)).isDirectory()).toBe(true);
+    await expect(stat(join(dataRoot, "spaces"))).rejects.toThrow();
+    const again = await harness.experimental_call("ensureSpaceDirectory", {
+      spaceId: VALID_ID,
+      directoryRoot,
+    });
+    expect(again).toEqual(result);
+  });
+
+  it("returns the real path when the root is reached through a symbolic link", async () => {
+    const directoryRoot = await createDirectoryRoot();
+    const linkParent = await createDirectoryRoot();
+    const link = join(linkParent, "link");
+    await symlink(directoryRoot, link);
+    const harness = createHarness(await createRoot());
+
+    const result = await harness.experimental_call("ensureSpaceDirectory", {
+      spaceId: VALID_ID,
+      directoryRoot: link,
+    });
+
+    expect(result.path).toBe(join(directoryRoot, ".bb", "spaces", VALID_ID));
+  });
+
+  it("fails with the host-machine message when the root is missing and never falls back to the data dir", async () => {
+    const dataRoot = await createRoot();
+    const missing = join(await createDirectoryRoot(), "missing");
+    const harness = createHarness(dataRoot);
+
+    await expect(
+      harness.experimental_call("ensureSpaceDirectory", {
+        spaceId: VALID_ID,
+        directoryRoot: missing,
+      }),
+    ).rejects.toThrow(
+      `Space directory ${missing} does not exist on this machine. The directory must exist on the machine that runs the thread.`,
+    );
+    await expect(stat(join(dataRoot, "spaces"))).rejects.toThrow();
+  });
+
+  it("refuses a relative root and a root that is a file", async () => {
+    const directoryRoot = await createDirectoryRoot();
+    const file = join(directoryRoot, "file.txt");
+    await writeFile(file, "x");
+    const harness = createHarness(await createRoot());
+
+    await expect(
+      harness.experimental_call("ensureSpaceDirectory", {
+        spaceId: VALID_ID,
+        directoryRoot: "relative/root",
+      }),
+    ).rejects.toThrow("Space directory must be an absolute path: relative/root");
+    await expect(
+      harness.experimental_call("ensureSpaceDirectory", {
+        spaceId: VALID_ID,
+        directoryRoot: file,
+      }),
+    ).rejects.toThrow(`Space directory is not a directory: ${file}`);
+  });
+
+  it.each(["../x", "spc_a/../../b", "..", "spc_2345abcdef/child", "/etc"])(
+    "refuses the id %j under a root and creates nothing",
+    async (spaceId) => {
+      const directoryRoot = await createDirectoryRoot();
+      const harness = createHarness(await createRoot());
+
+      await expect(
+        harness.experimental_call("ensureSpaceDirectory", {
+          spaceId,
+          directoryRoot,
+        }),
+      ).rejects.toThrow(spaceId);
+      await expect(stat(join(directoryRoot, ".bb"))).rejects.toThrow();
+    },
+  );
+
+  it("refuses a symbolic link at <root>/.bb and at <root>/.bb/spaces", async () => {
+    const outside = await createDirectoryRoot();
+    const harness = createHarness(await createRoot());
+
+    const linkedBb = await createDirectoryRoot();
+    await symlink(outside, join(linkedBb, ".bb"));
+    await expect(
+      harness.experimental_call("ensureSpaceDirectory", {
+        spaceId: VALID_ID,
+        directoryRoot: linkedBb,
+      }),
+    ).rejects.toThrow(
+      `Space directory path contains a symbolic link: ${join(linkedBb, ".bb")}`,
+    );
+
+    const linkedSpaces = await createDirectoryRoot();
+    await mkdir(join(linkedSpaces, ".bb"));
+    await symlink(outside, join(linkedSpaces, ".bb", "spaces"));
+    await expect(
+      harness.experimental_call("ensureSpaceDirectory", {
+        spaceId: VALID_ID,
+        directoryRoot: linkedSpaces,
+      }),
+    ).rejects.toThrow("Space directory path contains a symbolic link");
+    await expect(stat(join(outside, VALID_ID))).rejects.toThrow();
+    await expect(stat(join(outside, "spaces"))).rejects.toThrow();
+  });
+
+  it("uses the data-dir path when directoryRoot is missing or null", async () => {
+    const dataRoot = await createRoot();
+    const harness = createHarness(dataRoot);
+
+    for (const input of [
+      { spaceId: VALID_ID },
+      { spaceId: VALID_ID, directoryRoot: null },
+    ]) {
+      const result = await harness.experimental_call(
+        "ensureSpaceDirectory",
+        input,
+      );
+      expect(result).toEqual({ path: join(dataRoot, "spaces", VALID_ID) });
+    }
   });
 });
