@@ -178,7 +178,13 @@ export function useNewThreadSpace({
   isProjectless,
   registeredProviders,
 }: UseNewThreadSpaceArgs): NewThreadSpaceState {
-  const sortedSpaces = useMemo(() => sortSpacesByName(spaces ?? []), [spaces]);
+  const sortedSpaces = useMemo(
+    () =>
+      sortSpacesByName(
+        (spaces ?? []).filter((candidate) => candidate.archivedAt === null),
+      ),
+    [spaces],
+  );
   const spaceId =
     space === undefined || space.value === null
       ? undefined

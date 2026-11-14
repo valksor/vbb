@@ -909,6 +909,7 @@ describe("thread action registrations", () => {
       "bb--core/parentNotifications",
       "bb--core/rename",
       "bb--core/regenerateTitle",
+      "bb--core/space",
       "fixture/move",
       "bb--core/archive",
       "bb--core/delete",

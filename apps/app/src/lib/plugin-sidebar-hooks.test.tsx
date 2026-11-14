@@ -66,6 +66,10 @@ type SidebarSpace = {
   brief: string;
   briefUpdatedBy: string | null;
   directory: string;
+  directoryRoot: string | null;
+  directoryLocked: boolean;
+  projectIds: string[];
+  archivedAt: number | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -310,6 +314,10 @@ describe("useSidebarThreads spaces", () => {
         brief: "Ship it",
         briefUpdatedBy: "thr_1",
         directory: "/data/spaces/spc_aaaaaaaaaa",
+        directoryRoot: null,
+        directoryLocked: false,
+        projectIds: [],
+        archivedAt: null,
         createdAt: 1,
         updatedAt: 2,
       },

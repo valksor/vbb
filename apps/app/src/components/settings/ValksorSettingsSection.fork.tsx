@@ -15,6 +15,7 @@ import { ColdStorageSettings } from "./ColdStorageSettings.fork";
 import { McpSettings } from "./McpSettings.fork";
 import { QuickRepliesSetting } from "./QuickRepliesSetting";
 import { getSettingsSectionRoutePath } from "./settings-sections";
+import { SpacesSettings } from "./SpacesSettings.fork";
 
 interface ValksorSettingsSectionProps {
   accessState: LocalHostDaemonAccessState;
@@ -87,6 +88,7 @@ export function ValksorSettingsSection(props: ValksorSettingsSectionProps) {
       <SettingsSection title="Composer">
         <QuickRepliesSetting />
       </SettingsSection>
+      <SpacesSettings />
       <McpSettings />
       <TerminalGroup {...props} />
       <ColdStorageSettings />

@@ -14,6 +14,7 @@ import { useIsCompactViewport } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { appToast } from "@/components/ui/app-toast";
 import { showMutationErrorToast } from "@/lib/mutation-errors";
 import { getThreadRoutePath } from "@/lib/route-paths";
+import { SPACE_THREAD_ACTION } from "./space-thread-action.fork";
 
 export function getThreadUrl(thread: PluginThreadActionTarget): string {
   return new URL(
@@ -366,6 +367,7 @@ const coreThreadActions = definePluginApp((app) => {
       },
     }),
   });
+  app.slots.experimental_threadAction(SPACE_THREAD_ACTION);
   app.slots.experimental_threadAction({
     id: "archive",
     group: GROUPS.lifecycle,

@@ -318,6 +318,10 @@ function makeSpace(id: string, name: string): Space {
     brief: "",
     briefUpdatedBy: null,
     directory: `/data/spaces/${id}`,
+    directoryRoot: null,
+    directoryLocked: false,
+    projectIds: [],
+    archivedAt: null,
     createdAt: 1,
     updatedAt: 1,
   };
@@ -523,6 +527,45 @@ describe("NewThreadComposer Space picker", () => {
     await waitFor(() => {
       expect(latestPromptBoxProps().modeConfig.spaceControl).not.toBeNull();
     });
+  });
+
+  it("hides the picker when every Space is archived", async () => {
+    mocks.spaces = [
+      { ...makeSpace(SPACE_A_ID, "Alpha"), archivedAt: 5 },
+      { ...makeSpace(SPACE_B_ID, "Beta"), archivedAt: 6 },
+    ];
+    renderComposer({ initialProjectId: PERSONAL_PROJECT_ID });
+    await waitFor(() => {
+      expect(mocks.promptBoxProps.length).toBeGreaterThan(0);
+    });
+    expect(latestPromptBoxProps().modeConfig.spaceControl).toBeNull();
+  });
+
+  it("lists only non-archived Spaces in the picker", async () => {
+    mocks.spaces = [
+      { ...makeSpace(SPACE_B_ID, "Beta"), archivedAt: 5 },
+      makeSpace(SPACE_A_ID, "Alpha"),
+    ];
+    renderComposer({ initialProjectId: PERSONAL_PROJECT_ID });
+    await waitFor(() => {
+      expect(latestPromptBoxProps().modeConfig.spaceControl).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Space: No Space" }));
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: "Alpha" })).toBeTruthy();
+    });
+    expect(screen.queryByRole("option", { name: "Beta" })).toBeNull();
+  });
+
+  it("treats a selected Space that was archived as No Space", async () => {
+    mocks.spaces = [{ ...makeSpace(SPACE_A_ID, "Alpha"), archivedAt: 5 }];
+    const submitted = renderComposer({
+      initialProjectId: PERSONAL_PROJECT_ID,
+      initialSpaceId: SPACE_A_ID,
+    });
+    await submitPrompt();
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).not.toHaveProperty("spaceId");
   });
 
   it("shows no picker for a composer that does not pass a Space", async () => {

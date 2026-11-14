@@ -6,6 +6,18 @@ export const VALKSOR_SETTINGS_SEARCH_INDEX: { valksor: SettingsSearchSection } =
       keywords: ["vbb", "fork", "valksor"],
       settings: [
         {
+          title: "Spaces",
+          keywords: [
+            "space",
+            "workspace",
+            "directory",
+            "allowed projects",
+            "routing",
+            "archive",
+            "brief",
+          ],
+        },
+        {
           title: "MCP servers",
           keywords: [
             "mcp",
