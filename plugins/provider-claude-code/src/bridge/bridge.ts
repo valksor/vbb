@@ -2359,6 +2359,15 @@ function createCanUseTool(threadIdRef: ThreadIdRef): CanUseTool {
         toolUseID: options.toolUseID,
       };
     }
+    if (
+      threadSession.attachment.sessionOptions.allowedTools?.includes(toolName)
+    ) {
+      return {
+        behavior: "allow",
+        updatedInput: input,
+        toolUseID: options.toolUseID,
+      };
+    }
 
     return forwardInteractiveRequest({
       threadId: threadIdRef.current,

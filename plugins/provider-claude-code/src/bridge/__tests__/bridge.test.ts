@@ -700,6 +700,13 @@ async function forwardAskUserQuestion({
   };
 }
 
+const WORKSPACE_AUTO_DENY_POLICY = {
+  permissionMode: "auto",
+  permissionScope: "workspace",
+  approvalReviewer: "automatic",
+  permissionEscalation: "deny",
+} satisfies RuntimePermissionPolicy;
+
 describe("bridge", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1847,13 +1854,6 @@ describe("bridge", () => {
   });
 
   describe("Bash canUseTool policy", () => {
-    const WORKSPACE_AUTO_DENY_POLICY = {
-      permissionMode: "auto",
-      permissionScope: "workspace",
-      approvalReviewer: "automatic",
-      permissionEscalation: "deny",
-    } satisfies RuntimePermissionPolicy;
-
     const policyCases = [
       {
         id: "workspace-sandbox-deny",
@@ -1961,6 +1961,225 @@ describe("bridge", () => {
       } finally {
         bridge.restore();
       }
+    });
+  });
+
+  describe("bb bridge tool allowance in canUseTool", () => {
+    const probeTool = (name: string) => ({
+      name,
+      description: "Probe tool",
+      inputSchema: { type: "object", properties: {} },
+    });
+
+    async function startToolThread(args: {
+      bridge: BridgeJsonRpcTestHarness;
+      queries: ControlledClaudeQuery[];
+      threadId: string;
+      toolName: string;
+      plan: boolean;
+      policy?: RuntimePermissionPolicy;
+    }): Promise<void> {
+      const providerOptions = { workflowsEnabled: false };
+      args.bridge.sendRequest(1, "thread/start", {
+        threadId: args.threadId,
+        cwd: "/tmp/worktree",
+        instructionMode: "append",
+        options: args.policy
+          ? { ...args.policy, instructions: "test", providerOptions }
+          : canonicalOptions({}),
+        dynamicTools: [probeTool(args.toolName)],
+      });
+      await args.bridge.waitForResponse(1);
+      if (!args.plan) {
+        return;
+      }
+      const planProviderOptions = {
+        ...providerOptions,
+        claudeCodePermissionMode: "plan",
+      };
+      const turnParams = canonicalTurnParams({
+        threadId: args.threadId,
+        input: planCommandInput("probe"),
+        providerOptions: planProviderOptions,
+      });
+      args.bridge.sendRequest(2, "turn/start", {
+        ...turnParams,
+        ...(args.policy
+          ? {
+              options: {
+                ...args.policy,
+                instructions: "test",
+                providerOptions: planProviderOptions,
+              },
+            }
+          : {}),
+      });
+      await readNextPromptText(getLatestQueryCall());
+      await args.bridge.waitForResponse(2);
+      expect(args.queries[0]?.setPermissionMode).toHaveBeenCalledWith("plan");
+    }
+
+    function callTool(
+      toolName: string,
+      input: Record<string, unknown>,
+      toolUseID: string,
+    ) {
+      return getLastCanUseTool()(toolName, input, {
+        requestId: "control-request",
+        signal: new AbortController().signal,
+        toolUseID,
+      });
+    }
+
+    async function expectForwardedApproval(args: {
+      bridge: BridgeJsonRpcTestHarness;
+      resultPromise: ReturnType<typeof callTool>;
+      toolUseID: string;
+    }): Promise<void> {
+      const approvalRequest = await waitForBridgeRequest(
+        args.bridge,
+        (message) => isApprovalInteraction(message),
+      );
+      if (approvalRequest?.id === undefined) {
+        throw new Error("Expected forwarded approval request");
+      }
+      expect(approvalRequest.params).toMatchObject({
+        payload: {
+          kind: "approval",
+          subject: expect.objectContaining({ itemId: args.toolUseID }),
+        },
+      });
+      handleLine(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: approvalRequest.id,
+          result: { decision: "deny", grantedPermissions: null },
+        }),
+      );
+      await expect(args.resultPromise).resolves.toMatchObject({
+        behavior: "deny",
+        toolUseID: args.toolUseID,
+      });
+    }
+
+    async function withToolThread(
+      args: {
+        toolName: string;
+        plan: boolean;
+        policy?: RuntimePermissionPolicy;
+      },
+      run: (context: { bridge: BridgeJsonRpcTestHarness }) => Promise<void>,
+    ): Promise<void> {
+      const bridge = createBridgeJsonRpcTestHarness(handleLine);
+      const queries: ControlledClaudeQuery[] = [];
+      queryMock.mockImplementation(() => {
+        const query = createControlledClaudeQuery();
+        queries.push(query);
+        return query;
+      });
+      const threadId = "thread-bridge-tool-allowance";
+      try {
+        await startToolThread({ ...args, bridge, queries, threadId });
+        await run({ bridge });
+        await stopBridgeThread({ bridge, queries, threadId });
+      } finally {
+        bridge.restore();
+      }
+    }
+
+    it.each([
+      { name: "plan mode", plan: true },
+      { name: "default mode", plan: false },
+    ])(
+      "allows a registered bridge tool without forwarding an approval in $name",
+      async ({ plan }) => {
+        await withToolThread(
+          { toolName: "probe_tool", plan },
+          async ({ bridge }) => {
+            const resultPromise = callTool(
+              "mcp__bb-bridge__probe_tool",
+              {},
+              "tool-bridge-allow",
+            );
+            await bridge.flushWork();
+            expect(bridge.messages.some(isApprovalInteraction)).toBe(false);
+            await expect(resultPromise).resolves.toMatchObject({
+              behavior: "allow",
+              toolUseID: "tool-bridge-allow",
+            });
+          },
+        );
+      },
+    );
+
+    it("forwards an approval for a bridge tool that was not registered", async () => {
+      await withToolThread(
+        { toolName: "tool_a", plan: true },
+        async ({ bridge }) => {
+          const resultPromise = callTool(
+            "mcp__bb-bridge__tool_b",
+            {},
+            "tool-bridge-unregistered",
+          );
+          await expectForwardedApproval({
+            bridge,
+            resultPromise,
+            toolUseID: "tool-bridge-unregistered",
+          });
+        },
+      );
+    });
+
+    it.each([
+      {
+        name: "a tool from another MCP server with the same name",
+        toolName: "mcp__other__probe_tool",
+        input: {},
+      },
+      {
+        name: "a built-in tool",
+        toolName: "Write",
+        input: { file_path: "/tmp/worktree/probe.txt", content: "probe" },
+      },
+    ])("forwards an approval for $name", async (testCase) => {
+      await withToolThread(
+        { toolName: "probe_tool", plan: true },
+        async ({ bridge }) => {
+          const resultPromise = callTool(
+            testCase.toolName,
+            testCase.input,
+            "tool-not-allowed",
+          );
+          await expectForwardedApproval({
+            bridge,
+            resultPromise,
+            toolUseID: "tool-not-allowed",
+          });
+        },
+      );
+    });
+
+    it("keeps denying a bridge tool when the escalation policy auto-denies", async () => {
+      await withToolThread(
+        {
+          toolName: "probe_tool",
+          plan: true,
+          policy: WORKSPACE_AUTO_DENY_POLICY,
+        },
+        async ({ bridge }) => {
+          const resultPromise = callTool(
+            "mcp__bb-bridge__probe_tool",
+            {},
+            "tool-bridge-deny",
+          );
+          await bridge.flushWork();
+          expect(bridge.messages.some(isApprovalInteraction)).toBe(false);
+          await expect(resultPromise).resolves.toMatchObject({
+            behavior: "deny",
+            toolUseID: "tool-bridge-deny",
+          });
+        },
+      );
     });
   });
 
