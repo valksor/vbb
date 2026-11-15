@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { promptAreaMocks as mocks } from "@/test/thread-detail-prompt-area-harness";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type {
   PendingInteraction,
   ThreadQueuedMessage,
@@ -127,38 +128,40 @@ function buildPromptArea({
   pendingInteractions = [],
 }: RenderPromptAreaArgs) {
   return (
-    <PluginComposerHostScopeProvider>
-      <ShellProbe />
-      <PublishedHostDraftProbe />
-      <ThreadDetailPromptArea
-        activeBackgroundCommands={[]}
-        activePromptMode={null}
-        activeWorkflows={[]}
-        childThreadsSection={null}
-        composerFocusRequestKey={0}
-        composerId="thread-detail-follow-up-composer"
-        isPrimaryComposer
-        permissionPolicy="editable"
-        canRestoreEnvironment={false}
-        environmentGoneStatus={null}
-        providerCommands={null}
-        sessionOptions={null}
-        modelFallback={null}
-        parentThreadSection={null}
-        pendingInteractions={pendingInteractions}
-        queuedMessageCount={0}
-        pendingTodos={null}
-        projectId={PROJECT_ID}
-        contextEnvironmentId={null}
-        resolveMentionLink={() => null}
-        sendMessage={{
-          isPending: false,
-          mutateAsync: mocks.sendMessageMutateAsync,
-        }}
-        steerActiveThreadOnEnter={false}
-        thread={thread}
-      />
-    </PluginComposerHostScopeProvider>
+    <QueryClientProvider client={testQueryClient}>
+      <PluginComposerHostScopeProvider>
+        <ShellProbe />
+        <PublishedHostDraftProbe />
+        <ThreadDetailPromptArea
+          activeBackgroundCommands={[]}
+          activePromptMode={null}
+          activeWorkflows={[]}
+          childThreadsSection={null}
+          composerFocusRequestKey={0}
+          composerId="thread-detail-follow-up-composer"
+          isPrimaryComposer
+          permissionPolicy="editable"
+          canRestoreEnvironment={false}
+          environmentGoneStatus={null}
+          providerCommands={null}
+          sessionOptions={null}
+          modelFallback={null}
+          parentThreadSection={null}
+          pendingInteractions={pendingInteractions}
+          queuedMessageCount={0}
+          pendingTodos={null}
+          projectId={PROJECT_ID}
+          contextEnvironmentId={null}
+          resolveMentionLink={() => null}
+          sendMessage={{
+            isPending: false,
+            mutateAsync: mocks.sendMessageMutateAsync,
+          }}
+          steerActiveThreadOnEnter={false}
+          thread={thread}
+        />
+      </PluginComposerHostScopeProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -174,12 +177,16 @@ function getBottomComposerInput(): HTMLInputElement {
 
 let threadCounter = 0;
 let threadId = "";
+let testQueryClient: QueryClient;
 
 await LazyQueuedMessagesList.preload();
 
 beforeEach(() => {
   threadCounter += 1;
   threadId = `thr_keystrokes_${threadCounter}`;
+  testQueryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   mocks.queuedMessages = [];
   mocks.sendMessageMutateAsync.mockResolvedValue(undefined);
   mocks.updateQueuedMessageMutateAsync.mockResolvedValue(undefined);
