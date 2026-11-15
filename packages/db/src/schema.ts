@@ -175,6 +175,9 @@ export const projects = sqliteTable(
     name: text("name").notNull(),
     gitRemoteUrl: text("git_remote_url"),
     sortKey: text("sort_key").notNull().default("V"),
+    autoDecide: integer("auto_decide", { mode: "boolean" })
+      .notNull()
+      .default(true),
     deletedAt: integer("deleted_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),

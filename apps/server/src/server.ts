@@ -917,7 +917,7 @@ export function createApp(
     notifyCatalogChanged: () => deps.hub.notifySystem(["plugins-changed"]),
     warn: (message) => deps.logger.warn(message),
   });
-  registerProjectRoutes(publicApi, deps);
+  registerProjectRoutes(publicApi, deps, pluginService);
   registerSpendRoutes(publicApi, deps);
   registerColdStorageRoutes(publicApi, deps);
   registerMcpConfigRoutes(publicApi, deps);

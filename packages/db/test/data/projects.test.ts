@@ -98,6 +98,28 @@ describe("projects", () => {
     expect(notified).toEqual([project.id]);
   });
 
+  it("creates projects with auto-decide on and toggles it without touching the name", () => {
+    const { db, host } = setup();
+    const { project } = createProject(db, noopNotifier, {
+      name: "decide",
+      source: { type: "local_path", hostId: host.id, path: "/tmp/decide" },
+    });
+    expect(project.autoDecide).toBe(true);
+    expect(ensurePersonalProject(db).autoDecide).toBe(true);
+
+    expect(
+      updateProject(db, noopNotifier, project.id, { autoDecide: false }),
+    ).toMatchObject({ autoDecide: false, name: "decide" });
+    expect(getProject(db, project.id)?.autoDecide).toBe(false);
+    expect(
+      updateProject(db, noopNotifier, project.id, { name: "renamed" }),
+    ).toMatchObject({ autoDecide: false, name: "renamed" });
+    expect(
+      updateProject(db, noopNotifier, project.id, { autoDecide: true }),
+    ).toMatchObject({ autoDecide: true, name: "renamed" });
+    expect(getProject(db, project.id)?.autoDecide).toBe(true);
+  });
+
   it("sets a git remote anchor only while it is missing", () => {
     const { db, host } = setup();
     const { project } = createProject(db, noopNotifier, {

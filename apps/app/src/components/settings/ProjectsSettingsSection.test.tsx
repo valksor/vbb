@@ -6,12 +6,14 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { Host } from "@bb/domain";
 import { makeHost } from "@bb/test-helpers/domain-fixtures";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sdk } from "@/lib/sdk";
+import { resetSidebarBootstrapCacheForTest } from "@/lib/sidebar-bootstrap-cache";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { makeSystemConfig } from "@/test/fixtures/system-config";
 import {
@@ -67,7 +69,10 @@ interface SidebarProjectFixture {
   gitRemoteUrl: string | null;
   hostIds: string[];
   threadCount: number;
+  autoDecide?: boolean;
 }
+
+const serverState = { personalAutoDecide: true };
 
 function stubSidebarBootstrapFetch(
   projects: SidebarProjectFixture[],
@@ -85,6 +90,7 @@ function stubSidebarBootstrapFetch(
               kind: "standard",
               name: project.name,
               gitRemoteUrl: project.gitRemoteUrl,
+              autoDecide: project.autoDecide ?? true,
               createdAt: NOW,
               updatedAt: NOW,
               sources: project.hostIds.map((hostId, index) => ({
@@ -108,6 +114,7 @@ function stubSidebarBootstrapFetch(
               kind: "personal",
               name: "Personal",
               gitRemoteUrl: null,
+              autoDecide: serverState.personalAutoDecide,
               createdAt: NOW,
               updatedAt: NOW,
               sources: [],
@@ -163,6 +170,9 @@ async function openProjectMenu(projectName: string): Promise<void> {
 }
 
 beforeEach(() => {
+  serverState.personalAutoDecide = true;
+  resetSidebarBootstrapCacheForTest();
+  localStorage.clear();
   vi.mocked(sdk.system.config).mockResolvedValue(
     makeSystemConfig({
       primaryHostId: "host_primary",
@@ -280,7 +290,9 @@ describe("ProjectsSettingsSection", () => {
     expect(screen.getByText("No git remote")).toBeDefined();
     expect(screen.getByText("Not set up on any machine")).toBeDefined();
     expect(screen.getByText("needs setup")).toBeDefined();
-    expect(screen.queryByText("Personal")).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Open Personal settings" }),
+    ).toBeNull();
     expect(
       screen
         .getByRole("link", { name: "Open bb settings" })
@@ -333,6 +345,7 @@ describe("ProjectsSettingsSection", () => {
       kind: "standard",
       name: "bb-next",
       gitRemoteUrl: null,
+      autoDecide: true,
       createdAt: NOW,
       updatedAt: NOW,
       sources: [],
@@ -351,6 +364,81 @@ describe("ProjectsSettingsSection", () => {
         projectId: "proj_bb",
         name: "bb-next",
       }),
+    );
+  });
+
+  it("shows a fixed Personal row whose auto-decide switch reflects the value and sends the update", async () => {
+    serverState.personalAutoDecide = false;
+    stubSidebarBootstrapFetch(projects);
+    vi.mocked(sdk.projects.update).mockImplementation(async () => {
+      serverState.personalAutoDecide = true;
+      return {
+        id: "proj_personal",
+        kind: "personal",
+        name: "Personal",
+        gitRemoteUrl: null,
+        autoDecide: true,
+        createdAt: NOW,
+        updatedAt: NOW,
+        sources: [],
+      };
+    });
+
+    renderSection();
+    const row = await screen.findByTestId("personal-project-row");
+    expect(row.textContent).toContain("Personal");
+    expect(row.textContent).toContain("Auto-decide questions");
+    expect(row.querySelector("[data-footer-setting]")).toBeNull();
+    expect(
+      within(row).queryByRole("button", { name: /actions|Reorder/u }),
+    ).toBeNull();
+    const toggle = within(row).getByRole("switch", {
+      name: "Auto-decide questions",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(sdk.projects.update).toHaveBeenCalledWith({
+        projectId: "proj_personal",
+        autoDecide: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("personal-project-row"))
+          .getByRole("switch", { name: "Auto-decide questions" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+  });
+
+  it("keeps the Personal row when there are no other projects and leaves the switch on after a refused update", async () => {
+    stubSidebarBootstrapFetch([]);
+    vi.mocked(sdk.projects.update).mockRejectedValue(new Error("refused"));
+
+    renderSection();
+    const row = await screen.findByTestId("personal-project-row");
+    const toggle = within(row).getByRole("switch", {
+      name: "Auto-decide questions",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(sdk.projects.update).toHaveBeenCalledWith({
+        projectId: "proj_personal",
+        autoDecide: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("personal-project-row"))
+          .getByRole("switch", { name: "Auto-decide questions" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
     );
   });
 

@@ -10,7 +10,11 @@ import {
   setMachineEnvironmentVariable,
   deleteMachineEnvironmentVariable,
 } from "../services/machines/environment-storage.js";
-import { getGateAuthKind } from "../request-context.js";
+import {
+  getGateAuthKind,
+  resolveRequestSource,
+  type ResolvePluginRpcCaller,
+} from "../request-context.js";
 import { toSpaceResponses } from "../services/spaces/space-directory.fork.js";
 import {
   countProjectSources,
@@ -122,6 +126,7 @@ function toProjectResponseProjectFields(
     kind: project.kind,
     name: project.name,
     gitRemoteUrl: project.gitRemoteUrl,
+    autoDecide: project.autoDecide,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
   };
@@ -355,7 +360,11 @@ async function inspectProjectGitRemoteBestEffort(
   }
 }
 
-export function registerProjectRoutes(app: Hono, deps: AppDeps): void {
+export function registerProjectRoutes(
+  app: Hono,
+  deps: AppDeps,
+  plugins: { resolveRpcCaller: ResolvePluginRpcCaller },
+): void {
   const { get, post, put, patch, del } = typedRoutes<PublicApiSchema>(app, {
     onValidationError: (msg) => new ApiError(400, "invalid_request", msg),
   });
@@ -509,17 +518,29 @@ export function registerProjectRoutes(app: Hono, deps: AppDeps): void {
   });
 
   patch(routes.update, async (context, payload) => {
-    requirePublicStandardProject(deps.db, context.req.param("id"));
-    const project = updateProject(
-      deps.db,
-      deps.hub,
-      context.req.param("id"),
-      payload,
-    );
+    const projectId = context.req.param("id");
+    const source = resolveRequestSource(context, plugins.resolveRpcCaller);
+    if (
+      source.kind === "cli" &&
+      source.callerThreadId !== null &&
+      payload.autoDecide !== undefined
+    ) {
+      throw new ApiError(
+        403,
+        "project_auto_decide_user_only",
+        "Only the user can change auto-decide. Use Settings → Projects.",
+      );
+    }
+    if (payload.name !== undefined) {
+      requirePublicStandardProject(deps.db, projectId);
+    } else {
+      requirePublicProject(deps.db, projectId);
+    }
+    const project = updateProject(deps.db, deps.hub, projectId, payload);
     if (!project) {
       throw new ApiError(404, "project_not_found", "Project not found");
     }
-    return context.json(buildProjectResponses(deps, project.id)[0]);
+    return context.json(buildProjectResponsesFromRows(deps, [project])[0]);
   });
 
   patch(routes.reorder, async (context, payload) => {

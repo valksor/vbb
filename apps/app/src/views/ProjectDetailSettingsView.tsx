@@ -31,6 +31,11 @@ import {
   type ProjectSourceDeleteDialogTarget,
 } from "@/components/dialogs/ProjectSourceDeleteDialog";
 import { MachineStatusDot } from "@/components/machines/MachineStatusDot";
+import {
+  AUTO_DECIDE_DESCRIPTION,
+  AUTO_DECIDE_LABEL,
+  ProjectAutoDecideSwitch,
+} from "@/components/settings/ProjectAutoDecideSwitch";
 import { formatGitRemote } from "@/components/settings/ProjectsSettingsSection";
 import { pluralize } from "@/lib/pluralize";
 import { PageShell } from "@/components/ui/page-shell.js";
@@ -40,6 +45,7 @@ import {
   SettingsRow,
   SettingsRowList,
   SettingsSection,
+  SettingsWithControl,
 } from "@/components/ui/settings-section";
 import {
   useAddLocalProjectSource,
@@ -493,6 +499,18 @@ export function ProjectDetailSettingsView() {
               </SettingsDetailRow>
             </SettingsRowList>
           )}
+        </SettingsSection>
+
+        <SettingsSection title="Questions">
+          <SettingsWithControl
+            label={AUTO_DECIDE_LABEL}
+            description={AUTO_DECIDE_DESCRIPTION}
+          >
+            <ProjectAutoDecideSwitch
+              projectId={project.id}
+              checked={project.autoDecide}
+            />
+          </SettingsWithControl>
         </SettingsSection>
 
         <SettingsSection title="Project information">

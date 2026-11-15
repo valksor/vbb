@@ -34,7 +34,7 @@ describe("migration backup bundle restore", () => {
     }
     const coldFiles = coldIds.map((id) => coldPath(source.db, id));
     source.db.$client.exec(
-      "DROP INDEX threads_space_archived_deleted_idx; ALTER TABLE threads DROP COLUMN space_id; DROP TABLE space_projects; DROP TABLE space_thread_summaries; DROP TABLE spaces;",
+      "ALTER TABLE projects DROP COLUMN auto_decide; DROP INDEX threads_space_archived_deleted_idx; ALTER TABLE threads DROP COLUMN space_id; DROP TABLE space_projects; DROP TABLE space_thread_summaries; DROP TABLE spaces;",
     );
     const journal = JSON.parse(
       readFileSync(

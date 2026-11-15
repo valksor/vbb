@@ -781,4 +781,121 @@ describe("bb project command output", () => {
       }),
     );
   });
+
+  describe("auto-decide", () => {
+    const projectBody = (autoDecide: boolean) => ({
+      id: "proj-1",
+      kind: "standard",
+      name: "Alpha",
+      gitRemoteUrl: null,
+      autoDecide,
+      createdAt: 1,
+      updatedAt: 2,
+      sources: [],
+    });
+
+    it("bb project update --auto-decide off sends only autoDecide and prints the state", async () => {
+      const patch = vi.fn(async () => projectBody(false));
+      stubServerApi({ "v1.projects.:id.$patch": patch });
+
+      await runCommand(
+        ["project", "update", "proj-1", "--auto-decide", "off"],
+        register,
+      );
+
+      expect(patch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          json: { autoDecide: false },
+          param: { id: "proj-1" },
+        }),
+      );
+      const lines = collectLogLines(vi.mocked(console.log));
+      expect(lines).toContain("Project proj-1 updated");
+      expect(lines).toContain("  Auto-decide: off");
+    });
+
+    it("bb project update --auto-decide on sends true and --name alone sends no autoDecide", async () => {
+      const patch = vi.fn(async () => projectBody(true));
+      stubServerApi({ "v1.projects.:id.$patch": patch });
+
+      await runCommand(
+        ["project", "update", "proj-1", "--auto-decide", "on"],
+        register,
+      );
+      await runCommand(["project", "update", "proj-1", "--name", "Beta"], register);
+
+      expect(patch).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ json: { autoDecide: true } }),
+      );
+      expect(patch).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ json: { name: "Beta" } }),
+      );
+      expect(collectLogLines(vi.mocked(console.log))).toContain(
+        "  Auto-decide: on",
+      );
+    });
+
+    it("bb project update sends both fields when both flags are given", async () => {
+      const patch = vi.fn(async () => projectBody(false));
+      stubServerApi({ "v1.projects.:id.$patch": patch });
+
+      await runCommand(
+        ["project", "update", "proj-1", "--name", "Beta", "--auto-decide", "off"],
+        register,
+      );
+
+      expect(patch).toHaveBeenCalledWith(
+        expect.objectContaining({ json: { autoDecide: false, name: "Beta" } }),
+      );
+    });
+
+    it("bb project update rejects a value other than on or off before any request", async () => {
+      const patch = vi.fn(async () => projectBody(true));
+      stubServerApi({ "v1.projects.:id.$patch": patch });
+
+      await expect(
+        runCommand(
+          ["project", "update", "proj-1", "--auto-decide", "maybe"],
+          register,
+        ),
+      ).rejects.toThrow("process.exit:1");
+
+      expect(console.error).toHaveBeenCalledWith(
+        'Error: --auto-decide must be on|off, got "maybe".',
+      );
+      expect(patch).not.toHaveBeenCalled();
+    });
+
+    it("bb project update without flags names both options", async () => {
+      const patch = vi.fn(async () => projectBody(true));
+      stubServerApi({ "v1.projects.:id.$patch": patch });
+
+      await expect(
+        runCommand(["project", "update", "proj-1"], register),
+      ).rejects.toThrow("process.exit:1");
+
+      expect(console.error).toHaveBeenCalledWith(
+        "Error: No changes requested. Provide --name or --auto-decide.",
+      );
+      expect(patch).not.toHaveBeenCalled();
+    });
+
+    it("bb project show prints the auto-decide line and --json carries the field", async () => {
+      const get = vi.fn(async () => projectBody(false));
+      stubServerApi({ "v1.projects.:id.$get": get });
+
+      await runCommand(["project", "show", "proj-1"], register);
+      expect(collectLogLines(vi.mocked(console.log))).toContain(
+        "  Auto-decide: off",
+      );
+
+      vi.mocked(console.log).mockClear();
+      await runCommand(["project", "show", "proj-1", "--json"], register);
+      const payloads = collectLogPayloads(vi.mocked(console.log));
+      expect(payloads).toHaveLength(1);
+      expect(JSON.parse(payloads[0] ?? "")).toEqual(projectBody(false));
+    });
+  });
 });

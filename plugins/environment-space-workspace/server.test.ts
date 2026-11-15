@@ -27,6 +27,7 @@ const PERSONAL_PROJECT: Project = {
   kind: "personal",
   name: "Personal",
   gitRemoteUrl: null,
+  autoDecide: true,
   createdAt: 1,
   updatedAt: 1,
 };

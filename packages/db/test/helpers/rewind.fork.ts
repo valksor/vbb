@@ -3,7 +3,17 @@ import { publicSuffixIdentities } from "../fixtures/fork-history.fork.js";
 
 const FIRST_FORK_MIGRATION_WHEN = publicSuffixIdentities()[0]!.createdAt;
 
+export function rewindAutoDecideMigration(db: DbConnection): void {
+  const columns = db.$client
+    .prepare<[], { name: string }>("PRAGMA table_info(projects)")
+    .all();
+  if (columns.some((entry) => entry.name === "auto_decide")) {
+    db.$client.exec("ALTER TABLE projects DROP COLUMN auto_decide");
+  }
+}
+
 export function rewindSpacesMigration(db: DbConnection): void {
+  rewindAutoDecideMigration(db);
   db.$client.pragma("foreign_keys = OFF");
   try {
     db.$client.exec(`

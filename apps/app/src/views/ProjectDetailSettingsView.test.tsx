@@ -12,6 +12,7 @@ import { makeHost } from "@bb/test-helpers/domain-fixtures";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sdk } from "@/lib/sdk";
+import { resetSidebarBootstrapCacheForTest } from "@/lib/sidebar-bootstrap-cache";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { makeSystemConfig } from "@/test/fixtures/system-config";
 import { SETTINGS_PROJECT_ROUTE_PATH } from "@/lib/route-paths";
@@ -70,6 +71,8 @@ interface SourceFixture {
   path: string;
 }
 
+const serverState = { autoDecide: true };
+
 function stubSidebarBootstrapFetch(
   sources: SourceFixture[],
   options: { status?: number; projectId?: string } = {},
@@ -88,6 +91,7 @@ function stubSidebarBootstrapFetch(
                 kind: "standard",
                 name: "bb",
                 gitRemoteUrl: "git@github.com:get-bb/bb.git",
+                autoDecide: serverState.autoDecide,
                 createdAt: NOW - 86_400_000,
                 updatedAt: NOW,
                 sources: sources.map((source, index) => ({
@@ -109,6 +113,7 @@ function stubSidebarBootstrapFetch(
               kind: "personal",
               name: "Personal",
               gitRemoteUrl: null,
+              autoDecide: true,
               createdAt: NOW,
               updatedAt: NOW,
               sources: [],
@@ -142,6 +147,9 @@ function renderView(projectId = "proj_bb") {
 }
 
 beforeEach(() => {
+  serverState.autoDecide = true;
+  resetSidebarBootstrapCacheForTest();
+  localStorage.clear();
   vi.mocked(sdk.system.config).mockResolvedValue(
     makeSystemConfig({
       primaryHostId: "host_primary",
@@ -196,6 +204,62 @@ describe("ProjectDetailSettingsView", () => {
     );
     expect(screen.getByText(/2 of 2 machines/)).toBeDefined();
     expect(screen.queryByRole("link", { name: sandbox.name })).toBeNull();
+  });
+
+  it("shows the auto-decide switch with the project's value and sends the change", async () => {
+    serverState.autoDecide = false;
+    stubSidebarBootstrapFetch([]);
+    vi.mocked(sdk.projects.update).mockImplementation(async () => {
+      serverState.autoDecide = true;
+      return {
+        id: "proj_bb",
+        kind: "standard",
+        name: "bb",
+        gitRemoteUrl: "git@github.com:get-bb/bb.git",
+        autoDecide: true,
+        createdAt: NOW,
+        updatedAt: NOW,
+        sources: [],
+      };
+    });
+    renderView();
+    await screen.findByRole("heading", { name: "bb" });
+    expect(screen.getByText("Auto-decide questions")).toBeDefined();
+    expect(
+      screen.getByText(
+        "When off, questions in this project wait for you; auto-decide does not answer them.",
+      ),
+    ).toBeDefined();
+    const toggle = screen.getByRole("switch", { name: "Auto-decide questions" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(sdk.projects.update).toHaveBeenCalledWith({
+        projectId: "proj_bb",
+        autoDecide: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("switch", { name: "Auto-decide questions" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+  });
+
+  it("shows the switch on when the project's value is on", async () => {
+    stubSidebarBootstrapFetch([]);
+    renderView();
+    await screen.findByRole("heading", { name: "bb" });
+    expect(
+      screen
+        .getByRole("switch", { name: "Auto-decide questions" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(sdk.projects.update).not.toHaveBeenCalled();
   });
 
   it("lists every paired machine with its checkout or a set-up action", async () => {

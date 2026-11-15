@@ -23,6 +23,11 @@ import {
   type ProjectRenameDialogTarget,
 } from "@/components/dialogs/ProjectRenameDialog";
 import {
+  AUTO_DECIDE_DESCRIPTION,
+  AUTO_DECIDE_LABEL,
+  ProjectAutoDecideSwitch,
+} from "@/components/settings/ProjectAutoDecideSwitch";
+import {
   SettingsBadge,
   SettingsRow,
   SettingsSection,
@@ -229,6 +234,7 @@ export function ProjectsSettingsSection() {
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
 
   const serverProjects = sidebarNavigationQuery.data?.projects;
+  const personalProject = sidebarNavigationQuery.data?.personalProject;
   const [orderedProjects, setOrderedProjects] = useState(serverProjects);
   if (orderedProjects !== serverProjects) {
     setOrderedProjects(serverProjects);
@@ -293,6 +299,20 @@ export function ProjectsSettingsSection() {
           </Button>
         }
       >
+        {personalProject === undefined ? null : (
+          <SettingsRow data-testid="personal-project-row">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-foreground">Personal</p>
+              <p className="mt-0.5 text-xs leading-snug text-subtle-foreground/75">
+                {AUTO_DECIDE_LABEL}. {AUTO_DECIDE_DESCRIPTION}
+              </p>
+            </div>
+            <ProjectAutoDecideSwitch
+              projectId={personalProject.id}
+              checked={personalProject.autoDecide}
+            />
+          </SettingsRow>
+        )}
         {sidebarNavigationQuery.isError ? (
           <p className="text-sm text-destructive" role="alert">
             Couldn't load projects.

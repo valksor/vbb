@@ -206,6 +206,7 @@ export function makeMessageDispatchHookContext(
       kind: "standard",
       name: "Test project",
       gitRemoteUrl: null,
+      autoDecide: true,
       createdAt: 0,
       updatedAt: 0,
     },

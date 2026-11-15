@@ -240,7 +240,8 @@ export interface ProjectsArea {
 
 function projectUpdateJson(args: ProjectUpdateArgs): UpdateProjectRequest {
   return {
-    name: args.name,
+    ...(args.autoDecide !== undefined ? { autoDecide: args.autoDecide } : {}),
+    ...(args.name !== undefined ? { name: args.name } : {}),
   };
 }
 

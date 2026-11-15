@@ -69,6 +69,7 @@ it("keeps inherited commits out of a new checkout branch's diff", async () => {
         kind: "standard",
         name: "checkout regression",
         gitRemoteUrl: null,
+        autoDecide: true,
         createdAt: 1,
         updatedAt: 1,
       },

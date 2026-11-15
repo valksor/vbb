@@ -31,6 +31,13 @@ A project maps to a code repository. All threads belong to a project.
     Accepts proj_personal to inspect Personal.
   bb project update <id>                  Update a project
     --name <name>                         New name
+    --auto-decide <on|off>                Whether auto-decide answers questions
+                                          in this project (default on)
+
+  Only the user can change auto-decide: a request from an agent thread gets
+  HTTP 403 project_auto_decide_user_only; use Settings → Projects. It works on
+  proj_personal too. The project JSON carries it as autoDecide, and
+  bb project show prints "Auto-decide: on|off".
 
   bb project delete <id>                  Delete project and all threads
     --yes                                 Skip confirmation

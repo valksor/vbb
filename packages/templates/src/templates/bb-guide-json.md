@@ -92,10 +92,10 @@ the most-parsed commands ends with the same shape.
     bare arrays
 
   bb project list --json
-    [{id, kind, name, gitRemoteUrl, sources: [{id, hostId, path, isDefault}]}]    (bare array)
+    [{id, kind, name, gitRemoteUrl, autoDecide, sources: [{id, hostId, path, isDefault}]}]    (bare array)
 
   bb project show <id> --json
-    {id, kind, name, gitRemoteUrl, sources}
+    {id, kind, name, gitRemoteUrl, autoDecide, sources}
 
   bb machine list --json
     [{id, name, type, status, lifecycle, maxPermissionMode, lastSeenAt}]    (bare array)

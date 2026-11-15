@@ -78,8 +78,15 @@ function addProjectWorkspaceRoutingOptions(command: Command): Command {
 }
 
 interface ProjectUpdateCommandOptions {
+  autoDecide?: string;
   name?: string;
   json?: boolean;
+}
+
+function parseAutoDecideOption(value: string): boolean {
+  if (value === "on") return true;
+  if (value === "off") return false;
+  throw new Error(`--auto-decide must be on|off, got "${value}".`);
 }
 
 interface ProjectDeleteCommandOptions {
@@ -555,16 +562,27 @@ export function registerProjectCommands(
     .command("update <id>")
     .description("Update a project")
     .option("--name <name>", "Set the project name")
+    .option(
+      "--auto-decide <on|off>",
+      "Let auto-decide answer questions in this project (user only)",
+    )
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async (id: string, opts: ProjectUpdateCommandOptions) => {
-        if (!opts.name) {
-          throw new Error("No changes requested. Provide --name.");
+        const autoDecide =
+          opts.autoDecide === undefined
+            ? undefined
+            : parseAutoDecideOption(opts.autoDecide);
+        if (!opts.name && autoDecide === undefined) {
+          throw new Error(
+            "No changes requested. Provide --name or --auto-decide.",
+          );
         }
         const sdk = createCliBbSdk(getUrl());
         const updated = await sdk.projects.update({
           projectId: id,
-          name: opts.name,
+          ...(opts.name ? { name: opts.name } : {}),
+          ...(autoDecide !== undefined ? { autoDecide } : {}),
         });
         if (outputJson(opts, updated)) return;
         console.log(`Project ${updated.id} updated`);
@@ -716,6 +734,7 @@ function printProject(project: ProjectResponse): void {
   console.log("");
   console.log(`  ID:       ${project.id}`);
   console.log(`  Name:     ${project.name}`);
+  console.log(`  Auto-decide: ${project.autoDecide ? "on" : "off"}`);
   console.log(`  Created:  ${new Date(project.createdAt).toLocaleString()}`);
   console.log(`  Updated:  ${new Date(project.updatedAt).toLocaleString()}`);
   if (project.sources.length > 0) {

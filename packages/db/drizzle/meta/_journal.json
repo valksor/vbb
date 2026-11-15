@@ -1170,6 +1170,13 @@
       "when": 1794677369966,
       "tag": "0166_spaces_directory_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "6",
+      "when": 1794751973092,
+      "tag": "0167_auto_decide",
+      "breakpoints": true
     }
   ]
 }

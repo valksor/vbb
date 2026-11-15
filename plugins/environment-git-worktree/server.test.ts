@@ -41,6 +41,7 @@ const PROJECT: Project = {
   kind: "standard",
   name: "bb",
   gitRemoteUrl: null,
+  autoDecide: true,
   createdAt: 1,
   updatedAt: 1,
 };

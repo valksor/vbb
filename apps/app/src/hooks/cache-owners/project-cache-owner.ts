@@ -142,6 +142,10 @@ export function applyProjectUpdateResult({
             projects: navigation.projects.map((current) =>
               current.id === project.id ? { ...current, ...project } : current,
             ),
+            personalProject:
+              navigation.personalProject.id === project.id
+                ? { ...navigation.personalProject, ...project }
+                : navigation.personalProject,
           }
         : navigation,
   );

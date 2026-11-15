@@ -38,6 +38,10 @@ const directoryProjectsMigration = FORK_ONLY_PUBLIC_MIGRATIONS.find(
   (entry) => entry.tag === "0166_spaces_directory_projects",
 );
 
+const autoDecideMigration = FORK_ONLY_PUBLIC_MIGRATIONS.find(
+  (entry) => entry.tag === "0167_auto_decide",
+);
+
 const tempDirs: string[] = [];
 const openConnections: DbConnection[] = [];
 
@@ -79,20 +83,18 @@ afterEach(() => {
 });
 
 describe("migration 0165_spaces", () => {
-  it("is registered, followed by the newest fork-only public migration 0166", () => {
+  it("is registered, followed by the fork-only public migrations 0166 and 0167", () => {
     expect(spacesMigration).toBeDefined();
     expect(directoryProjectsMigration).toBeDefined();
-    expect(FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.tag).toBe(
-      "0166_spaces_directory_projects",
-    );
+    expect(autoDecideMigration).toBeDefined();
+    expect(FORK_ONLY_PUBLIC_MIGRATIONS.at(-1)?.tag).toBe("0167_auto_decide");
     const journalOrder = readMigrationFiles({ migrationsFolder }).map(
       (migration) => migration.folderMillis,
     );
-    expect(journalOrder.at(-1)).toBe(directoryProjectsMigration?.createdAt);
-    expect(Math.max(...journalOrder)).toBe(
-      directoryProjectsMigration?.createdAt,
-    );
-    expect(journalOrder.at(-2)).toBe(spacesMigration?.createdAt);
+    expect(journalOrder.at(-1)).toBe(autoDecideMigration?.createdAt);
+    expect(Math.max(...journalOrder)).toBe(autoDecideMigration?.createdAt);
+    expect(journalOrder.at(-2)).toBe(directoryProjectsMigration?.createdAt);
+    expect(journalOrder.at(-3)).toBe(spacesMigration?.createdAt);
   });
 
   it("leaves existing thread rows with a null space_id on a database at the previous release", () => {
@@ -139,7 +141,7 @@ describe("migration 0165_spaces", () => {
       expect.arrayContaining(["spaces", "space_thread_summaries"]),
     );
     expect(publicLedgerCreatedAts(db).at(-1)).toBe(
-      directoryProjectsMigration?.createdAt,
+      autoDecideMigration?.createdAt,
     );
     expect(tableNames(db)).toContain("space_projects");
     expect(db.$client.pragma("foreign_key_check")).toEqual([]);
@@ -153,7 +155,7 @@ describe("migration 0165_spaces", () => {
     const settled = publicLedgerCreatedAts(db);
     migrate(db);
 
-    expect(settled.at(-1)).toBe(directoryProjectsMigration?.createdAt);
+    expect(settled.at(-1)).toBe(autoDecideMigration?.createdAt);
     expect(publicLedgerCreatedAts(db)).toEqual(settled);
     expect(tableNames(db)).toContain("spaces");
     expect(db.$client.pragma("foreign_key_check")).toEqual([]);
@@ -318,5 +320,66 @@ describe("Space query plans", () => {
     expect(plan(db, cleanup.sql, cleanup.params)).toContain(
       "threads_space_archived_deleted_idx",
     );
+  });
+});
+
+describe("migration 0167_auto_decide", () => {
+  it("gives existing project rows auto_decide true on a database at 0166", () => {
+    const db = open();
+    const migrations = readMigrationFiles({ migrationsFolder });
+    const autoDecideIndex = migrations.findIndex(
+      (migration) => migration.folderMillis === autoDecideMigration?.createdAt,
+    );
+    db.$client.exec(`
+      CREATE TABLE __drizzle_migrations (
+        id SERIAL PRIMARY KEY,
+        hash text NOT NULL,
+        created_at numeric
+      );
+      CREATE TEMP TABLE bb_migration_existing_installation (existing INTEGER NOT NULL);
+      INSERT INTO bb_migration_existing_installation (existing) VALUES (1);
+      CREATE TEMP TABLE bb_migration_local_host (id TEXT PRIMARY KEY);
+      CREATE TEMP TABLE bb_migration_queued_message_groups (
+        id TEXT PRIMARY KEY,
+        group_with_next INTEGER NOT NULL
+      );
+    `);
+    applyPublicHistory(db, 0, autoDecideIndex);
+    const columnsBefore = db.$client
+      .prepare<[], { name: string }>("PRAGMA table_info(projects)")
+      .all()
+      .map((column) => column.name);
+    expect(columnsBefore).not.toContain("auto_decide");
+    db.$client
+      .prepare(
+        "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('proj_old', 'Old', 1, 1)",
+      )
+      .run();
+
+    migrate(db);
+
+    expect(
+      db.$client
+        .prepare("SELECT auto_decide AS autoDecide FROM projects WHERE id = 'proj_old'")
+        .get(),
+    ).toEqual({ autoDecide: 1 });
+    expect(publicLedgerCreatedAts(db).at(-1)).toBe(
+      autoDecideMigration?.createdAt,
+    );
+    expect(db.$client.pragma("foreign_key_check")).toEqual([]);
+  });
+
+  it("reads true for a project inserted without the column on a fresh database", () => {
+    const db = createMigratedConnection();
+    db.$client
+      .prepare(
+        "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('proj_new', 'New', 1, 1)",
+      )
+      .run();
+    expect(
+      db.$client
+        .prepare("SELECT auto_decide AS autoDecide FROM projects WHERE id = 'proj_new'")
+        .get(),
+    ).toEqual({ autoDecide: 1 });
   });
 });
