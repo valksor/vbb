@@ -1,3 +1,7 @@
+import type {
+  experimental_findingSchema,
+  experimental_getFindingGate,
+} from "./findings.js";
 import type { ForkPluginAppSlots } from "./app-contract.fork.js";
 export type {
   PluginComposerAsideProps,
@@ -5844,6 +5848,8 @@ export interface ExperimentalServers {
  * shims the specifier to that object on `globalThis.__bbPluginRuntime`.
  */
 export interface PluginSdkApp {
+  experimental_findingSchema: typeof experimental_findingSchema;
+  experimental_getFindingGate: typeof experimental_getFindingGate;
   /** List URL schemes approved for this BB site in the viewing client's localStorage. Core Settings uses the same implementation. */
   experimental_getApplicationLinkApprovals(): Promise<string[]>;
   /** Revoke one scheme, or all with null, for this BB site on this client. Does not grant permission. */

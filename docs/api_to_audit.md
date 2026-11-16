@@ -14,6 +14,16 @@ question.
 [provider-bridge-protocol.md](provider-bridge-protocol.md). An entry without
 a "Docs:" line has no owning doc, so it keeps the essential contract itself.
 
+## Findings (`@get-bb/plugin-sdk` and `@get-bb/plugin-sdk/app`)
+
+`experimental_findingSchema` validates `ExperimentalFinding`: a shared result for quality, policy, and security checks. A finding has a producer `source`, stable `key`, `title`, `severity`, `status`, and explicit phase `gates`. It can also carry `originalSeverity`, `file`, `line`, `reason`, and `security`. Severities are `blocker`, `high`, `medium`, `low`, and `info`. Statuses are `open`, `fixed`, and `false-positive`. A line requires a file. A false positive requires a nonblank reason. The strict schema rejects unknown fields and preserves valid text without rewriting it. A policy finding can omit its location.
+
+`experimental_getFindingGate(finding, phase)` returns `block`, `warn`, or null. Only open findings have active gates. `ExperimentalFindingPhase` is `plan`, `code`, `commit`, or `merge`. Missing phase entries have no gate. The lookup does not infer policy from severity or the security marker, authorize actions, or invalidate review baselines. Producers supply phase policy. A missing-plan finding can retain severity `blocker` with `{ code: 'warn', commit: 'warn', merge: 'block' }`, leaving a corrective plan ungated.
+
+Backend code, the production plugin runtime, and the test plugin runtime use the same schema and lookup. This is a data contract and pure function, not a separate core action path. Auto-review, aislop, and Devkit migrations depend on a released SDK and are pending. No core finding producer uses this contract yet.
+
+Docs: Plugin Guide, The bb SDK (`plugins/plugin-api-docs/src/surfaces.ts`). Before stabilization, verify producer conversion tables, old-record migrations, phase-specific exceptions, status precedence, and backend/frontend parity through the migrated plugins. Keep this API experimental until those consumers use it and their compatibility tests pass.
+
 ## Host paths (`@get-bb/plugin-sdk`)
 
 `experimental_normalizeHostPath(path)`,

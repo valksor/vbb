@@ -3,6 +3,11 @@ import * as react from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import clsx from "clsx";
 import { Icon } from "@bb/shared-ui/icon";
+import {
+  experimental_findingSchema,
+  experimental_getFindingGate,
+  type PluginSdkApp,
+} from "@get-bb/plugin-sdk";
 import { RUNTIME_SLOT_BY_SPECIFIER } from "@bb/plugin-build/runtime-shims";
 import {
   createPluginFrontendPageLifecycle,
@@ -140,6 +145,30 @@ describe("installPluginRuntime", () => {
 
     installPluginRuntime();
     expect((globalThis as RuntimeHost).__bbPluginRuntime).toBe(runtime);
+  });
+
+  it("exposes the shared finding contract through the production runtime", () => {
+    installPluginRuntime();
+    const runtime = (globalThis as RuntimeHost).__bbPluginRuntime as {
+      pluginSdkApp: PluginSdkApp;
+    };
+    const sdk = runtime.pluginSdkApp;
+    expect(sdk.experimental_findingSchema).toBe(experimental_findingSchema);
+    expect(sdk.experimental_getFindingGate).toBe(experimental_getFindingGate);
+    const finding = sdk.experimental_findingSchema.parse({
+      source: "auto-review",
+      key: "policy:missing-plan",
+      title: "Missing plan",
+      severity: "blocker",
+      status: "open",
+      gates: { code: "warn", commit: "warn", merge: "block" },
+    });
+    expect(sdk.experimental_getFindingGate(finding, "plan")).toBeNull();
+    expect(sdk.experimental_getFindingGate(finding, "commit")).toBe("warn");
+    expect(sdk.experimental_getFindingGate(finding, "merge")).toBe("block");
+    expect(
+      sdk.experimental_getFindingGate({ ...finding, status: "fixed" }, "merge"),
+    ).toBeNull();
   });
 
   it("provides @pierre/diffs only to bundles that import it, downloading the bundle meanwhile", async () => {

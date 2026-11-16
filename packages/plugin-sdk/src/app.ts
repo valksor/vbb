@@ -1,3 +1,11 @@
+export {
+  experimental_findingSchema,
+  experimental_getFindingGate,
+} from "./findings.js";
+export type {
+  ExperimentalFinding,
+  ExperimentalFindingPhase,
+} from "./findings.js";
 export { experimental_PluginRpcCallError } from "./rpc-contract.js";
 import type { PluginSdkApp } from "./app-contract.js";
 

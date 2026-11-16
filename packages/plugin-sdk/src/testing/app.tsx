@@ -1,3 +1,7 @@
+import {
+  experimental_findingSchema,
+  experimental_getFindingGate,
+} from "../findings.js";
 import { experimental_PluginRpcCallError } from "../rpc-contract.js";
 import { invalidateTags, pluginTagScope } from "@bb/query-tags";
 import { QueryClient } from "@tanstack/react-query";
@@ -1711,6 +1715,8 @@ function captureClipboardWrites(
 }
 
 const testPluginSdkApp = {
+  experimental_findingSchema,
+  experimental_getFindingGate,
   experimental_getApplicationLinkApprovals: async (): Promise<string[]> => [],
   experimental_revokeApplicationLinkApproval: async (
     _scheme: string | null,

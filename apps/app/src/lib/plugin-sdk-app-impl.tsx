@@ -99,6 +99,8 @@ import { useSidebarThreadSplit } from "./plugin-sidebar-split";
 import { useExperiment } from "./plugin-experiments";
 import {
   experimental_PluginRpcCallError,
+  experimental_findingSchema,
+  experimental_getFindingGate,
   experimental_THREAD_ACTION_GROUPS,
   experimental_THREAD_CONTEXT_SEGMENT_GROUPS,
   experimental_THREAD_INFO_ROW_GROUPS,
@@ -158,6 +160,8 @@ function PanelTabIcon({ tabKey }: ExperimentalPanelTabIconProps) {
 }
 
 export const pluginSdkAppImplementation = {
+  experimental_findingSchema,
+  experimental_getFindingGate,
   experimental_getApplicationLinkApprovals: applicationLinkApprovals.list,
   experimental_revokeApplicationLinkApproval: applicationLinkApprovals.revoke,
   definePluginApp,

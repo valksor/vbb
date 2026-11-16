@@ -7,6 +7,15 @@
  * The `./app` subpath adds the runtime bindings that `bb plugin build` shims
  * to the host's shared runtime.
  */
+export {
+  experimental_findingSchema,
+  experimental_getFindingGate,
+} from "./findings.js";
+export type {
+  ExperimentalFinding,
+  ExperimentalFindingPhase,
+} from "./findings.js";
+
 export * from "./app-contract.js";
 export * from "./backend-contract.js";
 export * from "./cli-spec.js";
