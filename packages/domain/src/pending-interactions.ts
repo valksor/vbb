@@ -417,16 +417,19 @@ export const approvalPendingInteractionResolutionSchema = z.discriminatedUnion(
   [
     z.object({
       decision: z.literal("allow_once"),
+      answeredVia: z.enum(["app", "api"]).optional(),
       grantedPermissions:
         pendingInteractionGrantedPermissionProfileSchema.nullable(),
     }),
     z.object({
       decision: z.literal("allow_for_session"),
+      answeredVia: z.enum(["app", "api"]).optional(),
       grantedPermissions:
         pendingInteractionGrantedPermissionProfileSchema.nullable(),
     }),
     z.object({
       decision: z.literal("deny"),
+      answeredVia: z.enum(["app", "api"]).optional(),
       /** honored only for plan approvals; the provider that raised the approval must deliver it as the agent-facing deny text */
       message: pendingInteractionApprovalDenyMessageSchema.optional(),
     }),
@@ -452,6 +455,7 @@ export type PendingInteractionUserAnswer = z.infer<
 
 export const userQuestionPendingInteractionResolutionSchema = z.object({
   kind: z.literal("user_answer"),
+  answeredVia: z.enum(["app", "api"]).optional(),
   answers: z.record(z.string().min(1), pendingInteractionUserAnswerSchema),
 });
 export type UserQuestionPendingInteractionResolution = z.infer<
@@ -494,6 +498,7 @@ type PluginPendingInteractionResolution = z.infer<
 
 export const pluginExtensionInteractionResolutionSchema = z.object({
   kind: z.literal("request_answer"),
+  answeredVia: z.enum(["app", "api"]).optional(),
   value: jsonValueSchema,
 });
 export type PluginExtensionInteractionResolution = z.infer<
@@ -957,6 +962,13 @@ export function toInteractionLifecycle(
       title: interaction.payload.title,
     },
     resolution:
-      interaction.resolution === null ? null : { kind: "request_answer" },
+      interaction.resolution === null
+        ? null
+        : {
+            kind: "request_answer",
+            ...(interaction.resolution.answeredVia === undefined
+              ? {}
+              : { answeredVia: interaction.resolution.answeredVia }),
+          },
   };
 }

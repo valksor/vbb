@@ -138,6 +138,7 @@ interface RegisterPendingInteractionArgs {
 }
 
 interface ResolvePendingInteractionArgs {
+  answeredVia?: PluginAnswerOrigin;
   interactionId: string;
   resolution: PendingInteractionResolution;
   threadId: string;
@@ -924,6 +925,7 @@ export class PendingInteractionLifecycle {
         interactionId: args.interactionId,
         threadId: args.threadId,
         resolution: { kind: "request_answer", value: args.value },
+        answeredVia: args.answeredVia,
       });
     }
     return this.respondToPluginInteraction(args);
@@ -1093,21 +1095,25 @@ export class PendingInteractionLifecycle {
       throw buildResolveConflictError(current);
     }
     validatePendingInteractionResolution(current, args.resolution);
+    const resolution = {
+      ...args.resolution,
+      answeredVia: args.answeredVia ?? "api",
+    };
 
     if (
       isCorePendingInteraction(current) &&
-      isApprovalPendingInteractionResolution(args.resolution)
+      isApprovalPendingInteractionResolution(resolution)
     ) {
       const updated = setPendingInteractionResolved(this.deps.db, {
         id: current.id,
-        resolution: JSON.stringify(args.resolution),
+        resolution: JSON.stringify(resolution),
       });
       if (!updated)
         throw buildResolveConflictError(this.requireInteraction(current.id));
       const interaction = toPendingInteraction(updated);
       this.settleCoreWaiter(interaction.id, {
         outcome: "resolved",
-        resolution: args.resolution,
+        resolution,
       });
       this.settleInteractionTerminalState(interaction);
       return interaction;
@@ -1115,7 +1121,7 @@ export class PendingInteractionLifecycle {
 
     const updated = this.queueInteractionResolutionCommand({
       interaction: current,
-      resolution: args.resolution,
+      resolution,
     });
     if (!updated) {
       const latest = this.getThreadInteraction({

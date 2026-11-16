@@ -249,7 +249,7 @@ describe("claude-code interactive requests", () => {
             planFilePath: null,
           },
         },
-        resolution: { decision: "deny" },
+        resolution: { decision: "deny", answeredVia: "app" },
       },
       [],
     );

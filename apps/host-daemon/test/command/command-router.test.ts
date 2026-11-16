@@ -175,7 +175,11 @@ function createInteractiveResolveCommand(): InteractiveResolveCommand {
     providerId: "fake",
     providerThreadId: "provider-thread-router",
     providerRequestId: "provider-request-router",
-    resolution: { decision: "allow_once", grantedPermissions: null },
+    resolution: {
+      decision: "allow_once",
+      grantedPermissions: null,
+      answeredVia: "app",
+    },
   };
 }
 
@@ -527,6 +531,11 @@ describe("CommandRouter", () => {
       expect.objectContaining({
         interactionId: "interaction-router",
         threadId: "thread-router",
+        resolution: {
+          decision: "allow_once",
+          grantedPermissions: null,
+          answeredVia: "app",
+        },
       }),
     );
   });

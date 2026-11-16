@@ -768,6 +768,7 @@ describe("buildCodexInteractiveResponse", () => {
         resolution: {
           decision: "allow_for_session",
           grantedPermissions: null,
+          answeredVia: "app",
         },
       }),
     ).toEqual({

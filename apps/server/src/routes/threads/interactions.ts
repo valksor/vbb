@@ -66,6 +66,9 @@ export function registerThreadInteractionRoutes(
           context.req.param("interactionId"),
         ),
         resolution: payload,
+        answeredVia: pluginAnswerOrigin(
+          context.req.header(APP_SURFACE_HEADER_NAME),
+        ),
       }),
     );
   });

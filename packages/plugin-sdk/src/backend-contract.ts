@@ -314,7 +314,17 @@ export interface PluginTurnFailedEvent {
 export interface PluginThreadEventPayloads extends ForkPluginThreadEventPayloads {
   "experimental_environment.removed": { removal: EnvironmentRemoval };
 
-  /** Debounced per thread (at most once per second), with the latest sequence and current thread DTO. Reading history does not emit this event. */
+  /**
+   * Debounced per thread (at most once per second), with the latest sequence
+   * and current thread DTO. Reading history does not emit this event.
+   *
+   * Read `system/interaction/lifecycle` rows with `bb.sdk.threads.events.list`.
+   * New native approval, user-question, and provider-extension resolutions
+   * record `answeredVia` as `app` or `api`. The server derives this value from
+   * the request transport. Historical resolutions can omit it. This value
+   * describes app transport provenance, not authenticated human identity. API
+   * callers cannot override it through the resolution body.
+   */
   "experimental_thread.events": { thread: ThreadResponse; sequence: number };
   /**
    * Fired after a thread moves to a new parent or loses its parent: a

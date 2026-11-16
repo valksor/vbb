@@ -4,6 +4,7 @@ import {
   interactionRequestPayloadSchema,
   pendingInteractionPayloadSchema,
   pendingInteractionSchema,
+  pendingInteractionResolutionSchema,
   providerInteractionOutcomeSchema,
   toInteractionLifecycle,
 } from "../src/index.js";
@@ -22,6 +23,22 @@ function approvalOf(subject: Record<string, unknown>) {
     availableDecisions: ["allow_once", "deny"],
   });
 }
+
+describe("historical interaction resolutions", () => {
+  it("retains absent provenance when parsing historical answers", () => {
+    for (const resolution of [
+      { decision: "allow_once", grantedPermissions: null },
+      { decision: "allow_for_session", grantedPermissions: null },
+      { decision: "deny" },
+      { kind: "user_answer", answers: {} },
+      { kind: "request_answer", value: "answer" },
+    ]) {
+      expect(pendingInteractionResolutionSchema.parse(resolution)).toEqual(
+        resolution,
+      );
+    }
+  });
+});
 
 describe("tool_use approval subject", () => {
   it("parses inside the existing approval payload", () => {
@@ -291,7 +308,11 @@ describe("plugin-defined request on the wire", () => {
         createdAt: 1,
         resolvedAt: 2,
         payload: request,
-        resolution: { kind: "request_answer", value: { TOKEN: "x" } },
+        resolution: {
+          kind: "request_answer",
+          value: { TOKEN: "x" },
+          answeredVia: "app",
+        },
       }),
     ).toEqual({
       id: "pint_3",
@@ -303,7 +324,7 @@ describe("plugin-defined request on the wire", () => {
         providerRequestId: "r3",
       },
       payload: { kind: "secrets/secret-request", title: "Add a token" },
-      resolution: { kind: "request_answer" },
+      resolution: { kind: "request_answer", answeredVia: "app" },
     });
   });
 });

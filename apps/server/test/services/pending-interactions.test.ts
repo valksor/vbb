@@ -316,7 +316,7 @@ describe("pending interaction lifecycle", () => {
       expect(second).toEqual(first);
       await expect(pending).resolves.toEqual({
         outcome: "resolved",
-        resolution: createDenyResolution(),
+        resolution: { ...createDenyResolution(), answeredVia: "api" },
       });
     });
   });
@@ -1392,6 +1392,7 @@ describe("pending interaction lifecycle", () => {
           threadId: thread.id,
           interactionId: interaction.id,
           resolution: createUserAnswerResolution(),
+          answeredVia: "app",
         });
         const first = await waitForQueuedCommand(
           harness,
@@ -1423,20 +1424,29 @@ describe("pending interaction lifecycle", () => {
           isResolveFor(interaction.id),
         );
         expect(resend.command).toMatchObject({
-          resolution: createUserAnswerResolution(),
+          resolution: { ...createUserAnswerResolution(), answeredVia: "app" },
         });
         await reportQueuedCommandSuccess(harness, resend, {});
 
         expect(readStatus(harness, interaction.id)).toBe("resolved");
+        expect(
+          harness.deps.pendingInteractions.getThreadInteraction({
+            threadId: thread.id,
+            interactionId: interaction.id,
+          }).resolution,
+        ).toMatchObject({ answeredVia: "app" });
       });
     });
 
     it("completes an answered question whose delivery ack was lost", async () => {
       await withTestHarness(async (harness) => {
-        const { host, interaction, session } = seedQuestion(harness);
+        const { host, interaction, session, thread } = seedQuestion(harness);
         setPendingInteractionResolving(harness.db, {
           id: interaction.id,
-          resolution: JSON.stringify(createUserAnswerResolution()),
+          resolution: JSON.stringify({
+            ...createUserAnswerResolution(),
+            answeredVia: "app",
+          }),
         });
 
         await handleHostSessionOpened(harness.deps, {
@@ -1450,6 +1460,12 @@ describe("pending interaction lifecycle", () => {
         });
 
         expect(readStatus(harness, interaction.id)).toBe("resolved");
+        expect(
+          harness.deps.pendingInteractions.getThreadInteraction({
+            threadId: thread.id,
+            interactionId: interaction.id,
+          }).resolution,
+        ).toMatchObject({ answeredVia: "app" });
       });
     });
 
@@ -1793,8 +1809,10 @@ describe("pending interaction lifecycle", () => {
         .get();
       expect(resolvingRow).toMatchObject({
         status: "resolving",
-        resolution: JSON.stringify(firstResolution.resolution),
       });
+      expect(JSON.parse(resolvingRow!.resolution!)).toEqual(
+        firstResolution.resolution,
+      );
 
       const completed = harness.db.transaction((tx) =>
         harness.deps.pendingInteractions.completeResolvingInteractionInTransaction(
@@ -1995,10 +2013,13 @@ describe("pending interaction lifecycle", () => {
       if (grant.outcome === "rejected") {
         throw new Error(`Expected registration to succeed: ${grant.reason}`);
       }
-      const resolution = createAllowForSessionResolution({
-        network: null,
-        fileSystem: null,
-      });
+      const resolution = {
+        ...createAllowForSessionResolution({
+          network: null,
+          fileSystem: null,
+        }),
+        answeredVia: "api" as const,
+      };
       harness.deps.pendingInteractions.resolvePendingInteraction({
         threadId: thread.id,
         interactionId: grant.interaction.id,
@@ -2074,7 +2095,10 @@ describe("pending interaction lifecycle", () => {
       if (question.outcome === "rejected") {
         throw new Error(`Expected registration to succeed: ${question.reason}`);
       }
-      const answer = createUserAnswerResolution({ freeText: "Ship it." });
+      const answer = {
+        ...createUserAnswerResolution({ freeText: "Ship it." }),
+        answeredVia: "api" as const,
+      };
       harness.deps.pendingInteractions.resolvePendingInteraction({
         threadId: thread.id,
         interactionId: question.interaction.id,
@@ -2413,7 +2437,11 @@ describe("pending interaction lifecycle", () => {
         }),
       ).toThrow("stop the turn instead");
 
-      const answer = { kind: "request_answer", value: { TOKEN: "sentinel-x" } };
+      const answer = {
+        kind: "request_answer",
+        value: { TOKEN: "sentinel-x" },
+        answeredVia: "api",
+      };
       const responding =
         await harness.deps.pendingInteractions.respondToInteraction({
           threadId: thread.id,
@@ -2434,6 +2462,7 @@ describe("pending interaction lifecycle", () => {
             resolution: {
               kind: "request_answer",
               value: { TOKEN: "sentinel-x" },
+              answeredVia: "api",
             },
           },
         ),
@@ -2457,7 +2486,7 @@ describe("pending interaction lifecycle", () => {
       ]);
       expect(lifecycle[2]).toMatchObject({
         payload: { kind: "secrets/secret-request", title: "Add a token" },
-        resolution: { kind: "request_answer" },
+        resolution: { kind: "request_answer", answeredVia: "api" },
       });
       expect(JSON.stringify(lifecycle)).not.toContain("SENTINEL_TOKEN");
       expect(JSON.stringify(lifecycle)).not.toContain("sentinel-x");
@@ -2517,6 +2546,7 @@ describe("pending interaction lifecycle", () => {
           status: "resolving",
           resolution: {
             decision: "allow_for_session",
+            answeredVia: "api",
             grantedPermissions: null,
           },
         }),

@@ -1,4 +1,9 @@
-import { createQueuedThreadMessage, listQueuedThreadMessages } from "@bb/db";
+import {
+  createQueuedThreadMessage,
+  listQueuedThreadMessages,
+  events as eventTable,
+} from "@bb/db";
+import { eq } from "drizzle-orm";
 import {
   turnScope,
   USER_QUESTION_MAX_FREE_TEXT_LENGTH,
@@ -14,6 +19,7 @@ import type { AppDeps } from "../../src/types.js";
 import type { PendingInteractionLifecycle } from "../../src/services/interactions/pending-interactions.js";
 import { readJson } from "../helpers/json.js";
 import {
+  listQueuedCommands,
   reportQueuedCommandSuccess,
   waitForQueuedCommand,
 } from "../helpers/commands.js";
@@ -252,6 +258,222 @@ const invalidUserQuestionResolutionCases: InvalidUserQuestionResolutionCase[] =
 describe("public thread interaction routes", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("records server-owned origin for native interaction resolutions", async () => {
+    const cases = [
+      {
+        kind: "approval",
+        surface: undefined,
+        origin: "api",
+        spoof: "app",
+        endpoint: "resolve",
+      },
+      {
+        kind: "approval",
+        surface: "desktop",
+        origin: "app",
+        spoof: "api",
+        endpoint: "resolve",
+      },
+      {
+        kind: "approval",
+        surface: "invalid",
+        origin: "api",
+        spoof: "app",
+        endpoint: "resolve",
+      },
+      {
+        kind: "approval_session",
+        surface: "desktop",
+        origin: "app",
+        spoof: "api",
+        endpoint: "resolve",
+      },
+      {
+        kind: "approval_deny",
+        surface: "desktop",
+        origin: "app",
+        spoof: "api",
+        endpoint: "resolve",
+      },
+      {
+        kind: "question",
+        surface: "api",
+        origin: "api",
+        spoof: "app",
+        endpoint: "resolve",
+      },
+      {
+        kind: "question",
+        surface: "web",
+        origin: "app",
+        spoof: "api",
+        endpoint: "resolve",
+      },
+      {
+        kind: "extension",
+        surface: undefined,
+        origin: "api",
+        spoof: "app",
+        endpoint: "resolve",
+      },
+      {
+        kind: "extension",
+        surface: "mobile",
+        origin: "app",
+        spoof: "api",
+        endpoint: "resolve",
+      },
+      {
+        kind: "extension",
+        surface: "invalid",
+        origin: "api",
+        spoof: "app",
+        endpoint: "respond",
+      },
+      {
+        kind: "extension",
+        surface: "desktop",
+        origin: "app",
+        spoof: "api",
+        endpoint: "respond",
+      },
+    ] as const;
+    for (const [index, testCase] of cases.entries()) {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedThreadFixture(harness, {
+          session: { id: `host-origin-${index}` },
+        });
+        harness.deps.pendingInteractions.setPluginDirectory({
+          isLoaded: () => true,
+        });
+        const payload = testCase.kind.startsWith("approval")
+          ? createCommandApprovalPayload({
+              availableDecisions: ["allow_once", "allow_for_session", "deny"],
+            })
+          : testCase.kind === "question"
+            ? createUserQuestionPayload()
+            : {
+                kind: "secrets/secret-request" as const,
+                title: "Add a token",
+                data: {},
+              };
+        const resolution =
+          testCase.kind === "approval_session"
+            ? createAllowForSessionResolution()
+            : testCase.kind === "approval_deny"
+              ? createDenyResolution()
+              : testCase.kind === "approval"
+                ? createAllowOnceResolution()
+                : testCase.kind === "question"
+                  ? {
+                      kind: "user_answer" as const,
+                      answers: { "question-1": { selected: ["staging"] } },
+                    }
+                  : {
+                      kind: "request_answer" as const,
+                      value: { token: "answer" },
+                    };
+        const registered = registerPendingInteraction(
+          harness.deps,
+          harness.deps.pendingInteractions,
+          {
+            threadId: thread.id,
+            turnId: `turn-origin-${index}`,
+            providerId: "codex",
+            providerThreadId: `provider-origin-${index}`,
+            providerRequestId: `request-origin-${index}`,
+            payload,
+          },
+        );
+        if (registered.outcome === "rejected")
+          throw new Error(registered.reason);
+        const url = `/api/v1/threads/${thread.id}/interactions/${registered.interaction.id}`;
+        const response = await harness.app.request(
+          `${url}/${testCase.endpoint}`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              ...(testCase.surface === undefined
+                ? {}
+                : { "x-bb-app-surface": testCase.surface }),
+            },
+            body: JSON.stringify(
+              testCase.endpoint === "respond"
+                ? { value: { token: "answer" }, answeredVia: testCase.spoof }
+                : { ...resolution, answeredVia: testCase.spoof },
+            ),
+          },
+        );
+        expect(response.status).toBe(200);
+        await expect(readJson(response)).resolves.toMatchObject({
+          resolution: { ...resolution, answeredVia: testCase.origin },
+        });
+        const queued = await waitForQueuedCommand(
+          harness,
+          ({ command }) =>
+            command.type === "interactive.resolve" &&
+            command.interactionId === registered.interaction.id,
+        );
+        expect(queued.command).toMatchObject({
+          resolution: { ...resolution, answeredVia: testCase.origin },
+        });
+        const counts = () => ({
+          events: harness.db
+            .select()
+            .from(eventTable)
+            .where(eq(eventTable.threadId, thread.id))
+            .all()
+            .filter(
+              (event) =>
+                event.type === "system/interaction/lifecycle" &&
+                JSON.parse(event.data).interaction.id ===
+                  registered.interaction.id,
+            ).length,
+          commands: listQueuedCommands(harness, "interactive.resolve").filter(
+            (command) =>
+              command.type === "interactive.resolve" &&
+              command.interactionId === registered.interaction.id,
+          ).length,
+        });
+        const beforeDuplicate = counts();
+        expect(beforeDuplicate.commands).toBe(1);
+        const duplicate = () =>
+          harness.app.request(`${url}/resolve`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-bb-app-surface": testCase.origin === "app" ? "api" : "desktop",
+            },
+            body: JSON.stringify(resolution),
+          });
+        const firstDuplicate = await duplicate();
+        expect(firstDuplicate.status).toBe(200);
+        await expect(readJson(firstDuplicate)).resolves.toMatchObject({
+          resolution: { ...resolution, answeredVia: testCase.origin },
+        });
+        expect(counts()).toEqual(beforeDuplicate);
+        expect(
+          (await reportQueuedCommandSuccess(harness, queued, {})).status,
+        ).toBe(200);
+        const completed = await harness.app.request(url);
+        await expect(readJson(completed)).resolves.toMatchObject({
+          status: "resolved",
+          resolution: { ...resolution, answeredVia: testCase.origin },
+        });
+        const beforeCompletedDuplicate = counts();
+        expect(beforeCompletedDuplicate.commands).toBe(0);
+        const completedDuplicate = await duplicate();
+        expect(completedDuplicate.status).toBe(200);
+        await expect(readJson(completedDuplicate)).resolves.toMatchObject({
+          status: "resolved",
+          resolution: { ...resolution, answeredVia: testCase.origin },
+        });
+        expect(counts()).toEqual(beforeCompletedDuplicate);
+      });
+    }
   });
 
   it("lists, gets, and resolves thread-owned interactions", async () => {
