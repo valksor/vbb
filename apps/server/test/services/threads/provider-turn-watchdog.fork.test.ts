@@ -3,9 +3,9 @@ import {
   getAppSettings,
   getPendingInteraction,
   getThread,
-  listEvents,
   setAppSettings,
 } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import { systemProviderTurnWatchdogEventDataSchema } from "@bb/domain";
 import { createDeferredPromise } from "@bb/test-helpers";
 import { describe, expect, it } from "vitest";
@@ -169,6 +169,4 @@ describe("provider turn watchdog", () => {
       responder.unregister();
     });
   });
-
-
 });

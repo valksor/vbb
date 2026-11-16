@@ -412,7 +412,7 @@ function interactionInput(
   thread: InteractionThread,
   index: number,
   origin: "provider" | "plugin",
-): CreatePendingInteractionInput {
+): Exclude<CreatePendingInteractionInput, { originKind: "core" }> {
   const turnId = `${thread.turnPrefix}-t${1 + (index % thread.turnCount)}`;
   if (origin === "plugin") {
     return {

@@ -1,4 +1,5 @@
-import { getAppSettings, getThread, listEvents, setAppSettings } from "@bb/db";
+import { getAppSettings, getThread, setAppSettings } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import { systemProviderTurnWatchdogEventDataSchema } from "@bb/domain";
 import { describe, expect, it } from "vitest";
 import { runProviderTurnWatchdogSweep } from "../../../src/services/threads/provider-turn-watchdog.js";

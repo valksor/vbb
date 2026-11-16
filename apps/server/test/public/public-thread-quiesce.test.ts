@@ -1,9 +1,9 @@
 import {
   acquireWorkQuiesceLease,
   getThread,
-  listEvents,
   listQueuedThreadMessages,
 } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import { apiErrorSchema } from "@bb/server-contract";
 import { describe, expect, it } from "vitest";
 import { listQueuedThreadCommands } from "../helpers/commands.js";

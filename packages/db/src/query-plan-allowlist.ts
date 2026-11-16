@@ -19,6 +19,10 @@ function boundedCorrelatedEvents(
 }
 
 export const QUERY_PLAN_ALLOWLIST: readonly QueryPlanAllowlistEntry[] = [
+  boundedCorrelatedEvents(
+    "packages/db/src/data/provider-turn-watchdog.ts#listProviderTurnIdleWatchdogCandidates",
+    "The outer query visits active threads and seeks one activity row by thread and sequence; correlated indexed searches run for each active thread, as measured by check:query-costs",
+  ),
   acceptedEventsIndex(
     `${EVENTS}#isStoredTurnMainRunIdle`,
     "turn/mainRun/updated is rare per thread; measured 0.013 ms vs 0.012 ms",

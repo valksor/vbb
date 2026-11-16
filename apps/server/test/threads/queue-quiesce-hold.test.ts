@@ -3,12 +3,12 @@ import {
   createQueuedThreadMessage,
   getQueuedThreadMessage,
   getThread,
-  listEvents,
   listQueuedThreadMessages,
   releaseWorkQuiesceLease,
   setQueuedThreadMessageFailureReason,
   transitionWorkQuiescePhase,
 } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import { turnRequestEventDataSchema } from "@bb/domain";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../src/errors.js";

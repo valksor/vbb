@@ -2,9 +2,9 @@ import {
   appendStoredThreadEventsInTransaction,
   coldThreadArchives,
   getThread,
-  listEvents,
   threads,
 } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import { threadScope, turnScope } from "@bb/domain";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";

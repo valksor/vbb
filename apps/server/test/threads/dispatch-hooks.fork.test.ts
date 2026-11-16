@@ -1,8 +1,6 @@
-import { getThread, listEvents, listQueuedThreadMessages } from "@bb/db";
-import type {
-  ThreadQueuedMessage,
-  ThreadStatus,
-} from "@bb/domain";
+import { getThread, listQueuedThreadMessages } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
+import type { ThreadQueuedMessage, ThreadStatus } from "@bb/domain";
 import type {
   MessageDispatchHookContext,
   PluginHookName,

@@ -10,7 +10,7 @@ import {
   readBridgeRecording,
   withCurrentBridgeLane,
 } from "@bb/provider-bridge-protocol/testing";
-import { listEvents } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import {
   seedEnvironment,
   seedHostSession,

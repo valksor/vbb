@@ -121,6 +121,7 @@ import {
   hasStoredManualStopInterruptionAfterSequence,
   hasStoredThreadCommandFailureSystemErrorForTurn,
 } from "../../src/data/events.js";
+import { listProviderTurnIdleWatchdogCandidates } from "../../src/data/provider-turn-watchdog.js";
 import { noopNotifier } from "../../src/notifier.js";
 import type { QueryCostCase } from "./case.js";
 import type { HistoryFixture, HistoryTurn } from "../../src/history-fixture.js";
@@ -756,6 +757,50 @@ const LIVE_TURN_COST_CASES: readonly QueryCostCase[] = [
 ];
 
 export const EVENTS_COST_CASES: readonly QueryCostCase[] = [
+  {
+    name: "packages/db/src/data/provider-turn-watchdog.ts#listProviderTurnIdleWatchdogCandidates",
+    variant: "active turn after completed history",
+    prepare: (db, fixture) => {
+      markThreadAwaitingTurnStart(db, fixture);
+      startPendingTurn(db, fixture);
+    },
+    run: (db, fixture) => {
+      const candidates = listProviderTurnIdleWatchdogCandidates(db, {
+        idleThresholdMs: 0,
+        interruptThresholdMs: 0,
+        limit: 25,
+        now: Date.now() + 1_000_000,
+      });
+      if (
+        !candidates.some((candidate) => candidate.threadId === fixture.threadId)
+      ) {
+        throw new Error(
+          "Expected a watchdog candidate after completed history",
+        );
+      }
+      return candidates;
+    },
+  },
+  {
+    name: "packages/db/src/data/provider-turn-watchdog.ts#listProviderTurnIdleWatchdogCandidates",
+    variant: LIVE_TURN,
+    run: (db, fixture) => {
+      const candidates = listProviderTurnIdleWatchdogCandidates(db, {
+        idleThresholdMs: 0,
+        interruptThresholdMs: 0,
+        limit: 25,
+        now: Date.now() + 1_000_000,
+      });
+      if (
+        !candidates.some(
+          (candidate) => candidate.threadId === fixture.liveTurn.threadId,
+        )
+      ) {
+        throw new Error("Expected a watchdog candidate for the live turn");
+      }
+      return candidates;
+    },
+  },
   {
     name: `${EVENTS}#deleteThreadEventSuffixInTransaction`,
     growsWith: {

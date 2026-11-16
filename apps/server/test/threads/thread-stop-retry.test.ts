@@ -14,6 +14,7 @@ import {
   reconcileDaemonReportedThreads,
   requestThreadStorageDeletion,
   requestThreadStopForCurrentState,
+  THREAD_STORAGE_DELETION_CONCURRENCY,
   stopThreadForCurrentState,
 } from "../../src/services/threads/thread-lifecycle.js";
 import { HostOnlineRpcTimeoutError } from "../../src/ws/hub.js";
@@ -236,7 +237,7 @@ describe("thread stop dispatch", () => {
       });
       const deleted = [
         first,
-        ...Array.from({ length: 4 + 2 }, () =>
+        ...Array.from({ length: THREAD_STORAGE_DELETION_CONCURRENCY + 2 }, () =>
           seedThread(harness.deps, {
             projectId: first.projectId,
             environmentId: environment.id,
@@ -254,10 +255,12 @@ describe("thread stop dispatch", () => {
         );
 
       await vi.waitFor(() =>
-        expect(queuedDeletes()).toHaveLength(4),
+        expect(queuedDeletes()).toHaveLength(
+          THREAD_STORAGE_DELETION_CONCURRENCY,
+        ),
       );
       await sleep(20);
-      expect(queuedDeletes()).toHaveLength(4);
+      expect(queuedDeletes()).toHaveLength(THREAD_STORAGE_DELETION_CONCURRENCY);
 
       const firstQueued = await waitForQueuedCommand(
         harness,
@@ -267,7 +270,9 @@ describe("thread stop dispatch", () => {
         providerCheckpointId: null,
       });
       await vi.waitFor(() =>
-        expect(queuedDeletes()).toHaveLength(4),
+        expect(queuedDeletes()).toHaveLength(
+          THREAD_STORAGE_DELETION_CONCURRENCY,
+        ),
       );
       for (let settled = 1; settled < deleted.length; settled += 1) {
         const next = await waitForQueuedCommand(

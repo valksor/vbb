@@ -183,30 +183,30 @@ export function listProviderTurnIdleWatchdogCandidates(
       )`,
       threadId: threads.id,
     })
-    .from(events)
-    .innerJoin(threads, eq(threads.id, events.threadId))
+    .from(threads)
     .innerJoin(environments, eq(environments.id, threads.environmentId))
-    .where(
+    .innerJoin(
+      events,
       and(
-        eq(threads.status, "active"),
-        isNull(threads.deletedAt),
-        isNotNull(threads.environmentId),
-        sql`${activeTurnIdSql} IS NOT NULL`,
-        activityAnchorShapeSql({
-          activeTurnIdSql,
-          turnIdColumn: events.turnId,
-          typeColumn: events.type,
-        }),
+        eq(events.threadId, threads.id),
         sql`${events.sequence} = (
           SELECT MAX(${activityEvents.sequence})
           FROM events AS activity
-          WHERE ${activityEvents.threadId} = ${events.threadId}
+          WHERE ${activityEvents.threadId} = ${threads.id}
             AND ${activityAnchorShapeSql({
               activeTurnIdSql,
               turnIdColumn: activityEvents.turnId,
               typeColumn: activityEvents.type,
             })}
         )`,
+      ),
+    )
+    .where(
+      and(
+        eq(threads.status, "active"),
+        isNull(threads.deletedAt),
+        isNotNull(threads.environmentId),
+        sql`${activeTurnIdSql} IS NOT NULL`,
         sql`NOT EXISTS (
           SELECT 1
           FROM events AS completed

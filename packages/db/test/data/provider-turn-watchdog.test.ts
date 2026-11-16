@@ -14,8 +14,7 @@ import {
 import { listProviderTurnIdleWatchdogCandidates } from "../../src/data/provider-turn-watchdog.js";
 import { advanceThreadPruning } from "../../src/data/thread-pruning.js";
 import { deleteThread } from "../../src/data/threads.js";
-import { listEvents } from "../../src/data/events.js";
-import { createMigratedConnection } from "../../src/testing.js";
+import { createMigratedConnection, listEvents } from "../../src/testing.js";
 
 const emptyItemFields = {
   itemId: null,
@@ -332,6 +331,37 @@ describe("listProviderTurnIdleWatchdogCandidates", () => {
     const candidates = listCandidates(db);
     expect(candidates).toHaveLength(1);
     expect(candidates[0]?.hasPriorWatchdogEvent).toBe(true);
+  });
+
+  it("orders by the latest sequence's timestamp before applying the limit", () => {
+    const { db, environment, project, thread } = setup();
+    const older = createThread(db, noopNotifier, {
+      environmentId: environment.id,
+      projectId: project.id,
+      providerId: "codex",
+      status: "active",
+    });
+    seed(db, thread.id, [
+      { sequence: 1, type: "turn/started", createdAt: NOW - 4_000, turnId: "first" },
+      { sequence: 2, type: "item/agentMessage/delta", createdAt: NOW - 2_000, turnId: "first" },
+    ]);
+    seed(db, older.id, [
+      { sequence: 1, type: "turn/started", createdAt: NOW - 1_500, turnId: "second" },
+      { sequence: 2, type: "item/agentMessage/delta", createdAt: NOW - 3_000, turnId: "second" },
+    ]);
+
+    const candidates = listProviderTurnIdleWatchdogCandidates(db, {
+      idleThresholdMs: THRESHOLD,
+      interruptThresholdMs: INTERRUPT_THRESHOLD,
+      limit: 1,
+      now: NOW,
+    });
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      threadId: older.id,
+      lastActivityEventSequence: 2,
+      lastActivityEventAt: NOW - 3_000,
+    });
   });
 
   it("skips notified candidates below interruption before applying the limit", () => {
