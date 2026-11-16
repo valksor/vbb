@@ -33,6 +33,7 @@ import type { FetchProjectAttachment } from "./project-attachments.js";
 import type { SkillTreeTransport } from "./skill-trees.js";
 import type { HostDaemonLogger } from "./logger.js";
 import type { ServerMoveService } from "./server-move/service.js";
+import type { TerminalHandoffRuntime } from "./terminal-handoff-runtime.fork.js";
 import {
   ensureCachedPluginHostArtifact,
   type FetchPluginHostArtifact,
@@ -46,6 +47,7 @@ export type CommandOf<TType extends DispatchCommand["type"]> = Extract<
 >;
 
 export interface CommandDispatchOptions {
+  terminalHandoffRuntime: TerminalHandoffRuntime;
   emitEnvironmentHookProgress?: (
     message: EnvironmentHookProgressMessage,
   ) => void;

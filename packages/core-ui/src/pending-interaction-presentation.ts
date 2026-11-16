@@ -5,6 +5,7 @@ import type {
 import {
   isApprovalPendingInteractionPayload,
   isUserQuestionPendingInteractionPayload,
+  isTerminalHandoffInteraction,
 } from "@bb/domain";
 import { assertNever } from "./assert-never.js";
 import { describePendingInteractionToolUse } from "./pending-interaction-tool-use.js";
@@ -31,6 +32,10 @@ export function formatPendingInteractionSummary(
   args: FormatPendingInteractionSummaryArgs,
 ): string {
   const { interaction } = args;
+
+  if (isTerminalHandoffInteraction(interaction)) {
+    return "Run command in terminal";
+  }
 
   if (isUserQuestionPendingInteractionPayload(interaction.payload)) {
     return interaction.payload.questions[0]?.prompt ?? "User answer requested";

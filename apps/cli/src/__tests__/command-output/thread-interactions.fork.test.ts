@@ -209,3 +209,99 @@ describe("bb thread interactions command output", () => {
     ]);
   });
 });
+
+describe("terminal handoff interactions", () => {
+  setupCommandOutputTestEnvironment();
+  const register: CommandRegistrar = (program) =>
+    registerThreadCommands(program, () => "http://server");
+  const handoff = {
+    id: "handoff-1",
+    threadId: "thread-1",
+    turnId: null,
+    status: "pending",
+    statusReason: null,
+    createdAt: 1,
+    resolvedAt: null,
+    origin: { kind: "core", feature: "terminal_handoff" },
+    payload: {
+      kind: "terminal_command",
+      command: "printf hi",
+      cwd: "/tmp",
+      hostId: "host-1",
+      environmentId: "env-1",
+      language: "sh",
+      reason: "User action",
+      source: null,
+      launch: { state: "unattempted" },
+    },
+    resolution: null,
+  };
+
+  it("lists and shows terminal requests", async () => {
+    stubServerApi({
+      "v1.threads.:id.interactions.$get": vi.fn(async () => [handoff]),
+      "v1.threads.:id.interactions.:interactionId.$get": vi.fn(
+        async () => handoff,
+      ),
+    });
+    await runCommand(["thread", "interactions", "list", "thread-1"], register);
+    expect(collectLogLines(vi.mocked(console.log)).join("\n")).toContain(
+      "Run command in terminal",
+    );
+    await runCommand(
+      ["thread", "interactions", "show", "handoff-1", "thread-1"],
+      register,
+    );
+    const text = collectLogLines(vi.mocked(console.log)).join("\n");
+    expect(text).toContain("Command: printf hi");
+    expect(text).toContain("Launch state: unattempted");
+  });
+
+  it("rejects an unexpected terminal response to generic resolution", async () => {
+    const approval = fixtures.makePendingInteraction({
+      id: "approval-1",
+      threadId: "thread-1",
+      providerId: "codex",
+    });
+    const resolve = vi.fn(async () => handoff);
+    stubServerApi({
+      "v1.threads.:id.interactions.:interactionId.$get": vi.fn(
+        async () => approval,
+      ),
+      "v1.threads.:id.interactions.:interactionId.resolve.$post": resolve,
+    });
+    await expect(
+      runCommand(
+        ["thread", "interactions", "approve", "approval-1", "thread-1"],
+        register,
+      ),
+    ).rejects.toThrow("process.exit:1");
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(collectLogLines(vi.mocked(console.error)).join("\n")).toContain(
+      "terminal-handoff resolve",
+    );
+    expect(collectLogLines(vi.mocked(console.log)).join("\n")).not.toContain(
+      "approved",
+    );
+  });
+
+  it("directs generic approval to the handoff command without resolving", async () => {
+    const resolve = vi.fn();
+    stubServerApi({
+      "v1.threads.:id.interactions.:interactionId.$get": vi.fn(
+        async () => handoff,
+      ),
+      "v1.threads.:id.interactions.:interactionId.resolve.$post": resolve,
+    });
+    await expect(
+      runCommand(
+        ["thread", "interactions", "approve", "handoff-1", "thread-1"],
+        register,
+      ),
+    ).rejects.toThrow("process.exit:1");
+    expect(collectLogLines(vi.mocked(console.error)).join("\n")).toContain(
+      "terminal-handoff resolve",
+    );
+    expect(resolve).not.toHaveBeenCalled();
+  });
+});

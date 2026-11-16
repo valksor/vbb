@@ -43,6 +43,8 @@ export const hostDaemonCommandQuiescePolicyByType = {
   "host.read_file": "allowed",
   "host.read_file_chunk": "allowed",
   "host.read_workspace_agent_context": "allowed",
+  "host.terminal_handoff.targets": "allowed",
+  "host.terminal_handoff.launch": "execution-start",
   "host.remove_path": "execution-start",
   "host.write_file": "execution-start",
   "host.write_skill": "execution-start",

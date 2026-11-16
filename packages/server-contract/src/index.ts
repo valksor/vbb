@@ -31,3 +31,5 @@ export * from "./api/cold-storage.fork.js";
 export * from "./api/spaces.fork.js";
 export * from "./api/execution-profile.js";
 export * from "./api/background-task-output.js";
+
+export * from "./api/terminal-handoffs.fork.js";

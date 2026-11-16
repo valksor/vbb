@@ -171,6 +171,14 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb terminal close`
 - `bb terminal stop`
 
+## terminal-handoff
+
+- `bb terminal-handoff`
+- `bb terminal-handoff create`
+- `bb terminal-handoff show`
+- `bb terminal-handoff run`
+- `bb terminal-handoff resolve`
+
 ## run-in-terminal
 
 - `bb run-in-terminal`

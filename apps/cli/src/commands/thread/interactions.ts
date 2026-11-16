@@ -15,6 +15,7 @@ import {
   isApprovalPendingInteractionResolution,
   isPluginPendingInteraction,
   isPluginPendingInteractionPayload,
+  isTerminalHandoffInteraction,
   isUserQuestionPendingInteraction,
   isUserQuestionPendingInteractionPayload,
   jsonValueSchema,
@@ -25,6 +26,7 @@ import {
   type PluginExtensionPendingInteraction,
   type PluginPendingInteraction,
   type PendingInteractionUserAnswer,
+  type TerminalHandoffInteraction,
   type PendingInteractionApprovalDecision,
   type PendingInteractionGrantablePermissionProfile,
   type PendingInteractionRequestedPermissionProfile,
@@ -134,6 +136,8 @@ function parsePermissionGrantScope(
 }
 
 function formatInteractionKind(interaction: PendingInteraction): string {
+  if (isTerminalHandoffInteraction(interaction)) return "terminal_command";
+
   if (isUserQuestionPendingInteractionPayload(interaction.payload)) {
     return "question";
   }
@@ -319,6 +323,16 @@ function printInteraction(interaction: PendingInteraction): void {
     console.log("  Delivery: waiting for provider acknowledgement");
   }
 
+  if (isTerminalHandoffInteraction(interaction)) {
+    for (const line of formatPendingInteractionSubjectDetailLines(interaction)) {
+      console.log(`  ${line}`);
+    }
+    console.log(`  Launch state: ${interaction.payload.launch.state}`);
+    if (interaction.resolution) {
+      console.log(`  Outcome: ${interaction.resolution.outcome}`);
+    }
+    return;
+  }
   if (isUserQuestionPendingInteraction(interaction)) {
     printUserQuestionInteraction(interaction);
     return;
@@ -562,7 +576,7 @@ interface ResolveInteractionArgs {
 interface ResolveInteractionSuccessMessageArgs {
   interactionId: string;
   resolution: PendingInteractionResolution;
-  updated: PendingInteraction;
+  updated: Exclude<PendingInteraction, TerminalHandoffInteraction>;
 }
 
 async function resolveInteraction(args: ResolveInteractionArgs): Promise<void> {
@@ -571,6 +585,11 @@ async function resolveInteraction(args: ResolveInteractionArgs): Promise<void> {
     interactionId: args.interactionId,
     threadId: args.threadId,
   });
+  if (isTerminalHandoffInteraction(interaction)) {
+    throw new Error(
+      `Use ${BRAND_CLI} terminal-handoff resolve to report the command outcome.`,
+    );
+  }
   const resolution = args.buildResolution(interaction);
   const sdk = createCliBbSdk(args.getUrl());
   const updated = await sdk.threads.interactions
@@ -586,6 +605,11 @@ async function resolveInteraction(args: ResolveInteractionArgs): Promise<void> {
       );
     });
 
+  if (isTerminalHandoffInteraction(updated)) {
+    throw new Error(
+      `Use ${BRAND_CLI} terminal-handoff resolve to report the command outcome.`,
+    );
+  }
   if (args.json) {
     outputJson({ json: args.json }, updated);
     return;
@@ -687,7 +711,7 @@ function formatResolutionSuccessMessage(
 }
 
 function formatAnswerResolutionSuccessMessage(
-  args: Pick<ResolveInteractionSuccessMessageArgs, "interactionId" | "updated">,
+  args: { interactionId: string; updated: PendingInteraction },
 ): string {
   if (args.updated.status === "resolving") {
     return `Interaction ${args.interactionId} submitted (answered); delivering to provider`;

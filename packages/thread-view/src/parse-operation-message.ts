@@ -14,6 +14,7 @@ import {
   THREAD_CONTEXT_CLEAR_OPERATION,
   THREAD_CONTEXT_CLEARED_DETAIL,
   isApprovalInteractionLifecycle,
+  isTerminalHandoffInteractionLifecycle,
   isPluginInteractionLifecycle,
   isUserQuestionInteractionLifecycle,
   ownershipChangeOperationMetadataSchema,
@@ -479,8 +480,60 @@ function buildInteractionLifecycleMessage(
   | EventProjectionPermissionGrantLifecycleMessage
   | EventProjectionUserQuestionLifecycleMessage
   | EventProjectionPluginFormLifecycleMessage
+  | EventProjectionOperationMessage
   | null {
   const { interaction } = decoded;
+  if (isTerminalHandoffInteractionLifecycle(interaction)) {
+    const outcome = interaction.resolution?.outcome;
+    const status =
+      interaction.status === "interrupted" || outcome === "cancelled"
+        ? "interrupted"
+        : outcome === "completed"
+          ? "completed"
+          : outcome === "failed"
+            ? "error"
+            : "pending";
+    const title =
+      status === "completed"
+        ? "You reported that the command finished."
+        : status === "error"
+          ? "You reported that the command failed."
+          : status === "interrupted"
+            ? "Terminal handoff cancelled."
+            : "Run command in terminal";
+    const { command, cwd, language, reason, hostId } = interaction.payload;
+    const detail = [
+      `Command: ${command}`,
+      `Directory: ${cwd}`,
+      `Machine: ${hostId}`,
+      `Shell: ${language}`,
+      `Reason: ${reason}`,
+      ...(outcome ? [`Outcome: ${outcome}`] : []),
+      ...(outcome === "failed" && interaction.resolution?.details
+        ? [`What happened: ${interaction.resolution.details}`]
+        : []),
+    ].join("\n");
+    return op(decoded, meta, "terminal_handoff", {
+      opType: "operation",
+      title,
+      detail: status === "pending" ? undefined : detail,
+      status,
+      threadOperation: {
+        operation: "other",
+        rawOperation: "terminal_handoff",
+        operationId: interaction.id,
+        status:
+          status === "pending"
+            ? "running"
+            : status === "completed"
+              ? "completed"
+              : status === "error"
+                ? "failed"
+                : "other",
+        rawStatus: status,
+      },
+    });
+  }
   if (isUserQuestionInteractionLifecycle(interaction)) {
     return buildUserQuestionLifecycleMessage(decoded, interaction, meta);
   }
@@ -744,6 +797,7 @@ export function interruptOperationMessage(
   message: EventProjectionOperationMessage,
 ): void {
   if (message.status !== "pending") return;
+  if (message.threadOperation?.rawOperation === "terminal_handoff") return;
   message.status = "interrupted";
   message.completedAt = message.createdAt;
 

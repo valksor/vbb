@@ -28,3 +28,10 @@ The CLI targets `http://127.0.0.1:38986`. `BB_SERVER_URL` overrides that, and wh
 The app launcher takes the command names `start`, `stop`, `config`, `env`, `client`, and `host-daemon`. A plugin may register a command with one of those names, but `vbb <name>` goes to the launcher, so the plugin command runs as `vbb plugin run <id>`. The CLI logs a warning when a plugin registers one. The list is `BRAND_APP_COMMAND_NAMES` in `packages/config/src/brand.fork.ts`.
 
 The upstream guide templates and skill references keep their bb command text. The build rewrites it to `vbb` when it generates `templates.generated.ts` and when it bundles skills, so do not edit those files for the rename. See `packages/domain/src/brand-text.fork.mjs`.
+
+`vbb terminal-handoff create|show|run|resolve` exposes the terminal handoff
+lifecycle through the core SDK. Keep the terminal guide, JSON guide, and bb-cli
+command index aligned with these commands. The user launches the command on the
+thread's bound execution machine and reports the outcome; acknowledgement does
+not confirm completion. The preferred agent entry point is the core
+`bb_request_terminal_command` tool.

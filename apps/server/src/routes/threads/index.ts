@@ -1,3 +1,4 @@
+import { registerTerminalHandoffRoutes } from "./terminal-handoffs.fork.js";
 import type { Hono } from "hono";
 import { registerBranchPromotionRoutes } from "./branch-promotion.fork.js";
 import type { AppDeps } from "../../types.js";
@@ -19,6 +20,7 @@ export function registerThreadRoutes(
   registerThreadActionRoutes(app, deps, plugins);
   registerThreadDataRoutes(app, deps);
   registerThreadInteractionRoutes(app, deps);
+  registerTerminalHandoffRoutes(app, deps, plugins);
   registerThreadMcpRoutes(app, deps);
   registerThreadTabRoutes(app, deps);
 }

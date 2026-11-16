@@ -25,6 +25,7 @@ import type { CommandOf } from "./command-dispatch-support.js";
 import { PROVIDER_INSTALLATION_GATE_TTL_MS } from "./provider-installation-gate.js";
 import { RuntimeManager } from "./runtime-manager.js";
 import { stageInjectedSkillSources } from "./injected-skills.js";
+import { createTerminalHandoffRuntime } from "./terminal-handoff-runtime.fork.js";
 
 const WORKSPACE_PATH = "/tmp/bb-command-dispatch-test";
 
@@ -406,6 +407,56 @@ async function runSuccessfulClaudeCodeUpdateVerification(args: {
 }
 
 describe("dispatchCommand", () => {
+  it("dispatches terminal handoff RPC through the shared runtime", async () => {
+    const open = vi.fn(async () => undefined);
+    const terminalHandoffRuntime = createTerminalHandoffRuntime({
+      openInTarget: open,
+      listWorkspaceOpenTargets: async () => [
+        {
+          id: "terminal",
+          kind: "terminal",
+          label: "Terminal",
+          capabilities: {
+            openDirectory: true,
+            openFile: true,
+            openFileAtLine: false,
+            runCommand: true,
+          },
+        },
+      ],
+    });
+    const options = {
+      ...makeDispatchOptions({
+        runtimeManager: new RuntimeManager({
+          createRuntime,
+          provisionWorkspace: async () => createWorkspace(),
+        }),
+      }),
+      terminalHandoffRuntime,
+    };
+    const signal = new AbortController().signal;
+    expect(
+      await dispatchOnlineRpcCommand(
+        { type: "host.terminal_handoff.targets" },
+        options,
+        signal,
+      ),
+    ).toMatchObject({ enabled: true });
+    expect(
+      await dispatchOnlineRpcCommand(
+        {
+          type: "host.terminal_handoff.launch",
+          command: "echo ok",
+          language: "sh",
+          cwd: "/tmp",
+          targetId: "terminal",
+        },
+        options,
+        signal,
+      ),
+    ).toEqual({ status: "acknowledged" });
+    expect(open).toHaveBeenCalledTimes(1);
+  });
   it("probes projectless commands in a stable empty directory and preserves selected workspaces", async () => {
     const dataDir = await makeTempDir("bb-command-catalog-");
     const workspace = path.join(dataDir, "workspace");

@@ -23,6 +23,12 @@ describe("selectCommandGroups", () => {
     ]);
   });
 
+  it("loads the terminal handoff family lazily", () => {
+    expect(
+      selectCommandGroups("terminal-handoff").map((group) => group.name),
+    ).toEqual(["terminal-handoff"]);
+  });
+
   it("needs every group, in help order, whenever commander shows the full program", () => {
     for (const firstArg of [undefined, "help", "--help", "-h", "linear"]) {
       expect(

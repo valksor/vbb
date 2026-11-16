@@ -10,6 +10,8 @@ import {
   getThread,
   listEnvironments,
   listQueuedThreadMessages,
+  setPendingInteractionInterrupted,
+  setPendingInteractionResolved,
   threads,
 } from "@bb/db";
 import {
@@ -47,6 +49,7 @@ import {
   seedThreadFixture,
   seedThreadRuntimeState,
   seedThreadStop,
+  seedTurnStarted,
 } from "../helpers/seed.js";
 import { startTestServer, withTestHarness } from "../helpers/test-app.js";
 import type { TestAppHarness } from "../helpers/test-app.js";
@@ -1825,6 +1828,106 @@ describe("internal event and tool-call routes", () => {
           .where(eq(events.threadId, thread.id))
           .all(),
       ).toHaveLength(0);
+    });
+  });
+});
+
+describe("terminal handoff core tool", () => {
+  it("uses authenticated call identity, persists once, and does not launch", async () => {
+    await withTestHarness(async (harness) => {
+      const { deps, hub } = harness;
+      const { host, session } = seedHostSession(deps);
+      const { project } = seedProjectWithSource(deps, { hostId: host.id });
+      const environment = seedEnvironment(deps, {
+        hostId: host.id,
+        projectId: project.id,
+      });
+      const thread = seedThread(deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+        status: "active",
+      });
+      seedTurnStarted(deps, { threadId: thread.id, turnId: "turn-handoff" });
+      const rpc = vi.spyOn(hub, "requestHostOnlineRpc");
+      const command = "printf '%s\\n' \"$HOME\"\necho done";
+      const args = {
+        harness,
+        sessionId: session.id,
+        threadId: thread.id,
+        tool: "bb_request_terminal_command",
+        turnId: "turn-handoff",
+        callId: "call-handoff",
+        arguments: { command, language: "sh", cwd: "/tmp", reason: "input" },
+      };
+      const first = await postToolCall(args);
+      const response = (await first.json()) as ToolCallResponse;
+      expect(response.success).toBe(true);
+      expect(response.contentItems[0]).toMatchObject({
+        type: "inputText",
+        text: expect.stringContaining("waiting for the user"),
+      });
+      await postToolCall(args);
+      const interactions =
+        deps.pendingInteractions.listPendingThreadInteractions(thread.id);
+      expect(interactions).toHaveLength(1);
+      expect(interactions[0]!.payload).toMatchObject({
+        command,
+        source: { callId: "call-handoff", turnId: "turn-handoff" },
+      });
+      const stale = await postToolCall({
+        ...args,
+        turnId: "stale-turn",
+        callId: "stale",
+      });
+      expect(await stale.json()).toMatchObject({
+        success: false,
+        contentItems: [
+          {
+            type: "inputText",
+            text: "This terminal handoff request belongs to an inactive turn.",
+          },
+        ],
+      });
+      const handoffId = interactions[0]!.id;
+      setPendingInteractionResolved(harness.db, {
+        id: handoffId,
+        resolution: JSON.stringify({
+          kind: "terminal_command_outcome",
+          outcome: "completed",
+        }),
+      });
+      const resolved = await (await postToolCall(args)).json();
+      expect(resolved).toMatchObject({
+        success: true,
+        contentItems: [
+          {
+            text: `Terminal handoff ${handoffId} already has a user-reported outcome. Verify the requested effect before reporting success.`,
+          },
+        ],
+      });
+      const secondArgs = { ...args, callId: "call-interrupted" };
+      await postToolCall(secondArgs);
+      const second = deps.pendingInteractions.listPendingThreadInteractions(
+        thread.id,
+      )[0]!;
+      setPendingInteractionInterrupted(harness.db, {
+        id: second.id,
+        statusReason: "manual-stop",
+      });
+      const interrupted = await (await postToolCall(secondArgs)).json();
+      expect(interrupted).toMatchObject({
+        success: true,
+        contentItems: [
+          {
+            text: `Terminal handoff ${second.id} was cancelled. Do not repeat this request.`,
+          },
+        ],
+      });
+      expect(
+        deps.pendingInteractions.listPendingThreadInteractions(thread.id),
+      ).toHaveLength(0);
+      expect(rpc).not.toHaveBeenCalled();
+      rpc.mockRestore();
     });
   });
 });

@@ -231,6 +231,7 @@ type ExpectedBbSdkKey =
   | "subscribe"
   | "system"
   | "terminals"
+  | "terminalHandoffs"
   | "theme"
   | "threadSections"
   | "threads";

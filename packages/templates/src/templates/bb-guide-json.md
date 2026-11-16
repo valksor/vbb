@@ -112,6 +112,18 @@ the most-parsed commands ends with the same shape.
   bb environment show <id> --json
     {id, name, projectId, hostId, path, branchName, baseBranch, status, lifecycle}
 
+  bb terminal-handoff create <command-file|-> --thread <id> --cwd <absolute-path> --language <sh|bash|zsh|shell> --reason <text> --json
+    {id, threadId, turnId: null, status, statusReason, createdAt, expiresAt?, resolvedAt, origin: {kind, feature}, payload: {kind, command, language, cwd, reason, environmentId, hostId, source, launch}, resolution}
+
+  bb terminal-handoff show <id> --json
+    {id, threadId, turnId: null, status, statusReason, createdAt, expiresAt?, resolvedAt, origin: {kind, feature}, payload: {kind, command, language, cwd, reason, environmentId, hostId, source, launch}, resolution}
+
+  bb terminal-handoff run <id> [--target <id>] [--again] --json
+    {id, threadId, turnId: null, status, statusReason, createdAt, expiresAt?, resolvedAt, origin: {kind, feature}, payload: {kind, command, language, cwd, reason, environmentId, hostId, source, launch}, resolution}
+
+  bb terminal-handoff resolve <id> --outcome <completed|failed|cancelled> [--details <text>] --json
+    {id, threadId, turnId: null, status, statusReason, createdAt, expiresAt?, resolvedAt, origin: {kind, feature}, payload: {kind, command, language, cwd, reason, environmentId, hostId, source, launch}, resolution}
+
   bb terminal list --thread <id> --json
     {sessions: [{id, title, status, exitCode, closeReason, cols, rows}]}    (wrapped in .sessions)
 

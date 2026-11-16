@@ -2497,3 +2497,56 @@ describe("@bb/sdk", () => {
     ]);
   });
 });
+
+describe("terminal handoff SDK", () => {
+  it("binds all five operations and preserves command fields", async () => {
+    const payload = {
+      command: "printf '%s\\n' \"$HOME\"\necho done",
+      language: "sh" as const,
+      cwd: "/tmp",
+      reason: " input ",
+    };
+    const queue = createFetchQueue([
+      { body: {} },
+      { body: {} },
+      { body: { enabled: true, targets: [] } },
+      { body: {} },
+      { body: {} },
+    ]);
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        fetch: queue.fetch,
+        runtime: "node",
+      }),
+    });
+    await sdk.terminalHandoffs.create({ threadId: "thr_test", ...payload });
+    await sdk.terminalHandoffs.get({ handoffId: "pint_test" });
+    await sdk.terminalHandoffs.targets({ handoffId: "pint_test" });
+    await sdk.terminalHandoffs.launch({
+      handoffId: "pint_test",
+      again: true,
+      targetId: "terminal",
+    });
+    await sdk.terminalHandoffs.resolve({
+      handoffId: "pint_test",
+      kind: "terminal_command_outcome",
+      outcome: "failed",
+      details: "user text",
+    });
+    expect(queue.requests.map(({ method, url }) => [method, url])).toEqual([
+      ["POST", "http://bb.test/api/v1/threads/thr_test/terminal-handoffs"],
+      ["GET", "http://bb.test/api/v1/terminal-handoffs/pint_test"],
+      ["GET", "http://bb.test/api/v1/terminal-handoffs/pint_test/targets"],
+      ["POST", "http://bb.test/api/v1/terminal-handoffs/pint_test/launch"],
+      ["POST", "http://bb.test/api/v1/terminal-handoffs/pint_test/resolve"],
+    ]);
+    expect(JSON.parse(queue.requests[0]!.bodyText!)).toEqual(payload);
+    expect(JSON.parse(queue.requests[3]!.bodyText!)).toEqual({ again: true, targetId: "terminal" });
+    expect(JSON.parse(queue.requests[4]!.bodyText!)).toEqual({
+      kind: "terminal_command_outcome",
+      outcome: "failed",
+      details: "user text",
+    });
+  });
+});

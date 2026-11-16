@@ -11,6 +11,7 @@ import type {
 import {
   isApprovalPendingInteractionPayload,
   isUserQuestionPendingInteractionPayload,
+  isTerminalHandoffInteraction,
 } from "@bb/domain";
 import { assertNever } from "./assert-never.js";
 import {
@@ -138,6 +139,16 @@ function formatPermissionSummaryLine(
 export function formatPendingInteractionSubjectDetailLines(
   interaction: PendingInteraction,
 ): string[] {
+  if (isTerminalHandoffInteraction(interaction)) {
+    const { command, cwd, hostId, language, reason } = interaction.payload;
+    return [
+      `Command: ${command}`,
+      `Directory: ${cwd}`,
+      `Machine: ${hostId}`,
+      `Shell: ${language}`,
+      `Reason: ${reason}`,
+    ];
+  }
   if (isUserQuestionPendingInteractionPayload(interaction.payload)) {
     return interaction.payload.questions.map((question) => question.prompt);
   }
@@ -236,6 +247,7 @@ function resolveGrantedPermissionsForApproval(
   interaction: PendingInteraction,
   decision: PendingInteractionApprovalDecision,
 ): PendingInteractionGrantedPermissionProfile | null {
+  if (isTerminalHandoffInteraction(interaction)) return null;
   if (!isApprovalPendingInteractionPayload(interaction.payload)) {
     return null;
   }

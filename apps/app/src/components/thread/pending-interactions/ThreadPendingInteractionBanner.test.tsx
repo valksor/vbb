@@ -31,6 +31,10 @@ import { makePluginRegistrationSet as registrationSet } from "@/test/fixtures/pl
 import { BottomAnchorContext } from "@/components/ui/bottom-anchored-scroll-body";
 import { createInertScrollPositionKeeper } from "@/test/scroll-position-keeper";
 
+vi.mock("./TerminalHandoffBanner.fork", () => ({
+  TerminalHandoffBanner: () => <div data-testid="terminal-renderer" />,
+}));
+
 const mocks = vi.hoisted(() => ({
   resolveMutateAsync: vi.fn(async () => ({})),
   stopMutateAsync: vi.fn(async () => undefined),
@@ -740,6 +744,34 @@ describe("ThreadPendingInteractionBanner collapsed strip", () => {
 });
 
 describe("ThreadPendingInteractionBanners", () => {
+  it("dispatches terminal requests to the terminal renderer", () => {
+    const interaction: PendingInteraction = {
+      id: "pint_terminal",
+      threadId: "thr_1",
+      turnId: null,
+      status: "pending",
+      statusReason: null,
+      createdAt: 1,
+      resolvedAt: null,
+      resolution: null,
+      origin: { kind: "core", feature: "terminal_handoff" },
+      payload: {
+        kind: "terminal_command",
+        command: "echo ok",
+        language: "sh",
+        cwd: "/tmp",
+        reason: "input",
+        hostId: "host",
+        environmentId: "env",
+        source: null,
+        launch: { state: "unattempted" },
+      },
+    };
+    renderBanner(interaction);
+    expect(screen.getByTestId("terminal-renderer")).toBeTruthy();
+    expect(screen.queryByTestId("plugin-request-banner")).toBeNull();
+  });
+
   function questionCard(id: string, prompt: string): PendingInteraction {
     return {
       id,

@@ -855,7 +855,9 @@ function MarkdownCode({
   const codeText =
     typeof children === "string" ? children.replace(/\n$/, "") : "";
   const language = getMarkdownCodeLanguage({ className: codeClassName });
-  const isBlock = isMarkdownCodeBlock({ codeText, language });
+  const isBlock =
+    isMarkdownCodeBlock({ codeText, language }) ||
+    (typeof children === "string" && children.endsWith("\n"));
   if (isBlock) {
     const original = (
       <MarkdownCodeBlock

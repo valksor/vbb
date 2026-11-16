@@ -19,12 +19,12 @@ afterEach(() => {
 function renderMarkdownWithRunner(
   content: string,
   shellCommandRunner:
-    | ((code: string, language: string) => void)
+    | ((code: string, language: string | null) => void)
     | null = vi.fn(),
 ) {
   return render(
     <ShellCommandRunnerSourceProvider runner={shellCommandRunner}>
-      <ShellRunMarkdownPreview shellRun content={content} />
+      <ShellRunMarkdownPreview shellRun allowUnlabelled content={content} />
     </ShellCommandRunnerSourceProvider>,
   );
 }
@@ -32,6 +32,19 @@ function renderMarkdownWithRunner(
 const BASH_BLOCK = "```bash\nnpm run build\n```";
 
 describe("MarkdownPreview shell command run button", () => {
+  it("offers Run as shell for an unlabelled inspection block", () => {
+    renderMarkdownWithRunner(
+      "```\nprintf 'rules\\n'\nprintf 'states\\n'\nprintf 'info\\n'\nprintf 'interfaces\\n'\n```",
+    );
+
+    expect(screen.getByRole("button", { name: "Run as shell" })).toBeTruthy();
+    const runner = vi.fn();
+    cleanup();
+    renderMarkdownWithRunner("```\nprintf 'rules\\n'\n```", runner);
+    fireEvent.click(screen.getByRole("button", { name: "Run as shell" }));
+    expect(runner).toHaveBeenCalledWith("printf 'rules\\n'", null);
+  });
+
   it.each(["bash", "sh", "zsh", "shell"])(
     "shows the run button for a %s block with the language in its accessible name",
     (language) => {
@@ -51,7 +64,6 @@ describe("MarkdownPreview shell command run button", () => {
     ["ansi", "```ansi\n\x1b[31merror\x1b[0m\n```"],
     ["output", "```output\nBUILD SUCCESS\n```"],
     ["fish", "```fish\nabbr -a gco git checkout\n```"],
-    ["untagged", "```\nnpm run build\n```"],
   ])("hides the run button for a %s block", (_language, content) => {
     renderMarkdownWithRunner(content);
 
@@ -79,7 +91,11 @@ describe("MarkdownPreview shell command run button", () => {
   it("re-renders and shows the run button when the runner arrives late", () => {
     const { rerender } = render(
       <ShellCommandRunnerSourceProvider runner={null}>
-        <ShellRunMarkdownPreview shellRun content={BASH_BLOCK} />
+        <ShellRunMarkdownPreview
+          shellRun
+          allowUnlabelled
+          content={BASH_BLOCK}
+        />
       </ShellCommandRunnerSourceProvider>,
     );
 
@@ -90,7 +106,11 @@ describe("MarkdownPreview shell command run button", () => {
     const runner = vi.fn();
     rerender(
       <ShellCommandRunnerSourceProvider runner={runner}>
-        <ShellRunMarkdownPreview shellRun content={BASH_BLOCK} />
+        <ShellRunMarkdownPreview
+          shellRun
+          allowUnlabelled
+          content={BASH_BLOCK}
+        />
       </ShellCommandRunnerSourceProvider>,
     );
 
@@ -105,6 +125,7 @@ describe("MarkdownPreview shell command run button", () => {
     render(
       <ShellCommandRunnerSourceProvider runner={runner}>
         <ShellRunMarkdownPreview
+          allowUnlabelled
           shellRun
           content={`\`\`\`bash\n${codeText}\n\`\`\``}
         />

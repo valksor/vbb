@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import { createAsyncTtlMemo } from "@bb/async-cache";
 import { serve } from "@hono/node-server";
 import {
@@ -6,9 +5,7 @@ import {
   type BuildLocalAppOriginsArgs,
 } from "@bb/config/local-app-origins";
 import {
-  formatClientConfigPath,
   normalizeClientServerOrigin,
-  parseClientConfig,
   resolveClientSshAuthority,
   type ClientConfig,
 } from "@bb/config/client-config";
@@ -24,9 +21,6 @@ import {
   type WorkspaceOpenTarget,
 } from "@bb/host-daemon-contract";
 import {
-  createWorkspaceOpenTargetRuntime,
-  listWorkspaceOpenTargetsWithRuntime,
-  openPathInTargetWithRuntime,
   type OpenPathInTargetArgs,
   type ListWorkspaceOpenTargetsOptions,
   WorkspaceOpenTargetError,
@@ -38,12 +32,15 @@ import { isFsErrorWithCode } from "./fs-errors.js";
 import type { HostDaemonLocalApiConfig } from "./local-api-config.js";
 import {
   assertNoRemoteRunCommand,
-  createRunCommandGate,
   startRunCommandMaintenance,
 } from "./local-api.fork.js";
 import type { HostDaemonLogger } from "./logger.js";
 import { resolveHostPlatform } from "./host-platform.js";
-import { userExecutableProcessOptions } from "./user-executable-env.js";
+import {
+  createTerminalHandoffRuntime,
+  readClientConfig,
+  type TerminalHandoffRuntime,
+} from "./terminal-handoff-runtime.fork.js";
 import { BRAND_CLI } from "@bb/config/brand";
 
 type WorkspaceOpenTargetListHandler = (
@@ -64,6 +61,7 @@ interface StartLocalApiServerOptions {
   listWorkspaceOpenTargets?: WorkspaceOpenTargetListHandler;
   openInTarget?: OpenInTargetHandler;
   shellEnv?: () => NodeJS.ProcessEnv;
+  terminalHandoffRuntime?: TerminalHandoffRuntime;
 }
 
 export interface LocalApiServer {
@@ -82,7 +80,6 @@ interface ResolveOpenPathInTargetArgs {
 }
 
 const CLIENT_CONFIG_CACHE_TTL_MS = 1_000;
-const WORKSPACE_OPEN_TARGETS_CACHE_TTL_MS = 60_000;
 const EMPTY_CLIENT_CONFIG: ClientConfig = { servers: {} };
 
 function isSelfEvidentLocalHostname(hostname: string): boolean {
@@ -113,19 +110,6 @@ function createClientConfigLoader(
       return cache.run(dataDir, () => readClientConfig(dataDir));
     },
   };
-}
-
-async function readClientConfig(dataDir: string): Promise<ClientConfig> {
-  try {
-    return parseClientConfig(
-      JSON.parse(await fs.readFile(formatClientConfigPath(dataDir), "utf8")),
-    );
-  } catch (error) {
-    if (!isFsErrorWithCode(error, "ENOENT")) {
-      throw error;
-    }
-    return EMPTY_CLIENT_CONFIG;
-  }
 }
 
 async function isConfiguredClientOrigin(
@@ -186,52 +170,14 @@ async function resolveOpenPathInTargetArgs({
   };
 }
 
-function workspaceOpenTargetRuntime(options: StartLocalApiServerOptions) {
-  return createWorkspaceOpenTargetRuntime({
-    ...userExecutableProcessOptions(options.shellEnv?.() ?? {}),
-  });
-}
-
-function createWorkspaceOpenTargetLoader(
-  options: StartLocalApiServerOptions,
-): WorkspaceOpenTargetListHandler {
-  const cache = createAsyncTtlMemo<string | undefined, WorkspaceOpenTarget[]>({
-    ttlMs: WORKSPACE_OPEN_TARGETS_CACHE_TTL_MS,
-    maxEntries: 1,
-    staleWhileRevalidate: true,
-  });
-
-  return async (query) => {
-    const runtime = workspaceOpenTargetRuntime(options);
-    const load = (query: ListWorkspaceOpenTargetsOptions) =>
-      options.listWorkspaceOpenTargets
-        ? options.listWorkspaceOpenTargets(query)
-        : listWorkspaceOpenTargetsWithRuntime(runtime, query);
-    const shellPath = runtime.env?.PATH;
-    cache.invalidateWhere((key) => key !== shellPath);
-    const baseTargets = await cache.run(shellPath, () => load({}));
-    return query.path === undefined
-      ? baseTargets
-      : load({ path: query.path, baseTargets });
-  };
-}
-
 export async function startLocalApiServer(
   options: StartLocalApiServerOptions,
 ): Promise<LocalApiServer> {
   startRunCommandMaintenance();
   const app = new Hono();
   const clientConfigLoader = createClientConfigLoader(options.dataDir);
-  const listWorkspaceOpenTargets = createWorkspaceOpenTargetLoader(options);
-  const runCommand = createRunCommandGate({
-    configLoader: {
-      load: async () =>
-        options.dataDir === undefined
-          ? EMPTY_CLIENT_CONFIG
-          : readClientConfig(options.dataDir),
-    },
-    logger: options.logger,
-  });
+  const terminalHandoffRuntime =
+    options.terminalHandoffRuntime ?? createTerminalHandoffRuntime(options);
   const originArgs: BuildLocalAppOriginsArgs = {
     serverPort: options.serverPort,
   };
@@ -315,32 +261,22 @@ export async function startLocalApiServer(
     workspaceOpenTargetsQuerySchema,
     async (c, query) =>
       c.json({
-        targets: await runCommand.filterTargets(
-          await listWorkspaceOpenTargets(query),
-        ),
+        targets: (await terminalHandoffRuntime.targets(query)).targets,
       }),
   );
 
   post("/open-in-target", openInTargetRequestSchema, async (c, payload) => {
-    const denied = await runCommand.admit(
-      payload,
-      c.req.header("origin") ?? null,
-    );
-    if (denied) return c.json(denied, 400);
     try {
-      await (
-        options.openInTarget ??
-        ((args) =>
-          openPathInTargetWithRuntime(
-            args,
-            workspaceOpenTargetRuntime(options),
-          ))
-      )(
-        await resolveOpenPathInTargetArgs({
-          configLoader: clientConfigLoader,
-          request: payload,
-        }),
+      const denied = await terminalHandoffRuntime.open(
+        payload,
+        c.req.header("origin") ?? null,
+        () =>
+          resolveOpenPathInTargetArgs({
+            configLoader: clientConfigLoader,
+            request: payload,
+          }),
       );
+      if (denied) return c.json(denied, 400);
     } catch (error) {
       if (error instanceof WorkspaceOpenTargetError) {
         throw new HTTPException(400, { message: error.message });

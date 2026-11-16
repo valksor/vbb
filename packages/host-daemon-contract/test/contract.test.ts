@@ -105,6 +105,8 @@ interface OnlineRpcResponseRoundTripCase {
 }
 
 const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
+  "host.terminal_handoff.targets": { enabled: true, targets: [] },
+  "host.terminal_handoff.launch": { status: "acknowledged" },
   "environment.hook.run": {},
   "environment.hook.cancel": { status: "terminated" },
   "environment.inspect_cleanup": {
@@ -1176,8 +1178,63 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(282);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(283);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
+  });
+
+  it("distinguishes launch acknowledgement from rejection without completion", () => {
+    const command = {
+      type: "host.terminal_handoff.launch" as const,
+      command: "echo ok",
+      language: "sh" as const,
+      cwd: "/tmp",
+      targetId: "terminal",
+    };
+    expect(contract.coreHostDaemonCommandRegistry[command.type].retryable).toBe(
+      false,
+    );
+    expect(contract.hostDaemonQuiescePolicyForCommand(command)).toBe(
+      "execution-start",
+    );
+    expect(
+      contract.parseHostDaemonOnlineRpcResultForCommand(command, {
+        status: "acknowledged",
+      }),
+    ).toEqual({ status: "acknowledged" });
+    expect(
+      contract.parseHostDaemonOnlineRpcResultForCommand(command, {
+        status: "rejected",
+        code: "run_command_disabled",
+        message: "disabled",
+      }),
+    ).toMatchObject({ status: "rejected" });
+    expect(() =>
+      contract.parseHostDaemonOnlineRpcResultForCommand(command, {
+        status: "acknowledged",
+        exitCode: 0,
+      }),
+    ).toThrow();
+    expect(
+      contract.hostDaemonOnlineRpcCommandSchema.safeParse({
+        ...command,
+        command: "echo\u0000bad",
+      }).success,
+    ).toBe(false);
+    for (const cwd of [
+      "/tmp/../work",
+      "C:\\Users\\test",
+      "\\\\server\\share\\work",
+    ]) {
+      expect(
+        contract.hostDaemonOnlineRpcCommandSchema.parse({ ...command, cwd }),
+      ).toMatchObject({ cwd });
+    }
+    for (const cwd of ["work", "../work", "C:work"]) {
+      expect(
+        contract.hostDaemonOnlineRpcCommandSchema.safeParse({ ...command, cwd })
+          .success,
+      ).toBe(false);
+    }
   });
 
   it("accepts only daemons that preserve optional user questions", () => {
@@ -1218,7 +1275,8 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(279)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(280)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(281)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(282)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(282)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(283)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });

@@ -50,6 +50,7 @@ describe("thread runtime config", () => {
         "bb_enter_branch",
         "bb_keep_checkout",
         "update_environment_directory",
+        "bb_request_terminal_command",
       ]);
       expect(runtimeConfig.instructions).not.toContain("bb_enter_worktree");
       expect(runtimeConfig.instructions).toContain("bb_enter_branch");
@@ -97,6 +98,7 @@ describe("thread runtime config", () => {
 
       expect(runtimeConfig.dynamicTools.map((tool) => tool.name)).toEqual([
         "update_environment_directory",
+        "bb_request_terminal_command",
       ]);
       expect(runtimeConfig.instructions).not.toContain("bb_enter_worktree");
       expect(runtimeConfig.instructions).not.toContain("bb_keep_checkout");
@@ -142,6 +144,7 @@ describe("thread runtime config", () => {
 
       expect(runtimeConfig.dynamicTools.map((tool) => tool.name)).toEqual([
         "update_environment_directory",
+        "bb_request_terminal_command",
       ]);
       expect(runtimeConfig.instructions).not.toContain("bb_enter_worktree");
     });
@@ -187,6 +190,7 @@ describe("thread runtime config", () => {
 
       expect(runtimeConfig.dynamicTools.map((tool) => tool.name)).toEqual([
         "update_environment_directory",
+        "bb_request_terminal_command",
       ]);
       expect(runtimeConfig.instructions).not.toContain("bb_enter_worktree");
     });

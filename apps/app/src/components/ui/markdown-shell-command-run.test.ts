@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   isRunnableShellCodeBlock,
   isRunnableShellCodeLanguage,
-  stripBidiControlCharacters,
 } from "./markdown-shell-command-run";
 
 describe("isRunnableShellCodeLanguage", () => {
@@ -86,34 +85,5 @@ describe("isRunnableShellCodeBlock", () => {
     expect(isRunnableShellCodeBlock({ code: "echo a​b" })).toBe(false);
     expect(isRunnableShellCodeBlock({ code: "echo a‎b" })).toBe(false);
     expect(isRunnableShellCodeBlock({ code: "echo a\u0001b" })).toBe(false);
-  });
-});
-
-describe("stripBidiControlCharacters", () => {
-  it("strips the bidi control characters pinned by the request schema", () => {
-    expect(
-      stripBidiControlCharacters(
-        "a‪b‬c‮d‫e⁦f⁩g⁨h⁧i؜j",
-      ),
-    ).toBe("abcdefghij");
-  });
-
-  it("strips the shared invisible and reordering characters", () => {
-    expect(
-      stripBidiControlCharacters(
-        "a‎b‏c​d⁠e⁡f⁢g⁣h⁤i﻿j‪k‫l‬m‭n⁦o⁧p⁨q⁩r؜s",
-      ),
-    ).toBe("abcdefghijklmnopqrs");
-  });
-
-  it("keeps zero-width joiner, zero-width non-joiner, and soft hyphen", () => {
-    const text = "a‍b‌c­d";
-    expect(stripBidiControlCharacters(text)).toBe(text);
-  });
-
-  it("leaves text without bidi controls unchanged", () => {
-    expect(stripBidiControlCharacters("rm -rf /tmp/x\nls -la")).toBe(
-      "rm -rf /tmp/x\nls -la",
-    );
   });
 });

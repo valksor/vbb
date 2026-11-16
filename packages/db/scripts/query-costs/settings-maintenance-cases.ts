@@ -853,6 +853,7 @@ const INTERACTION_CASES: readonly Case[] = [
     run: (db) =>
       interruptPendingInteractionsForThreadIds(db, {
         statusReason: "Host daemon disconnected",
+        terminalHandoffs: "preserve",
         threadIds: hostThreadIds,
       }),
   },

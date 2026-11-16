@@ -29,3 +29,29 @@ Failures exit non-zero with a reason: the local daemon is unreachable, the
 daemon's `runCommandEnabled` gate is off (`npx bb-app client run-command on`
 re-enables it), no terminal target can run commands, or the language tag is not
 one of sh, bash, zsh, shell.
+
+Terminal handoffs
+
+For interactive commands, agents should use the `bb_request_terminal_command`
+core tool. It creates a request for the user and returns without waiting. The
+user launches the command and reports its outcome. The agent then verifies the
+requested effect. An acknowledgement means only that the command was sent to a
+terminal. The request stays pending until the user reports an outcome.
+
+  bb terminal-handoff create <command-file|-> --thread <id> --cwd <absolute-path> --language <sh|bash|zsh|shell> --reason <text>
+  bb terminal-handoff show <id>
+  bb terminal-handoff run <id> [--target <id>] [--again]
+  bb terminal-handoff resolve <id> --outcome <completed|failed|cancelled> [--details <text>]
+
+Each CLI create makes a new request. Tool retries for the same authenticated
+call return the existing request. Agents can create and inspect requests for
+their own thread; only the user can launch a request or report an outcome.
+Failure details are optional and apply only to a failed outcome. Use `--json`
+for the interaction returned by the server.
+
+The execution machine is bound to the thread when the request is created.
+Command launching must be enabled on that machine. BB does not replay a launch
+automatically. After an acknowledged or uncertain launch, check the terminal
+before using `--again`. BB does not collect desktop terminal output or exit
+status. For managed terminal output and exit status, use `bb terminal run` or
+`bb terminal wait`. The direct `bb run-in-terminal` command remains launch-only.

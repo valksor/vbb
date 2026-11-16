@@ -77,6 +77,7 @@ export class BBSdk implements BbSdk {
   readonly status: BbSdk["status"];
   readonly system: BbSdk["system"];
   readonly terminals: BbSdk["terminals"];
+  readonly terminalHandoffs: BbSdk["terminalHandoffs"];
   readonly theme: BbSdk["theme"];
   readonly threadSections: BbSdk["threadSections"];
   readonly threads: BbSdk["threads"];
@@ -101,6 +102,7 @@ export class BBSdk implements BbSdk {
     this.status = sdk.status;
     this.system = sdk.system;
     this.terminals = sdk.terminals;
+    this.terminalHandoffs = sdk.terminalHandoffs;
     this.theme = sdk.theme;
     this.threadSections = sdk.threadSections;
     this.threads = sdk.threads;

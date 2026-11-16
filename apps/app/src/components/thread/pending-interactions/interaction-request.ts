@@ -7,9 +7,11 @@ import {
   type PendingInteraction,
   type PendingInteractionApprovalSubject,
   type PendingInteractionUserQuestionQuestion,
+  type TerminalHandoffPayload,
 } from "@bb/domain";
 
 export type InteractionRequestView =
+  | { family: "terminal"; payload: TerminalHandoffPayload }
   | {
       family: "approval";
       payload: ApprovalPendingInteractionPayload;
@@ -45,6 +47,8 @@ export function classifyInteractionRequest(
 ): InteractionRequestView {
   const { payload } = interaction;
   switch (payload.kind) {
+    case "terminal_command":
+      return { family: "terminal", payload };
     case "user_question":
       return {
         family: "request",

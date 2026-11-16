@@ -115,6 +115,7 @@ describe("interruptPendingInteractionsForThreadIds exclusions", () => {
     const closed = pluginRow(db, thread.id, null);
 
     const interrupted = interruptPendingInteractionsForThreadIds(db, {
+      terminalHandoffs: "preserve",
       excludedIds: [spared.id],
       statusReason: "manual-stop",
       threadIds: [thread.id],
@@ -131,6 +132,7 @@ describe("interruptPendingInteractionsForThreadIds exclusions", () => {
     const second = pluginRow(db, thread.id, null);
 
     const interrupted = interruptPendingInteractionsForThreadIds(db, {
+      terminalHandoffs: "preserve",
       excludedIds: [],
       statusReason: "thread-deleted",
       threadIds: [thread.id],

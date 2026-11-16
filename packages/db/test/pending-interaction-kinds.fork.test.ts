@@ -138,6 +138,7 @@ describe("oldest pending interaction kind", () => {
     const questionThread = createProjectThread(db, project, "question");
     const pluginThread = createProjectThread(db, project, "plugin");
     const extensionThread = createProjectThread(db, project, "extension");
+    const terminalThread = createProjectThread(db, project, "terminal");
     const resolvedThread = createProjectThread(db, project, "resolved");
     const idleThread = createProjectThread(db, project, "idle");
 
@@ -172,6 +173,12 @@ describe("oldest pending interaction kind", () => {
       createdAt: 100,
     });
     insertPendingInteraction(db, {
+      id: "pint_terminal_1",
+      threadId: terminalThread.id,
+      payload: JSON.stringify({ kind: "terminal_command" }),
+      createdAt: 100,
+    });
+    insertPendingInteraction(db, {
       id: "pint_resolved_1",
       threadId: resolvedThread.id,
       payload: planApprovalPayload(),
@@ -185,6 +192,7 @@ describe("oldest pending interaction kind", () => {
       [questionThread.id, "question"],
       [pluginThread.id, "question"],
       [extensionThread.id, "question"],
+      [terminalThread.id, "terminal_command"],
       [resolvedThread.id, null],
       [idleThread.id, null],
     ] as const);

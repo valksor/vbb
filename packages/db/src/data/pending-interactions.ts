@@ -1,6 +1,18 @@
-import { and, desc, eq, inArray, isNotNull, notInArray, or } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import type { PendingInteractionStatus } from "@bb/domain";
+import type {
+  PendingInteractionStatus,
+  TerminalHandoffPayload,
+} from "@bb/domain";
 import type { DbConnection, DbTransaction } from "../connection.js";
 import { createPendingInteractionId } from "../ids.js";
 import { environments, pendingInteractions, threads } from "../schema.js";
@@ -12,13 +24,13 @@ export type PendingInteractionRow = typeof pendingInteractions.$inferSelect;
 
 interface CreatePendingInteractionInputBase {
   expiresAt?: number | null;
-  payload: string;
   threadId: string;
 }
 
 export type CreatePendingInteractionInput =
   | (CreatePendingInteractionInputBase & {
       originKind?: "provider";
+      payload: string;
       providerId: string;
       providerRequestId: string;
       providerThreadId: string;
@@ -26,13 +38,20 @@ export type CreatePendingInteractionInput =
     })
   | (CreatePendingInteractionInputBase & {
       originKind: "plugin";
+      payload: string;
       pluginId: string;
       rendererId: string;
       turnId: string | null;
     })
   | (CreatePendingInteractionInputBase & {
       originKind: "core";
+      payload: string;
       turnId: string;
+    })
+  | (CreatePendingInteractionInputBase & {
+      originKind: "core";
+      payload: TerminalHandoffPayload;
+      turnId: null;
     });
 
 export interface PendingInteractionProviderRequestIdentity {
@@ -67,6 +86,7 @@ export interface InterruptPendingInteractionsForThreadsArgs {
 
 export interface InterruptPendingInteractionsForThreadIdsArgs {
   excludedIds?: readonly string[];
+  terminalHandoffs: "preserve" | "include" | "only";
   statusReason: string;
   threadIds: readonly string[];
 }
@@ -147,7 +167,10 @@ export function createPendingInteraction(
       pluginId: input.originKind === "plugin" ? input.pluginId : null,
       rendererId: input.originKind === "plugin" ? input.rendererId : null,
       status: "pending",
-      payload: input.payload,
+      payload:
+        typeof input.payload === "string"
+          ? input.payload
+          : JSON.stringify(input.payload),
       resolution: null,
       statusReason: null,
       createdAt: now,
@@ -168,6 +191,49 @@ export function getPendingInteraction(
       .select()
       .from(pendingInteractions)
       .where(eq(pendingInteractions.id, id))
+      .get() ?? null
+  );
+}
+
+export function getTerminalHandoffByCall(
+  db: PendingInteractionReadConnection,
+  args: { threadId: string; turnId: string; callId: string },
+): PendingInteractionRow | null {
+  return (
+    db
+      .select()
+      .from(pendingInteractions)
+      .where(
+        and(
+          eq(pendingInteractions.threadId, args.threadId),
+          eq(pendingInteractions.originKind, "core"),
+          sql`json_extract(${pendingInteractions.payload}, '$.kind') = 'terminal_command'`,
+          sql`json_extract(${pendingInteractions.payload}, '$.source.callId') = ${args.callId}`,
+          sql`json_extract(${pendingInteractions.payload}, '$.source.turnId') = ${args.turnId}`,
+        ),
+      )
+      .get() ?? null
+  );
+}
+
+export function updateTerminalHandoffPayload(
+  db: PendingInteractionWriteConnection,
+  args: { id: string; previousPayload: string; payload: string },
+): PendingInteractionRow | null {
+  return (
+    db
+      .update(pendingInteractions)
+      .set({ payload: args.payload, updatedAt: Date.now() })
+      .where(
+        and(
+          eq(pendingInteractions.id, args.id),
+          eq(pendingInteractions.originKind, "core"),
+          eq(pendingInteractions.status, "pending"),
+          eq(pendingInteractions.payload, args.previousPayload),
+          sql`json_extract(${pendingInteractions.payload}, '$.kind') = 'terminal_command'`,
+        ),
+      )
+      .returning()
       .get() ?? null
   );
 }
@@ -230,6 +296,7 @@ export function listActivePluginPendingInteractions(
 
 export function listActiveCorePendingInteractions(
   db: PendingInteractionReadConnection,
+  selector: "approval" | "terminal_command" | "launching_terminal_command",
 ): PendingInteractionRow[] {
   return db
     .select()
@@ -238,6 +305,12 @@ export function listActiveCorePendingInteractions(
       and(
         eq(pendingInteractions.originKind, "core"),
         inArray(pendingInteractions.status, ["pending", "resolving"]),
+        sql`json_extract(${pendingInteractions.payload}, '$.kind') = ${selector === "approval" ? "approval" : "terminal_command"}`,
+        ...(selector === "launching_terminal_command"
+          ? [
+              sql`json_extract(${pendingInteractions.payload}, '$.launch.state') = 'launching'`,
+            ]
+          : []),
       ),
     )
     .orderBy(desc(pendingInteractions.createdAt))
@@ -406,6 +479,7 @@ function interruptPendingInteractionsBatched(
         .update(pendingInteractions)
         .set({
           status: "interrupted",
+          payload: sql`CASE WHEN ${pendingInteractions.originKind} = 'core' AND json_extract(${pendingInteractions.payload}, '$.kind') = 'terminal_command' AND json_extract(${pendingInteractions.payload}, '$.launch.state') = 'launching' THEN json_set(${pendingInteractions.payload}, '$.launch.state', 'uncertain') ELSE ${pendingInteractions.payload} END`,
           statusReason: args.statusReason,
           resolvedAt: now,
           updatedAt: now,
@@ -474,7 +548,17 @@ export function interruptPendingInteractionsForThreadIds(
     ...(args.excludedIds === undefined
       ? {}
       : { excludedIds: args.excludedIds }),
-    extraConditions: [],
+    extraConditions:
+      args.terminalHandoffs === "only"
+        ? [
+            eq(pendingInteractions.originKind, "core"),
+            sql`json_extract(${pendingInteractions.payload}, '$.kind') = 'terminal_command'`,
+          ]
+        : args.terminalHandoffs === "include"
+          ? []
+          : [
+              sql`(${pendingInteractions.originKind} != 'core' OR coalesce(json_extract(${pendingInteractions.payload}, '$.kind'), '') != 'terminal_command')`,
+            ],
     statusReason: args.statusReason,
     threadIds: args.threadIds,
   });

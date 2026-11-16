@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  terminalHandoffPayloadSchema,
+  terminalHandoffResolutionSchema,
+} from "./terminal-handoff.fork.js";
 import { jsonValueSchema } from "./json-value.js";
 import {
   PLUGIN_INTERACTION_MAX_PAYLOAD_BYTES,
@@ -689,7 +693,34 @@ const corePendingInteractionSchema = pendingInteractionBaseSchema.extend({
   payload: approvalPendingInteractionPayloadSchema,
   resolution: approvalPendingInteractionResolutionSchema.nullable(),
 });
-export type CorePendingInteraction = z.infer<typeof corePendingInteractionSchema>;
+export type CorePendingInteraction = z.infer<
+  typeof corePendingInteractionSchema
+>;
+
+const terminalHandoffOriginSchema = z.object({
+  kind: z.literal("core"),
+  feature: z.literal("terminal_handoff"),
+});
+
+export const terminalHandoffInteractionSchema =
+  pendingInteractionBaseSchema.extend({
+    turnId: z.null(),
+    origin: terminalHandoffOriginSchema,
+    payload: terminalHandoffPayloadSchema,
+    resolution: terminalHandoffResolutionSchema.nullable(),
+  });
+export type TerminalHandoffInteraction = z.infer<
+  typeof terminalHandoffInteractionSchema
+>;
+
+export function isTerminalHandoffInteraction(
+  interaction: PendingInteraction,
+): interaction is TerminalHandoffInteraction {
+  return (
+    interaction.origin?.kind === "core" &&
+    interaction.origin.feature === "terminal_handoff"
+  );
+}
 
 export type ApprovalPendingInteraction =
   | ProviderApprovalPendingInteraction
@@ -699,11 +730,13 @@ export const pendingInteractionSchema = z.union([
   providerPendingInteractionSchema,
   pluginPendingInteractionSchema,
   corePendingInteractionSchema,
+  terminalHandoffInteractionSchema,
 ]);
 export type PendingInteraction =
   | ProviderPendingInteraction
   | PluginPendingInteraction
-  | CorePendingInteraction;
+  | CorePendingInteraction
+  | TerminalHandoffInteraction;
 
 export function isPluginPendingInteraction(
   interaction: PendingInteraction,
@@ -714,7 +747,9 @@ export function isPluginPendingInteraction(
 export function isCorePendingInteraction(
   interaction: PendingInteraction,
 ): interaction is CorePendingInteraction {
-  return interaction.origin?.kind === "core";
+  return (
+    interaction.origin?.kind === "core" && interaction.origin.feature === "mcp"
+  );
 }
 
 export function isApprovalPendingInteraction(
@@ -775,6 +810,17 @@ export type CoreApprovalInteractionLifecycle = z.infer<
   typeof coreApprovalInteractionLifecycleSchema
 >;
 
+const terminalHandoffInteractionLifecycleSchema =
+  interactionLifecycleRecordBaseSchema.extend({
+    origin: terminalHandoffOriginSchema,
+    payload: terminalHandoffPayloadSchema,
+    resolution: terminalHandoffResolutionSchema.nullable(),
+  });
+
+export type TerminalHandoffInteractionLifecycle = z.infer<
+  typeof terminalHandoffInteractionLifecycleSchema
+>;
+
 const userQuestionInteractionLifecycleSchema =
   interactionLifecycleRecordBaseSchema.extend({
     origin: interactionLifecycleProviderOriginSchema,
@@ -809,11 +855,21 @@ const pluginExtensionInteractionLifecycleSchema =
 export const interactionLifecycleSchema = z.union([
   approvalInteractionLifecycleSchema,
   coreApprovalInteractionLifecycleSchema,
+  terminalHandoffInteractionLifecycleSchema,
   userQuestionInteractionLifecycleSchema,
   pluginInteractionLifecycleSchema,
   pluginExtensionInteractionLifecycleSchema,
 ]);
 export type InteractionLifecycle = z.infer<typeof interactionLifecycleSchema>;
+
+export function isTerminalHandoffInteractionLifecycle(
+  lifecycle: InteractionLifecycle,
+): lifecycle is TerminalHandoffInteractionLifecycle {
+  return (
+    lifecycle.origin.kind === "core" &&
+    lifecycle.origin.feature === "terminal_handoff"
+  );
+}
 
 export function isApprovalInteractionLifecycle(
   lifecycle: InteractionLifecycle,
@@ -843,6 +899,14 @@ export function toInteractionLifecycle(
     status: interaction.status,
     statusReason: interaction.statusReason,
   };
+  if (isTerminalHandoffInteraction(interaction)) {
+    return {
+      ...base,
+      origin: interaction.origin,
+      payload: interaction.payload,
+      resolution: interaction.resolution,
+    };
+  }
   if (isPluginPendingInteraction(interaction)) {
     const { data: _data, ...payload } = interaction.payload;
     return {

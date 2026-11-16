@@ -14,6 +14,19 @@ import type { HostDaemonLocalApiConfig } from "./local-api-config.js";
 
 describe("local API server", () => {
   let server: LocalApiServer | null = null;
+  const terminalTargets = async (): Promise<WorkspaceOpenTarget[]> => [
+    {
+      id: "terminal",
+      kind: "terminal",
+      label: "Terminal",
+      capabilities: {
+        openDirectory: true,
+        openFile: true,
+        openFileAtLine: false,
+        runCommand: true,
+      },
+    },
+  ];
 
   function createLocalApiConfig(
     overrides: Partial<HostDaemonLocalApiConfig> = {},
@@ -43,6 +56,7 @@ describe("local API server", () => {
       devAppPort: 5173,
       getConnected: () => true,
       openInTarget,
+      listWorkspaceOpenTargets: terminalTargets,
     });
     const client = createHostDaemonLocalClient(
       `http://localhost:${server.port}`,
@@ -104,6 +118,7 @@ describe("local API server", () => {
           runCommand: true,
         },
         id: "terminal",
+        kind: "terminal",
         label: "Terminal",
       },
     ];
@@ -179,6 +194,7 @@ describe("local API server", () => {
           runCommand: true,
         },
         id: "terminal",
+        kind: "terminal",
         label: "Terminal",
       },
     ];
@@ -300,6 +316,7 @@ describe("local API server", () => {
           runCommand: true,
         },
         id: "terminal",
+        kind: "terminal",
         label: "Terminal",
       },
     ];
@@ -379,6 +396,7 @@ describe("local API server", () => {
       devAppPort: 5173,
       getConnected: () => true,
       openInTarget,
+      listWorkspaceOpenTargets: terminalTargets,
     });
     const command = "echo one\necho two";
 

@@ -18,6 +18,7 @@ import {
   setPendingInteractionResolved,
   setPendingInteractionResolving,
   type CreatePendingInteractionInput,
+  updateTerminalHandoffPayload,
   type PendingInteractionRow,
   type DbNotifier,
   type DbTransaction,
@@ -27,7 +28,7 @@ import {
   isApprovalPendingInteractionPayload,
   isApprovalPendingInteractionResolution,
   isCorePendingInteraction,
-  isPluginPendingInteractionPayload,
+  isTerminalHandoffInteraction,
   isPluginExtensionInteractionRequestPayload,
   isPluginExtensionPendingInteraction,
   isPluginPendingInteraction,
@@ -332,6 +333,7 @@ interface InterruptWithdrawnProviderRequestArgs {
 
 interface InterruptPendingInteractionsForThreadIdsLifecycleArgs {
   reason: string;
+  terminalHandoffs?: "include" | "only";
   sparingDetachedForms?: boolean;
   threadIds: readonly string[];
 }
@@ -382,7 +384,8 @@ function buildInteractiveResolveCommand(
 ): Extract<HostDaemonCommand, { type: "interactive.resolve" }> {
   if (
     isPluginPendingInteraction(args.interaction) ||
-    isCorePendingInteraction(args.interaction)
+    isCorePendingInteraction(args.interaction) ||
+    isTerminalHandoffInteraction(args.interaction)
   ) {
     throw new Error("Only provider interactions produce host resolve commands");
   }
@@ -420,7 +423,7 @@ function buildInteractionChangeMetadata({
   };
 }
 
-function notifyInteractionChanged({
+export function notifyInteractionChanged({
   deps,
   threadId,
 }: NotifyInteractionChangedArgs): void {
@@ -487,14 +490,52 @@ export class PendingInteractionLifecycle {
       }),
     );
     this.settleInterruptedRows(
-      listActiveCorePendingInteractions(this.deps.db).flatMap((row) => {
-        const updated = setPendingInteractionInterrupted(this.deps.db, {
-          id: row.id,
-          statusReason: MCP_TOOL_APPROVAL_INTERRUPTED,
-        });
-        return updated ? [updated] : [];
-      }),
+      listActiveCorePendingInteractions(this.deps.db, "approval").flatMap(
+        (row) => {
+          const updated = setPendingInteractionInterrupted(this.deps.db, {
+            id: row.id,
+            statusReason: MCP_TOOL_APPROVAL_INTERRUPTED,
+          });
+          return updated ? [updated] : [];
+        },
+      ),
     );
+    for (const row of listActiveCorePendingInteractions(
+      this.deps.db,
+      "launching_terminal_command",
+    )) {
+      const interaction = toPendingInteraction(row);
+      if (
+        !isTerminalHandoffInteraction(interaction) ||
+        interaction.payload.launch.state !== "launching"
+      ) {
+        throw new Error("Invalid terminal handoff launch state");
+      }
+      const notifications = new NotificationBuffer();
+      this.deps.db.transaction(
+        (tx) => {
+          const updated = updateTerminalHandoffPayload(tx, {
+            id: row.id,
+            previousPayload: row.payload,
+            payload: JSON.stringify({
+              ...interaction.payload,
+              launch: { ...interaction.payload.launch, state: "uncertain" },
+            }),
+          });
+          if (updated) {
+            const reconciled = toPendingInteraction(updated);
+            const deps = { db: tx, hub: notifications };
+            appendPendingInteractionTimelineEventInTransaction(
+              deps,
+              reconciled,
+            );
+            notifyInteractionChanged({ deps, threadId: row.threadId });
+          }
+        },
+        { behavior: "immediate" },
+      );
+      notifications.flushInto(this.deps.hub);
+    }
   }
 
   shutdown(): void {
@@ -1034,6 +1075,13 @@ export class PendingInteractionLifecycle {
         "Pending interaction not found",
       );
     }
+    if (isTerminalHandoffInteraction(current)) {
+      throw new ApiError(
+        403,
+        "invalid_request",
+        "Only the user can report the command outcome.",
+      );
+    }
     if (current.status !== "pending") {
       if (
         (current.status === "resolving" || current.status === "resolved") &&
@@ -1209,6 +1257,7 @@ export class PendingInteractionLifecycle {
     return this.settleInterruptedRows(
       interruptPendingInteractionsForThreadIds(this.deps.db, {
         excludedIds: this.excludedDetachedFormIds(args, null),
+        terminalHandoffs: args.terminalHandoffs ?? "preserve",
         threadIds: args.threadIds,
         statusReason: args.reason,
       }),
@@ -1223,6 +1272,7 @@ export class PendingInteractionLifecycle {
       deps,
       interruptPendingInteractionsForThreadIds(deps.db, {
         excludedIds: this.excludedDetachedFormIds(args, deps),
+        terminalHandoffs: args.terminalHandoffs ?? "preserve",
         threadIds: args.threadIds,
         statusReason: args.reason,
       }),
@@ -1380,7 +1430,11 @@ export class PendingInteractionLifecycle {
     const row = getPendingInteraction(this.deps.db, interactionId);
     if (row === null || row.status !== "resolving") return;
     const interaction = toPendingInteraction(row);
-    if (interaction.resolution === null) return;
+    if (
+      isTerminalHandoffInteraction(interaction) ||
+      interaction.resolution === null
+    )
+      return;
     const resolution = interaction.resolution;
     const notifications = new NotificationBuffer();
     this.deps.db.transaction(
@@ -1412,7 +1466,12 @@ export class PendingInteractionLifecycle {
     if (row === null || row.status !== "resolving") return;
     const interaction = toPendingInteraction(row);
     const environment = this.interactionEnvironment(row);
-    if (environment === null || interaction.resolution === null) return;
+    if (
+      isTerminalHandoffInteraction(interaction) ||
+      environment === null ||
+      interaction.resolution === null
+    )
+      return;
     this.redeliveredAnswers.add(interactionId);
     this.startInteractiveResolveCommand(
       buildInteractiveResolveCommand({
@@ -1618,7 +1677,7 @@ export class PendingInteractionLifecycle {
 
   private settleInterruptedPluginWaiter(interaction: PendingInteraction): void {
     if (
-      isPluginPendingInteractionPayload(interaction.payload) &&
+      isPluginPendingInteraction(interaction) &&
       interaction.status === "interrupted"
     ) {
       this.settlePluginWaiter(interaction.id, {

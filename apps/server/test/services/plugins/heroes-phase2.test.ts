@@ -101,6 +101,7 @@ describe("hero plugin: agent-enrichment (Phase 2 surfaces)", () => {
       ENTER_WORKTREE_TOOL_NAME,
       KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
+      "bb_request_terminal_command",
       "docs_search",
     ]);
     const docsSearch = command.dynamicTools.find(

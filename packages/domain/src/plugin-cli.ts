@@ -33,6 +33,7 @@ export const RESERVED_BB_CLI_COMMANDS: readonly string[] = [
   "spend",
   "status",
   "terminal",
+  "terminal-handoff",
   "theme",
   "thread",
   "updates",

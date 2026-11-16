@@ -95,3 +95,24 @@ describe("bb-app public SDK spend facade", () => {
     },
   );
 });
+
+describe("bb-app terminal handoff compatibility", () => {
+  it("exposes the core handoff area through HTTP", async () => {
+    const urls: string[] = [];
+    const sdk = new BBSdk({
+      baseUrl: "http://bb.test",
+      fetch: async (input) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ enabled: true, targets: [] }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    await expect(
+      sdk.terminalHandoffs.targets({ handoffId: "pint_test" }),
+    ).resolves.toEqual({ enabled: true, targets: [] });
+    expect(urls).toEqual([
+      "http://bb.test/api/v1/terminal-handoffs/pint_test/targets",
+    ]);
+  });
+});

@@ -12,8 +12,10 @@ import {
   type MarkdownShellCommandRunner,
 } from "./markdown-shell-command-run";
 
-const ShellCommandRunnerContext =
-  createContext<MarkdownShellCommandRunner | null>(null);
+const ShellCommandRunnerContext = createContext<{
+  runner: MarkdownShellCommandRunner;
+  allowUnlabelled: boolean;
+} | null>(null);
 
 const ShellCommandRunnerSourceContext =
   createContext<MarkdownShellCommandRunner | null>(null);
@@ -35,13 +37,17 @@ export function ShellCommandRunnerSourceProvider({
 export function ShellCommandRunnerActivation({
   children,
   enabled,
+  allowUnlabelled,
 }: {
   children: ReactNode;
   enabled: boolean;
+  allowUnlabelled: boolean;
 }) {
   const source = useContext(ShellCommandRunnerSourceContext);
   return (
-    <ShellCommandRunnerContext.Provider value={enabled ? source : null}>
+    <ShellCommandRunnerContext.Provider
+      value={enabled && source ? { runner: source, allowUnlabelled } : null}
+    >
       {children}
     </ShellCommandRunnerContext.Provider>
   );
@@ -77,13 +83,14 @@ export function ShellCommandRunButton({
   code: string;
   language: string | null;
 }) {
-  const shellCommandRunner = useContext(ShellCommandRunnerContext);
+  const active = useContext(ShellCommandRunnerContext);
   const shellCommandLanguage = isRunnableShellCodeLanguage(language)
     ? language
     : null;
   if (
-    shellCommandRunner === null ||
-    shellCommandLanguage === null ||
+    active === null ||
+    (language === null && !active.allowUnlabelled) ||
+    (language !== null && shellCommandLanguage === null) ||
     !isRunnableShellCodeBlock({ code })
   ) {
     return null;
@@ -94,16 +101,22 @@ export function ShellCommandRunButton({
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={`Run in terminal (${shellCommandLanguage})`}
+            aria-label={
+              language === null
+                ? "Run as shell"
+                : `Run in terminal (${shellCommandLanguage})`
+            }
             onClick={() => {
-              shellCommandRunner(code, shellCommandLanguage);
+              active.runner(code, language);
             }}
             className="mr-2 inline-flex size-6 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
           >
             <Icon name="Play" className="size-3" />
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom">Run in terminal</TooltipContent>
+        <TooltipContent side="bottom">
+          {language === null ? "Run as shell" : "Run in terminal"}
+        </TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

@@ -32,6 +32,14 @@ export const JSON_SHAPE_BY_COMMAND_PATH: Readonly<Record<string, string>> = {
     "[{id, name, projectId, hostId, path, branchName, status, lifecycle}]    (bare array)",
   "environment show":
     "{id, name, projectId, hostId, path, branchName, baseBranch, status, lifecycle}",
+  "terminal-handoff create":
+    "{id, threadId, turnId: null, status, statusReason, createdAt, expiresAt?, resolvedAt, origin: {kind, feature}, payload: {kind, command, language, cwd, reason, environmentId, hostId, source, launch}, resolution}",
+  "terminal-handoff show":
+    "{id, threadId, turnId: null, status, statusReason, createdAt, expiresAt?, resolvedAt, origin: {kind, feature}, payload: {kind, command, language, cwd, reason, environmentId, hostId, source, launch}, resolution}",
+  "terminal-handoff run":
+    "{id, threadId, turnId: null, status, statusReason, createdAt, expiresAt?, resolvedAt, origin: {kind, feature}, payload: {kind, command, language, cwd, reason, environmentId, hostId, source, launch}, resolution}",
+  "terminal-handoff resolve":
+    "{id, threadId, turnId: null, status, statusReason, createdAt, expiresAt?, resolvedAt, origin: {kind, feature}, payload: {kind, command, language, cwd, reason, environmentId, hostId, source, launch}, resolution}",
   "terminal list":
     "{sessions: [{id, title, status, exitCode, closeReason, cols, rows}]}    (wrapped in .sessions)",
   "terminal output":

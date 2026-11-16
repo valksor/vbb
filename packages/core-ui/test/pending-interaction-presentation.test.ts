@@ -29,6 +29,34 @@ function createInteraction(
 }
 
 describe("pending interaction presentation", () => {
+  it("gives terminal handoffs their own summary", () => {
+    expect(
+      formatPendingInteractionSummary({
+        interaction: {
+          id: "pint_terminal",
+          threadId: "thr_123",
+          turnId: null,
+          origin: { kind: "core", feature: "terminal_handoff" },
+          status: "pending",
+          statusReason: null,
+          createdAt: 1,
+          resolvedAt: null,
+          resolution: null,
+          payload: {
+            kind: "terminal_command",
+            command: "echo ok",
+            cwd: "/tmp",
+            hostId: "host",
+            environmentId: "env",
+            language: "sh",
+            reason: "input",
+            source: null,
+            launch: { state: "unattempted" },
+          },
+        },
+      }),
+    ).toBe("Run command in terminal");
+  });
   it("formats command approval summaries from the approval reason", () => {
     const interaction = createInteraction({
       kind: "approval",

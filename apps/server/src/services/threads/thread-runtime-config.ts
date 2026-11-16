@@ -1,3 +1,4 @@
+import { TERMINAL_HANDOFF_TOOL } from "./thread-terminal-handoff.fork.js";
 import {
   resolveHostEnvironment,
   mergeHostAndProviderEnvironment,
@@ -105,6 +106,12 @@ function resolveDynamicTools(
     {
       tool: UPDATE_ENVIRONMENT_DIRECTORY_TOOL,
       instructions: UPDATE_ENVIRONMENT_DIRECTORY_INSTRUCTIONS,
+      pluginId: null,
+    },
+    {
+      tool: TERMINAL_HANDOFF_TOOL,
+      instructions:
+        "If an authorized command requires interactive input, create a terminal handoff with bb_request_terminal_command. Do not replace it with copy-and-paste instructions. After resolution, verify the requested effect before reporting success.",
       pluginId: null,
     },
     ...pluginTools.map((contribution) => ({

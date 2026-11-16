@@ -46,9 +46,13 @@ interface OptionalServerFieldGroup {
   reason: string;
 }
 
-const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 47;
+const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 48;
 
 const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
+  {
+    reason: "The user can omit details when reporting a failed terminal command.",
+    fields: ["threadPendingInteractionsResponseSchema.resolution.details"],
+  },
   {
     reason:
       "Older parent notices have no per-child outcomes. New notices omit interruption details for completed, failed, or unclassified turns; a recorded host-connection-loss cause is optional even when the interruption reason is known.",
@@ -2230,5 +2234,59 @@ describe("environment provider contracts", () => {
         hostId: "host_1",
       }),
     ).toEqual({ projectId: "proj_1", hostId: "host_1" });
+  });
+});
+
+describe("terminal handoff contracts", () => {
+  const input = {
+    command: "printf '%s\\n' \"$HOME\"\necho done",
+    language: "sh",
+    cwd: "/tmp",
+    reason: " input ",
+  };
+  it("preserves valid text and rejects invalid creation fields", () => {
+    expect(contract.createTerminalHandoffRequestSchema.parse(input)).toEqual(
+      input,
+    );
+    for (const change of [
+      { cwd: "relative" },
+      { reason: "  " },
+      { reason: "x".repeat(4001) },
+      { command: "a\0b" },
+      { hostId: "host" },
+    ]) {
+      expect(
+        contract.createTerminalHandoffRequestSchema.safeParse({
+          ...input,
+          ...change,
+        }).success,
+      ).toBe(false);
+    }
+  });
+  it("validates launch options and user outcomes", () => {
+    expect(
+      contract.launchTerminalHandoffRequestSchema.safeParse({
+        again: true,
+        targetId: "terminal",
+      }).success,
+    ).toBe(true);
+    expect(
+      contract.launchTerminalHandoffRequestSchema.safeParse({ again: "yes" })
+        .success,
+    ).toBe(false);
+    expect(
+      contract.resolveTerminalHandoffRequestSchema.safeParse({
+        kind: "terminal_command_outcome",
+        outcome: "failed",
+        details: "reported",
+      }).success,
+    ).toBe(true);
+    expect(
+      contract.resolveTerminalHandoffRequestSchema.safeParse({
+        kind: "terminal_command_outcome",
+        outcome: "completed",
+        details: "invalid",
+      }).success,
+    ).toBe(false);
   });
 });

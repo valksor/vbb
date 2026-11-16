@@ -50,6 +50,9 @@ function renderDrawer(
   render(
     <ShellCommandRunDrawer
       cwd="/workspace/project"
+      machineLabel="Machine"
+      pending={false}
+      errorMessage={null}
       targetLabel="Terminal"
       prompt={args.prompt === undefined ? PROMPT : args.prompt}
       onConfirm={onConfirm}
@@ -60,10 +63,10 @@ function renderDrawer(
 }
 
 describe("ShellCommandRunDrawer", () => {
-  it("renders the command with bidi control characters stripped", async () => {
+  it("renders the exact accepted command", async () => {
     renderDrawer({
       prompt: {
-        command: "echo ‪injected‬ && ls",
+        command: "echo '$HOME' && ls",
         language: "sh",
       },
     });
@@ -71,7 +74,25 @@ describe("ShellCommandRunDrawer", () => {
     const commandRegion = await screen.findByLabelText("Command to run");
     expect(commandRegion.getAttribute("role")).toBe("region");
     expect(commandRegion.getAttribute("tabindex")).toBe("0");
-    expect(commandRegion.textContent).toBe("echo injected && ls");
+    expect(commandRegion.textContent).toBe("echo '$HOME' && ls");
+  });
+
+  it("requires a shell choice for unlabelled code", async () => {
+    const { onConfirm } = renderDrawer({
+      prompt: { command: "printf '%s' \"$HOME\"", language: null },
+    });
+    const button = await screen.findByRole("button", {
+      name: "Run in terminal",
+    });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText("Shell"), {
+      target: { value: "zsh" },
+    });
+    fireEvent.click(button);
+    expect(onConfirm).toHaveBeenCalledWith({
+      command: "printf '%s' \"$HOME\"",
+      language: "zsh",
+    });
   });
 
   it("shows the working directory and the target terminal label", async () => {
@@ -81,6 +102,9 @@ describe("ShellCommandRunDrawer", () => {
     render(
       <ShellCommandRunDrawer
         cwd="/workspace/project"
+        machineLabel="Machine"
+        pending={false}
+        errorMessage={null}
         targetLabel="Ghostty"
         prompt={PROMPT}
         onConfirm={onConfirm}
@@ -117,6 +141,29 @@ describe("ShellCommandRunDrawer", () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it("retains realized content on close without hiding the app root", async () => {
+    mockPointerCoarse();
+    const onConfirm = vi.fn();
+    const onDismiss = vi.fn();
+    const props = {
+      cwd: "/workspace",
+      machineLabel: "Machine",
+      targetLabel: null,
+      pending: false,
+      errorMessage: null,
+      onConfirm,
+      onDismiss,
+    };
+    const view = render(<ShellCommandRunDrawer {...props} prompt={PROMPT} />);
+    await screen.findByLabelText("Command to run");
+    view.rerender(<ShellCommandRunDrawer {...props} prompt={null} />);
+    expect(screen.getByLabelText("Command to run").textContent).toBe(
+      PROMPT.command,
+    );
+    expect(view.container.hasAttribute("inert")).toBe(false);
+    expect(view.container.getAttribute("aria-hidden")).not.toBe("true");
+  });
+
   it("dismisses via Escape without confirming", async () => {
     const onConfirm = vi.fn();
     const onDismiss = vi.fn();
@@ -132,8 +179,6 @@ describe("ShellCommandRunDrawer", () => {
   it("renders no drawer while no prompt is pending", () => {
     renderDrawer({ prompt: null });
 
-    expect(
-      document.querySelector("[data-persistent-drawer-content]"),
-    ).toBeNull();
+    expect(screen.queryByLabelText("Command to run")).toBeNull();
   });
 });

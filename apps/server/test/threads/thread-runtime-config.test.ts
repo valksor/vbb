@@ -256,6 +256,7 @@ describe("thread runtime config", () => {
           expect.objectContaining({
             name: "update_environment_directory",
           }),
+          expect.objectContaining({ name: "bb_request_terminal_command" }),
         ]);
         expect(startCommand.instructions).toContain("bb_enter_worktree");
         expect(startCommand.instructions).toContain(
@@ -285,6 +286,7 @@ describe("thread runtime config", () => {
           expect.objectContaining({
             name: "update_environment_directory",
           }),
+          expect.objectContaining({ name: "bb_request_terminal_command" }),
         ]);
         expect(submitCommand.resumeContext.instructions).toContain(
           "bb_enter_worktree",
@@ -351,6 +353,7 @@ describe("thread runtime config", () => {
         expect.objectContaining({
           name: "update_environment_directory",
         }),
+        expect.objectContaining({ name: "bb_request_terminal_command" }),
       ]);
       expect(startCommand.instructions).toContain("bb_enter_worktree");
       expect(startCommand.instructions).toContain(
@@ -380,6 +383,7 @@ describe("thread runtime config", () => {
         expect.objectContaining({
           name: "update_environment_directory",
         }),
+        expect.objectContaining({ name: "bb_request_terminal_command" }),
       ]);
       expect(submitCommand.resumeContext.instructions).toContain(
         "bb_enter_worktree",
@@ -959,7 +963,11 @@ describe("thread runtime config", () => {
             required: ["path"],
           }),
         }),
+        expect.objectContaining({ name: "bb_request_terminal_command" }),
       ]);
+      expect(runtimeConfig.instructions).toContain(
+        "If an authorized command requires interactive input, create a terminal handoff with bb_request_terminal_command. Do not replace it with copy-and-paste instructions. After resolution, verify the requested effect before reporting success.",
+      );
       expect(runtimeConfig.instructions).not.toContain(
         "You are working inside bb, an agentic IDE",
       );

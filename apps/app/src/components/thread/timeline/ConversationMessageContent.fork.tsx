@@ -4,10 +4,17 @@ import { ShellCommandRunnerActivation } from "@/components/ui/markdown-shell-com
 
 export function ShellRunMarkdownPreview({
   shellRun,
+  allowUnlabelled,
   ...props
-}: ComponentProps<typeof MarkdownPreview> & { shellRun: boolean }) {
+}: ComponentProps<typeof MarkdownPreview> & {
+  shellRun: boolean;
+  allowUnlabelled: boolean;
+}) {
   return (
-    <ShellCommandRunnerActivation enabled={shellRun}>
+    <ShellCommandRunnerActivation
+      enabled={shellRun}
+      allowUnlabelled={allowUnlabelled}
+    >
       <MarkdownPreview {...props} />
     </ShellCommandRunnerActivation>
   );

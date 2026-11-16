@@ -2255,7 +2255,8 @@ export interface PluginStatusApi {
 }
 
 /**
- * The BB SDK bound to one plugin (`bb.sdk`). `threads.getPluginMetadata`,
+ * The plugin SDK client (`bb.sdk`) exposes supported core SDK areas.
+ * `threads.getPluginMetadata`,
  * `threads.experimental_listPluginMetadata` and `threads.updatePluginMetadata`
  * default `pluginId` to that plugin's id. An
  * explicit `pluginId` must be a plugin id (lowercase letters, digits, and
@@ -2264,7 +2265,7 @@ export interface PluginStatusApi {
  * patch whose merged namespace would exceed 256 KiB fails with HTTP 413 and
  * leaves the namespace unchanged.
  */
-export type PluginBbSdk = Omit<BbSdk, "threads"> & {
+export type PluginBbSdk = Omit<BbSdk, "threads" | "terminalHandoffs"> & {
   threads: Omit<
     BbSdk["threads"],
     | "getPluginMetadata"

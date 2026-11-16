@@ -53,8 +53,9 @@ export function bindSdkToPlugin(
   queryClient: QueryClient,
 ): PluginBrowserBbSdk {
   const threadMutations = createThreadMutationBatcher(sdk.threads, queryClient);
+  const { terminalHandoffs: _terminalHandoffs, ...pluginSdk } = sdk;
   return {
-    ...sdk,
+    ...pluginSdk,
     environments: {
       ...sdk.environments,
       async commit(args) {

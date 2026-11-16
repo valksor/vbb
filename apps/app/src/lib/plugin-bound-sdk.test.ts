@@ -1,4 +1,5 @@
 import type { BbSdkAreas } from "@bb/sdk";
+import type { PluginBrowserBbSdk } from "@get-bb/plugin-sdk";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -116,6 +117,20 @@ function makeSdk() {
 }
 
 describe("bindSdkToPlugin", () => {
+  it("keeps terminal handoffs on core and excludes them from plugins", async () => {
+    const { sdk, queryClient, hosts } = makeSdk();
+    const handoffs = { create: vi.fn() };
+    Object.assign(sdk, { terminalHandoffs: handoffs });
+    const bound = bindSdkToPlugin(sdk, "thread-list", queryClient);
+    const excluded: "terminalHandoffs" extends keyof PluginBrowserBbSdk
+      ? false
+      : true = true;
+    expect(excluded).toBe(true);
+    expect(sdk.terminalHandoffs).toBe(handoffs);
+    expect(bound).not.toHaveProperty("terminalHandoffs");
+    await bound.hosts.update({ hostId: "host_1", name: "Machine" });
+    expect(hosts.update).toHaveBeenCalledWith({ hostId: "host_1", name: "Machine" });
+  });
   it("stamps the plugin as the origin of spawned and forked threads", async () => {
     const { sdk, queryClient, threads } = makeSdk();
     const bound = bindSdkToPlugin(sdk, "thread-list", queryClient);

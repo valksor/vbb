@@ -191,7 +191,7 @@ interface BackgroundTaskStartedEventArgs {
   taskType: string;
 }
 
-type BuildTimelineRowsThreadStatus = "active" | "idle";
+type BuildTimelineRowsThreadStatus = "active" | "idle" | "error";
 type TimelineConversationRow = Extract<TimelineRow, { kind: "conversation" }>;
 type TimelineDelegationWorkRow = Extract<
   TimelineRow,
@@ -3430,4 +3430,110 @@ it("keeps a canonical disclosure ID when completed reasoning gains a delegation 
     operationKind: "reasoning",
   });
   expect(completed?.id).not.toBe(live.activeThinking?.id);
+});
+
+describe("terminal handoff timeline", () => {
+  const payload = {
+    kind: "terminal_command" as const,
+    command: "echo '$HOME'",
+    cwd: "/tmp",
+    language: "sh" as const,
+    reason: "input",
+    hostId: "host",
+    environmentId: "env",
+    source: null,
+    launch: { state: "unattempted" as const },
+  };
+  const lifecycle = (
+    seq: number,
+    resolved: boolean,
+    interrupted = false,
+  ): ThreadEventWithMeta => ({
+    event: {
+      type: "system/interaction/lifecycle",
+      threadId: "thread-1",
+      scope: threadScope(),
+      interaction: {
+        id: "pint_test",
+        status: interrupted ? "interrupted" : resolved ? "resolved" : "pending",
+        statusReason: null,
+        origin: { kind: "core", feature: "terminal_handoff" },
+        payload:
+          seq === 2
+            ? {
+                ...payload,
+                launch: {
+                  state: "acknowledged",
+                  attemptId: "attempt",
+                  targetId: "terminal",
+                  targetLabel: "Terminal",
+                },
+              }
+            : payload,
+        resolution: resolved
+          ? {
+              kind: "terminal_command_outcome",
+              outcome: "failed",
+              details: "user detail",
+            }
+          : null,
+      },
+    },
+    meta: { id: `event-${seq}`, seq, createdAt: seq },
+  });
+  it.each(["idle", "error"] as const)(
+    "keeps a pending handoff pending when the thread is %s",
+    (threadStatus) => {
+      const rows = collectSystemRows(
+        buildTimelineRows([lifecycle(1, false)], threadStatus),
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        title: "Run command in terminal",
+        status: "pending",
+        detail: null,
+      });
+    },
+  );
+
+  it("preserves an actual interrupted handoff lifecycle", () => {
+    const rows = collectSystemRows(
+      buildTimelineRows([lifecycle(1, false, true)]),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      title: "Terminal handoff cancelled.",
+      status: "interrupted",
+    });
+  });
+
+  it("merges launch and outcome events and ignores a late pending state", () => {
+    const rows = collectSystemRows(
+      buildTimelineRows([
+        lifecycle(1, false),
+        lifecycle(2, false),
+        lifecycle(3, true),
+        lifecycle(4, false),
+      ]),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      title: "You reported that the command failed.",
+      status: "error",
+      detail: expect.stringContaining("user detail"),
+    });
+    const detail = rows[0]!.detail!;
+    expect(detail.split("Command: echo '$HOME'")).toHaveLength(2);
+    expect(detail.split("Directory: /tmp")).toHaveLength(2);
+    const resolvedOnly = collectSystemRows(
+      buildTimelineRows([lifecycle(3, true)]),
+    );
+    expect(resolvedOnly).toHaveLength(1);
+    expect(resolvedOnly[0]).toMatchObject({
+      title: "You reported that the command failed.",
+      detail: expect.stringContaining("user detail"),
+    });
+    expect(resolvedOnly[0]!.detail).toContain("Command: echo '$HOME'");
+    expect(resolvedOnly[0]!.detail).toContain("Directory: /tmp");
+  });
 });

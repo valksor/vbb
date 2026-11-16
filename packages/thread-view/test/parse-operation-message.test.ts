@@ -286,3 +286,57 @@ describe("parseOperationMessage operation titles", () => {
 it("explains an intentional machine removal without suggesting a daemon failure", () => {
   expect(interruptedTitle("host-removed", THREAD_NAME)).toBe("Stopped because the machine was removed");
 });
+
+describe("terminal handoff lifecycle", () => {
+  it.each([
+    ["completed", "You reported that the command finished.", "completed"],
+    ["failed", "You reported that the command failed.", "error"],
+    ["cancelled", "Terminal handoff cancelled.", "interrupted"],
+  ] as const)(
+    "projects the user-reported %s outcome",
+    (outcome, title, status) => {
+      const event: ThreadEvent = {
+        type: "system/interaction/lifecycle",
+        threadId: THREAD_ID,
+        scope: { kind: "thread" },
+        interaction: {
+          id: "pint_test",
+          status: "resolved",
+          statusReason: null,
+          origin: { kind: "core", feature: "terminal_handoff" },
+          payload: {
+            kind: "terminal_command",
+            command: "printf '$HOME'",
+            cwd: "/tmp",
+            language: "sh",
+            reason: "input",
+            hostId: "host",
+            environmentId: "env",
+            source: null,
+            launch: { state: "unattempted" },
+          },
+          resolution: { kind: "terminal_command_outcome", outcome },
+        },
+      };
+      const message = parseOperationMessage(
+        event,
+        { id: "event", seq: 1, createdAt: 1 },
+        { threadName: "" },
+      );
+      expect(message).toMatchObject({
+        kind: "operation",
+        opType: "operation",
+        title,
+        status,
+        threadOperation: {
+          operation: "other",
+          rawOperation: "terminal_handoff",
+          operationId: "pint_test",
+        },
+      });
+      expect(message && "detail" in message ? message.detail : "").toContain(
+        "Command: printf '$HOME'",
+      );
+    },
+  );
+});

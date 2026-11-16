@@ -51,6 +51,8 @@ const hostCommandWakePolicy = {
   "desktop.browser.list_import_sources": "work",
   "desktop.browser.import_cookies": "work",
   "host.list_files": "work",
+  "host.terminal_handoff.targets": "never",
+  "host.terminal_handoff.launch": "work",
   "host.list_paths": "work",
   "host.mkdir": "work",
   "host.move_path": "work",

@@ -131,6 +131,7 @@ async function runEffect(
       deps.pendingInteractions.interruptPendingInteractionsForThreadIds({
         threadIds: [threadId],
         reason: pendingInteractionStopReason(effect.reason),
+        terminalHandoffs: effect.reason === "manual-stop" || effect.reason === "thread-deleted" ? "include" : undefined,
         sparingDetachedForms: effect.sparingDetachedForms,
       });
       return;

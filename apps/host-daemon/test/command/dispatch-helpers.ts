@@ -17,6 +17,7 @@ import type { HostDaemonBridgeLaunch } from "@bb/host-daemon-contract";
 import type { HostWorkspace, ProvisionWorkspaceArgs } from "@bb/host-workspace";
 import { RuntimeManager } from "../../src/runtime-manager.js";
 import type { CommandDispatchOptions } from "../../src/command-dispatch-support.js";
+import { createTerminalHandoffRuntime } from "../../src/terminal-handoff-runtime.fork.js";
 import type { FetchProjectAttachment } from "../../src/project-attachments.js";
 
 const execFileAsync = promisify(execFile);
@@ -44,7 +45,9 @@ export const unexpectedProviderMaintenance: Pick<
   | "providerInstallationStatus"
   | "providerInstallationRun"
   | "refreshShellEnv"
+  | "terminalHandoffRuntime"
 > = {
+  terminalHandoffRuntime: createTerminalHandoffRuntime({}),
   listModels: async () => {
     throw new Error("Unexpected provider.list_models call");
   },

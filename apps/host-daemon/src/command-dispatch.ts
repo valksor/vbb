@@ -93,6 +93,10 @@ import { readWorkspaceAgentContext } from "./command-handlers/workspace-agent-co
 import { handleMcpCommand } from "./command-handlers/mcp.js";
 import { workBarrierCommandHandlers } from "./command-dispatch.fork.js";
 import { WorkspaceError } from "bb-environment-provider-host/workspace-git";
+import {
+  terminalHandoffLaunch,
+  terminalHandoffTargets,
+} from "./command-handlers/terminal-handoff.fork.js";
 
 const THREAD_STOP_ACTIVE_TURN_WAIT_MS = 5_000;
 
@@ -593,6 +597,10 @@ const commandHandlers: CommandHandlerMap = {
 };
 
 const onlineRpcHandlers: OnlineRpcHandlerMap = {
+  "host.terminal_handoff.targets": (_command, options) =>
+    terminalHandoffTargets(options.terminalHandoffRuntime),
+  "host.terminal_handoff.launch": (command, options) =>
+    terminalHandoffLaunch(options.terminalHandoffRuntime, command),
   "mcp.session.prepare": (command, options, signal) =>
     handleMcpCommand(options.mcpSessionManager!, command, signal),
   "mcp.session.recover": (command, options, signal) =>

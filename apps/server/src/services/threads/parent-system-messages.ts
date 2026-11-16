@@ -1,4 +1,8 @@
-import { createQueuedThreadMessageInTransaction, getThread } from "@bb/db";
+import {
+  createQueuedThreadMessageInTransaction,
+  getThread,
+  type DbTransaction,
+} from "@bb/db";
 import type {
   PromptInput,
   PromptMentionResource,
@@ -6,6 +10,7 @@ import type {
   SystemMessageKind,
   Thread,
   SystemMessageSubject,
+  ResolvedThreadExecutionOptions,
 } from "@bb/domain";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { buildExecutionOptions } from "./thread-commands.js";
@@ -159,33 +164,46 @@ export async function queueParentSystemMessage(
     { threadId: args.parentThreadId },
   );
   const row = deps.db.transaction(
-    (tx) => {
-      if (!isWritableParent(getThread(tx, args.parentThreadId))) return null;
-      return createQueuedThreadMessageInTransaction(tx, {
-        threadId: args.parentThreadId,
-        content: args.input,
-        senderThreadId: null,
-        model: execution.model,
-        reasoningLevel: execution.reasoningLevel,
-        permissionMode: execution.permissionMode,
-        serviceTier: execution.serviceTier,
-        waitingOn: null,
-        sendAt: null,
-        payload: { kind: "inline" },
-        systemNotice: {
-          kind: args.systemMessageKind,
-          subject: args.systemMessageSubject,
-        },
-        deliveryMode: "steer",
-      });
-    },
+    (tx) => enqueueParentSystemMessageInTransaction(tx, args, execution),
     { behavior: "immediate" },
   );
   if (row === null) return false;
-  emitPluginMessageQueued(toThreadQueuedMessage(row));
-  deps.hub.notifyThread(args.parentThreadId, ["queue-changed"]);
-  await attemptQueuedMessageNow(deps, row);
+  await dispatchQueuedParentSystemMessage(deps, row);
   return true;
+}
+
+export function enqueueParentSystemMessageInTransaction(
+  tx: DbTransaction,
+  args: QueueParentSystemMessageArgs,
+  execution: ResolvedThreadExecutionOptions,
+) {
+  if (!isWritableParent(getThread(tx, args.parentThreadId))) return null;
+  return createQueuedThreadMessageInTransaction(tx, {
+    threadId: args.parentThreadId,
+    content: args.input,
+    senderThreadId: null,
+    model: execution.model,
+    reasoningLevel: execution.reasoningLevel,
+    permissionMode: execution.permissionMode,
+    serviceTier: execution.serviceTier,
+    waitingOn: null,
+    sendAt: null,
+    payload: { kind: "inline" },
+    systemNotice: {
+      kind: args.systemMessageKind,
+      subject: args.systemMessageSubject,
+    },
+    deliveryMode: "steer",
+  });
+}
+
+export async function dispatchQueuedParentSystemMessage(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  row: NonNullable<ReturnType<typeof enqueueParentSystemMessageInTransaction>>,
+): Promise<void> {
+  emitPluginMessageQueued(toThreadQueuedMessage(row));
+  deps.hub.notifyThread(row.threadId, ["queue-changed"]);
+  await attemptQueuedMessageNow(deps, row);
 }
 
 function isWritableParent(thread: Thread | null): thread is Thread {

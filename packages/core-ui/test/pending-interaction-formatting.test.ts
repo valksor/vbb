@@ -34,6 +34,38 @@ function createInteraction(
 }
 
 describe("pending interaction formatting", () => {
+  it("shows the terminal command and execution context", () => {
+    expect(
+      formatPendingInteractionSubjectDetailLines({
+        id: "pint_terminal",
+        threadId: "thr_123",
+        turnId: null,
+        origin: { kind: "core", feature: "terminal_handoff" },
+        status: "pending",
+        statusReason: null,
+        createdAt: 1,
+        resolvedAt: null,
+        resolution: null,
+        payload: {
+          kind: "terminal_command",
+          command: "echo ok",
+          cwd: "/tmp",
+          hostId: "host",
+          environmentId: "env",
+          language: "sh",
+          reason: "input",
+          source: null,
+          launch: { state: "unattempted" },
+        },
+      }),
+    ).toEqual([
+      "Command: echo ok",
+      "Directory: /tmp",
+      "Machine: host",
+      "Shell: sh",
+      "Reason: input",
+    ]);
+  });
   it("summarizes requested permissions consistently", () => {
     expect(
       summarizePendingInteractionRequestedPermissions({

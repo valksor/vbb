@@ -63,11 +63,14 @@ export function toPendingInteraction(
             }
           : row.originKind === "plugin"
             ? {
-              kind: "plugin",
-              pluginId: row.pluginId,
-              rendererId: row.rendererId,
+                kind: "plugin",
+                pluginId: row.pluginId,
+                rendererId: row.rendererId,
               }
-            : { kind: "core", feature: "mcp" },
+            : {
+                kind: "core",
+                feature: row.turnId === null ? "terminal_handoff" : "mcp",
+              },
       status: row.status,
       payload,
       resolution,

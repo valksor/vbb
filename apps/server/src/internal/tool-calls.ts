@@ -1,4 +1,8 @@
 import {
+  handleTerminalHandoffToolCall,
+  TERMINAL_HANDOFF_TOOL_NAME,
+} from "../services/threads/thread-terminal-handoff.fork.js";
+import {
   hostDaemonToolCallRequestSchema,
   typedRoutes,
   type HostDaemonInternalSchema,
@@ -99,6 +103,17 @@ export function registerInternalToolCallRoutes(app: Hono, deps: AppDeps): void {
             input: payload.arguments,
             thread,
             turnId: payload.turnId,
+          }),
+        );
+      }
+
+      if (payload.tool === TERMINAL_HANDOFF_TOOL_NAME) {
+        return context.json(
+          handleTerminalHandoffToolCall(deps, {
+            threadId: thread.id,
+            turnId: payload.turnId,
+            callId: payload.callId,
+            input: payload.arguments,
           }),
         );
       }

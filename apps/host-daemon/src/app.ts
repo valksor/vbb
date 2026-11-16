@@ -22,6 +22,7 @@ import {
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { startHostDaemonHealthMonitor } from "./host-daemon-health-monitor.js";
 import { startLocalApiServer, type LocalApiServer } from "./local-api.js";
+import { createTerminalHandoffRuntime } from "./terminal-handoff-runtime.fork.js";
 import type { HostDaemonLocalApiConfig } from "./local-api-config.js";
 import type { HostDaemonLogger } from "./logger.js";
 import type {
@@ -895,7 +896,13 @@ export async function createHostDaemonApp(
       requestServerMoveShutdown(reason, exitCode),
   });
 
+  const terminalHandoffRuntime = createTerminalHandoffRuntime({
+    dataDir: options.dataDir,
+    logger: options.logger,
+    shellEnv: () => runtimeManager.getShellEnv(),
+  });
   const router = new CommandRouter({
+    terminalHandoffRuntime,
     emitEnvironmentHookProgress: (message) => sendServerMessage(message),
     desktopBrowserBroker,
     dataDir: options.dataDir,
@@ -1077,6 +1084,7 @@ export async function createHostDaemonApp(
 
   const localApi = options.localApiConfig
     ? await startLocalApiServer({
+        terminalHandoffRuntime,
         dataDir: options.dataDir,
         hostId: options.hostId,
         localApiConfig: options.localApiConfig,

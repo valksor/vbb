@@ -20,6 +20,7 @@ import {
   type PluginService,
 } from "../../../src/services/plugins/plugin-service.js";
 import type { BbPluginApi } from "../../../src/services/plugins/plugin-api.js";
+import type { PluginBbSdk } from "@get-bb/plugin-sdk";
 import {
   seedHostSession,
   seedEnvironment,
@@ -284,6 +285,11 @@ describe("plugin bb.sdk bind gate", () => {
     await service.installPath(rootDir);
     service.bindSdk({ baseUrl: "https://bb.example.test" });
     const api = requireApi(service, "metadata-attribution");
+    const excluded: "terminalHandoffs" extends keyof PluginBbSdk
+      ? false
+      : true = true;
+    expect(excluded).toBe(true);
+    expect(api.sdk).not.toHaveProperty("terminalHandoffs");
     const requests: unknown[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       requests.push(JSON.parse(String(init?.body)));

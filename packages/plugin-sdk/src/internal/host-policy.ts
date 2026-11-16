@@ -103,6 +103,7 @@ export const RESERVED_AGENT_TOOL_NAMES: readonly string[] = [
   "bb_enter_worktree",
   "bb_keep_checkout",
   "update_environment_directory",
+  "bb_request_terminal_command",
 ];
 
 /** JSON values ≤256KB; larger writes are rejected with a clear error. */

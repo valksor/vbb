@@ -114,6 +114,13 @@ export function pendingInteractionResolutionEquals(
   if (left === null || right === null) {
     return left === right;
   }
+  if (isTerminalHandoffResolution(left) || isTerminalHandoffResolution(right)) {
+    return (
+      isTerminalHandoffResolution(left) &&
+      isTerminalHandoffResolution(right) &&
+      isDeepStrictEqual(left, right)
+    );
+  }
   if (
     isPluginPendingInteractionResolution(left) ||
     isPluginPendingInteractionResolution(right)
@@ -173,6 +180,12 @@ export function pendingInteractionResolutionEquals(
         grantedResolutionEquals(left, right)
       );
   }
+}
+
+function isTerminalHandoffResolution(
+  resolution: NonNullable<PendingInteraction["resolution"]>,
+): resolution is import("@bb/domain").TerminalHandoffResolution {
+  return "kind" in resolution && resolution.kind === "terminal_command_outcome";
 }
 
 function validateAvailableDecision(

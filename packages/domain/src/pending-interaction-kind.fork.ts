@@ -5,6 +5,7 @@ export const threadPendingInteractionKindSchema = z.enum([
   "plan_approval",
   "question",
   "approval",
+  "terminal_command",
 ]);
 export type ThreadPendingInteractionKind = z.infer<
   typeof threadPendingInteractionKindSchema
@@ -18,6 +19,9 @@ export type PendingInteractionKindInputs = {
 export function classifyPendingInteractionKind(
   inputs: PendingInteractionKindInputs,
 ): ThreadPendingInteractionKind {
+  if (inputs.payloadKind === "terminal_command") {
+    return "terminal_command";
+  }
   if (inputs.payloadKind === null) {
     return "approval";
   }

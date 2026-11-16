@@ -3,10 +3,10 @@ import {
   isApprovalPendingInteractionPayload,
   isPluginExtensionInteractionRequestPayload,
   isPluginPendingInteraction,
+  isTerminalHandoffInteraction,
   isUserQuestionPendingInteractionPayload,
   parseExtensionKind,
   type PendingInteraction,
-  type ProviderPendingInteraction,
   type Thread,
 } from "@bb/domain";
 import { sliceUtf16Head } from "@bb/text-utils";
@@ -21,14 +21,16 @@ const CHILD_THREAD_BLOCKER_SUMMARY_TRUNCATION_MARKER =
   "\n[... summary truncated ...]";
 
 function pendingInteractionBlockerLabel(
-  interaction: ProviderPendingInteraction,
+  interaction: PendingInteraction,
 ): string {
+  if (isTerminalHandoffInteraction(interaction)) return "Run command in terminal";
   if (isUserQuestionPendingInteractionPayload(interaction.payload)) {
     return "user question";
   }
   if (isPluginExtensionInteractionRequestPayload(interaction.payload)) {
     return `${parseExtensionKind(interaction.payload.kind).pluginId} request`;
   }
+  if (!isApprovalPendingInteractionPayload(interaction.payload)) return "plugin request";
   switch (interaction.payload.subject.kind) {
     case "command":
       return "command approval";
@@ -60,6 +62,7 @@ function truncateChildThreadBlockerSummary(summary: string): string {
 }
 
 function pluginFormTitleLines(interaction: PendingInteraction): string[] {
+  if (isTerminalHandoffInteraction(interaction)) return [];
   const { payload } = interaction;
   return isApprovalPendingInteractionPayload(payload) ||
     isUserQuestionPendingInteractionPayload(payload)

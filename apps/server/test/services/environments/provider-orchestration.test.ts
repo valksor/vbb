@@ -1,3 +1,4 @@
+import { resolveThreadRuntimeCommandConfig } from "../../../src/services/threads/thread-runtime-config.js";
 import { createBbSdk } from "@bb/sdk/core";
 import { createHttpTransport } from "@bb/sdk/node";
 import { appendThreadProvisioningEvent } from "../../../src/services/threads/thread-events.js";
@@ -3005,5 +3006,42 @@ it("records the removed workspace when its thread is unarchived during removal",
       toThreadResponseFromThread(harness.deps, { thread })
         .canRestoreEnvironment,
     ).toBe(true);
+  });
+});
+
+describe("terminal handoff runtime configuration", () => {
+  it("delivers the core tool and instruction to the provider configuration", async () => {
+    await withTestHarness(async ({ deps }) => {
+      const { host } = seedHostSession(deps);
+      const { project } = seedProjectWithSource(deps, { hostId: host.id });
+      const environment = seedEnvironment(deps, {
+        hostId: host.id,
+        projectId: project.id,
+      });
+      const thread = seedThread(deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+      });
+      const runtime = await resolveThreadRuntimeCommandConfig(deps, {
+        thread,
+        execution: { permissionMode: "auto" },
+        model: "test-model",
+        permissionEscalation: "ask",
+        environment: {
+          hostId: host.id,
+          id: environment.id,
+          path: environment.path,
+          status: environment.status,
+        },
+      });
+      expect(runtime.dynamicTools).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: "bb_request_terminal_command" }),
+        ]),
+      );
+      expect(runtime.instructions).toContain(
+        "If an authorized command requires interactive input, create a terminal handoff with bb_request_terminal_command. Do not replace it with copy-and-paste instructions. After resolution, verify the requested effect before reporting success.",
+      );
+    });
   });
 });

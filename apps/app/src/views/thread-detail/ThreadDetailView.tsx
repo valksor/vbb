@@ -1063,7 +1063,6 @@ function ThreadDetailViewInternal(
       openPathInFileTarget,
       openPathInPreferredDirectoryTarget,
       preferredDirectoryTarget,
-      runCommandInPreferredTerminalTarget,
       runCommandTarget,
     },
     threadStorageRootPath,
@@ -1073,8 +1072,10 @@ function ThreadDetailViewInternal(
     threadId,
   });
   const { drawer, shellCommandRunner } = useShellCommandRun({
-    runCommandInPreferredTerminalTarget,
-    runCommandTarget,
+    threadId,
+    machineLabel:
+      resolvedThreadEnvironmentHost?.name ?? environment?.hostId ?? null,
+    preferredTarget: runCommandTarget,
     workspacePreviewRootPath,
   });
   const parentThreadId = thread?.parentThreadId;

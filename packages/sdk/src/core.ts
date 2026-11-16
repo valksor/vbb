@@ -1,4 +1,8 @@
 import {
+  createTerminalHandoffsArea,
+  type TerminalHandoffsArea,
+} from "./areas/terminal-handoffs.fork.js";
+import {
   createDesktopBrowsersArea,
   type ExperimentalDesktopBrowsersArea,
 } from "./areas/desktop-browsers.js";
@@ -72,6 +76,7 @@ export interface BbSdkAreas extends BbRealtime {
   status: StatusArea;
   system: SystemArea;
   terminals: TerminalsArea;
+  terminalHandoffs: TerminalHandoffsArea;
   theme: ThemeArea;
   threadSections: ThreadSectionsArea;
   threads: ThreadsArea;
@@ -110,6 +115,7 @@ export function createBbSdk(
     status: createStatusArea(sdkContext),
     system: createSystemArea(sdkContext),
     terminals: createTerminalsArea(sdkContext),
+    terminalHandoffs: createTerminalHandoffsArea(sdkContext),
     theme: createThemeArea(sdkContext),
     threadSections: createThreadSectionsArea(sdkContext),
     threads: createThreadsArea(sdkContext),

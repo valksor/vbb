@@ -37,6 +37,7 @@ import {
   gitCheckoutRefSchema,
   gitSourceInspectionSchema,
   mcpSessionBindingSchema,
+  isAbsoluteHostPath,
 } from "@bb/domain";
 import { z } from "zod";
 import { forkHostDaemonCommandRegistry } from "./commands.fork.js";
@@ -46,6 +47,10 @@ import {
   pickFolderResponseSchema,
   providerCliInstallEventSchema,
   providerCliInstallActionKindSchema,
+  openTargetCommandSchema,
+  openTargetCommandLanguageSchema,
+  workspaceOpenTargetIdSchema,
+  workspaceOpenTargetSchema,
 } from "./local.js";
 import { HOST_ARTIFACT_MAX_BYTES } from "./protocol.js";
 import {
@@ -1287,6 +1292,48 @@ export function defineHostDaemonCommandDescriptor<
 }
 
 export const coreHostDaemonCommandRegistry = {
+  "host.terminal_handoff.targets": defineHostDaemonCommandDescriptor({
+    type: "host.terminal_handoff.targets",
+    schema: z
+      .object({ type: z.literal("host.terminal_handoff.targets") })
+      .strict(),
+    resultSchema: z
+      .object({
+        enabled: z.boolean(),
+        targets: z.array(workspaceOpenTargetSchema),
+      })
+      .strict(),
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "host.terminal_handoff.launch": defineHostDaemonCommandDescriptor({
+    type: "host.terminal_handoff.launch",
+    schema: z
+      .object({
+        type: z.literal("host.terminal_handoff.launch"),
+        command: openTargetCommandSchema,
+        language: openTargetCommandLanguageSchema,
+        cwd: z.string().refine(isAbsoluteHostPath),
+        targetId: workspaceOpenTargetIdSchema,
+      })
+      .strict(),
+    resultSchema: z.discriminatedUnion("status", [
+      z.object({ status: z.literal("acknowledged") }).strict(),
+      z
+        .object({
+          status: z.literal("rejected"),
+          code: z.string().min(1),
+          message: z.string().min(1),
+        })
+        .strict(),
+    ]),
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
   "desktop.broker.prove": defineHostDaemonCommandDescriptor({
     type: "desktop.broker.prove",
     schema: z

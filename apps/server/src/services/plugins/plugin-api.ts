@@ -389,8 +389,9 @@ function wrapSdkForPlugin(
   pluginId: string,
   threadEventGate: ThreadEventGate,
 ): PluginBbSdk {
+  const { terminalHandoffs: _terminalHandoffs, ...pluginSdk } = sdk;
   return {
-    ...sdk,
+    ...pluginSdk,
     environments: {
       ...sdk.environments,
       ...createRetiredEnvironmentMembers(sdk.plugins.callRpc),

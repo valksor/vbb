@@ -98,10 +98,15 @@ export function createRunCommandGate(args: CreateRunCommandGateArgs): {
     request: OpenInTargetRequest,
     origin: string | null,
   ): Promise<RunCommandDisabledBody | null>;
-  filterTargets(targets: WorkspaceOpenTarget[]): Promise<WorkspaceOpenTarget[]>;
+  filterTargets(
+    targets: WorkspaceOpenTarget[],
+    enabled: boolean,
+  ): Promise<WorkspaceOpenTarget[]>;
+  enabled(): Promise<boolean>;
 } {
   const logger = args.logger ?? null;
   return {
+    enabled: () => resolveRunCommandEnabled(args.configLoader),
     async admit(request, origin) {
       if (request.command === undefined) {
         return null;
@@ -125,8 +130,8 @@ export function createRunCommandGate(args: CreateRunCommandGateArgs): {
       );
       return null;
     },
-    async filterTargets(targets) {
-      return (await resolveRunCommandEnabled(args.configLoader))
+    async filterTargets(targets, enabled) {
+      return enabled
         ? targets
         : targets.map(withoutRunCommandCapability);
     },

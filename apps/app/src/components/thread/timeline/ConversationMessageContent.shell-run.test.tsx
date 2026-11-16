@@ -22,7 +22,7 @@ const BASH_BLOCK = "```bash\nnpm run build\n```";
 
 function renderAssistantMessage(args: {
   streaming: boolean;
-  shellCommandRunner?: ((code: string, language: string) => void) | null;
+  shellCommandRunner?: ((code: string, language: string | null) => void) | null;
   text: string;
   workspaceRootPath?: string;
 }) {
@@ -59,7 +59,7 @@ function renderAssistantMessage(args: {
 }
 
 function renderUserMessage(args: {
-  shellCommandRunner?: ((code: string, language: string) => void) | null;
+  shellCommandRunner?: ((code: string, language: string | null) => void) | null;
   text: string;
   workspaceRootPath?: string;
 }) {
@@ -106,6 +106,26 @@ function queryRunButton() {
 }
 
 describe("ConversationMessageContent shell command run visibility", () => {
+  it("offers unlabelled code only in the assistant message scope", () => {
+    const runner = vi.fn();
+    const text = "```\necho one\necho two\n```";
+    const view = renderAssistantMessage({
+      streaming: false,
+      shellCommandRunner: runner,
+      text,
+      workspaceRootPath: "/workspace",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Run as shell" }));
+    expect(runner).toHaveBeenCalledWith("echo one\necho two", null);
+    view.unmount();
+    renderUserMessage({
+      shellCommandRunner: runner,
+      text,
+      workspaceRootPath: "/workspace",
+    });
+    expect(screen.queryByRole("button", { name: "Run as shell" })).toBeNull();
+  });
+
   it("shows the run button on a settled assistant message", () => {
     renderAssistantMessage({
       streaming: false,

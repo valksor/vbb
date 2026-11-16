@@ -278,6 +278,7 @@ function CollapsibleMessageText({
           <span>{body.text}</span>
         ) : (
           <ShellRunMarkdownPreview
+            allowUnlabelled={false}
             shellRun={shellRun && collapsedPreview?.wasCapped !== true}
             tableLayout="contained"
             orderedListNumbering="source"
@@ -554,6 +555,7 @@ function AssistantConversationMessage({
   const markdown = (
     <>
       <ShellRunMarkdownPreview
+        allowUnlabelled={true}
         shellRun={!streaming && workspaceRootPath !== undefined}
         allowHtml
         className={

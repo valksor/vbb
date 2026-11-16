@@ -63,6 +63,7 @@ interface ReadWriteLaneIdleArgs {
 type CommandRouterTask = Promise<HostDaemonCommandResultForCommand>;
 
 export interface CommandRouterOptions {
+  terminalHandoffRuntime: CommandDispatchOptions["terminalHandoffRuntime"];
   emitEnvironmentHookProgress?: CommandDispatchOptions["emitEnvironmentHookProgress"];
   desktopBrowserBroker?: CommandDispatchOptions["desktopBrowserBroker"];
   dataDir: CommandDispatchOptions["dataDir"];
@@ -336,6 +337,7 @@ export class CommandRouter {
 
   private createDispatchOptions(): CommandDispatchOptions {
     return {
+      terminalHandoffRuntime: this.options.terminalHandoffRuntime,
       fetchProjectAttachment: this.options.fetchProjectAttachment,
       skillTreeTransport: this.options.skillTreeTransport,
       fetchPluginHostArtifact: this.options.fetchPluginHostArtifact,

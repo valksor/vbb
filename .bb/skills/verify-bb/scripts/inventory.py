@@ -11,6 +11,7 @@ SKILL = Path('.bb/skills/verify-bb')
 CLI_OWNERS = {
     'environment': 'projects-environments', 'project': 'projects-environments',
     'file': 'workspace-panels', 'terminal': 'workspace-panels',
+    'terminal-handoff.fork': 'terminal-handoff',
     'machine': 'hosts-updates', 'updates': 'hosts-updates',
     'settings': 'settings', 'theme': 'settings', 'voice': 'composer',
     'skill': 'extensions', 'plugin': 'extensions', 'marketplace': 'extensions',

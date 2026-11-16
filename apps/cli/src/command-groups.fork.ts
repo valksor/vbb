@@ -33,6 +33,13 @@ const RUN_IN_TERMINAL_GROUP = group(
     m.registerRunInTerminalCommand(program, deps.getUrl),
 );
 
+const TERMINAL_HANDOFF_GROUP = group(
+  "terminal-handoff",
+  () => import("./commands/terminal-handoff.fork.js"),
+  (m) => (program, deps) =>
+    m.registerTerminalHandoffCommands(program, deps.getUrl),
+);
+
 function insertAfter(
   groups: readonly CommandGroup[],
   anchor: string,
@@ -49,8 +56,12 @@ export function withForkCommandGroups(
   coreGroups: readonly CommandGroup[],
 ): readonly CommandGroup[] {
   return insertAfter(
-    [MAINTENANCE_GROUP, SPEND_GROUP, SPACE_GROUP, ...coreGroups],
-    "terminal",
-    RUN_IN_TERMINAL_GROUP,
+    insertAfter(
+      [MAINTENANCE_GROUP, SPEND_GROUP, SPACE_GROUP, ...coreGroups],
+      "terminal",
+      RUN_IN_TERMINAL_GROUP,
+    ),
+    "run-in-terminal",
+    TERMINAL_HANDOFF_GROUP,
   );
 }

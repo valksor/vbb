@@ -845,6 +845,7 @@ describe("plugin tools reach thread runtime config", () => {
       ENTER_WORKTREE_TOOL_NAME,
       KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
+      "bb_request_terminal_command",
       "demo_lookup",
       "quiet_tool",
     ]);
@@ -1021,12 +1022,14 @@ describe("plugin tools reach thread runtime config", () => {
       ENTER_WORKTREE_TOOL_NAME,
       KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
+      "bb_request_terminal_command",
       "alpha_tool",
     ]);
     expect(betaCommand.dynamicTools.map((tool) => tool.name)).toEqual([
       ENTER_WORKTREE_TOOL_NAME,
       KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
+      "bb_request_terminal_command",
       "beta_tool",
     ]);
     expect(
@@ -1098,6 +1101,7 @@ describe("plugin tools reach thread runtime config", () => {
       ENTER_WORKTREE_TOOL_NAME,
       KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
+      "bb_request_terminal_command",
       "alpha_tool",
     ]);
     expect(sideCommand.instructions).toContain(
@@ -1145,6 +1149,7 @@ describe("plugin tools reach thread runtime config", () => {
       ENTER_WORKTREE_TOOL_NAME,
       KEEP_CHECKOUT_TOOL_NAME,
       UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME,
+      "bb_request_terminal_command",
       "beta_tool",
     ]);
     expect(

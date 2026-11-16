@@ -1743,13 +1743,12 @@ export type PluginBoundThreadsArea = Omit<
 
 /**
  * bb's public API client, bound to the calling plugin, for plugin frontends
- * (see {@link PluginSdkApp.useSdk}). The same areas the `bb` CLI and the
- * backend `bb.sdk` expose: threads, thread sections, projects, environments,
- * hosts, files, and the rest. Requests carry the signed-in user's session on
+ * (see {@link PluginSdkApp.useSdk}). It exposes plugin SDK areas such as
+ * threads, thread sections, projects, environments, hosts, and files. Requests carry the signed-in user's session on
  * the app origin, so every call runs with the user's own authority; there
  * is no narrower plugin scope.
  */
-export type PluginBrowserBbSdk = Omit<BbSdkAreas, "threads"> & {
+export type PluginBrowserBbSdk = Omit<BbSdkAreas, "threads" | "terminalHandoffs"> & {
   threads: PluginBoundThreadsArea;
 };
 

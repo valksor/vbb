@@ -522,6 +522,21 @@ describe("shell command runner scope under a thread screen", () => {
     }
   });
 
+  it("hides unlabelled actions in standalone and plugin Markdown", () => {
+    const Markdown = pluginSdkAppImplementation.Markdown;
+    const text = "```\necho one\necho two\n```";
+    render(
+      threadPage(
+        vi.fn(),
+        <>
+          <MarkdownPreview content={text} />
+          <Markdown content={text} />
+        </>,
+      ),
+    );
+    expect(screen.queryByRole("button", { name: "Run as shell" })).toBeNull();
+  });
+
   it("hides the run button in markdown outside conversation messages", () => {
     render(threadPage(vi.fn(), <MarkdownPreview content={BASH_BLOCK} />));
 

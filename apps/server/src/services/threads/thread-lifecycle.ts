@@ -572,6 +572,7 @@ export function requestThreadStorageDeletion(
   deps.pendingInteractions.interruptPendingInteractionsForThreadIds({
     threadIds: [thread.id],
     reason: "thread-deleted",
+    terminalHandoffs: "include",
   });
   deps.mcpTools.cancelThread(thread.id);
   abortPluginToolCallsForThreads([thread.id], "thread-deleted");
@@ -955,6 +956,13 @@ export async function requestThreadStop(
   threadId: string,
   options: { skipSendStop: boolean; reason: SystemThreadInterruptedReason },
 ): Promise<ThreadLifecycleOutcome> {
+  if (options.reason === "manual-stop") {
+    deps.pendingInteractions.interruptPendingInteractionsForThreadIds({
+      threadIds: [threadId],
+      reason: "Thread stopped by user request",
+      terminalHandoffs: "only",
+    });
+  }
   const notifications = new NotificationBuffer();
   const result = deps.db.transaction(
     (tx) =>

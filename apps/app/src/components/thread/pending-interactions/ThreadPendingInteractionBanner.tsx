@@ -1,3 +1,4 @@
+import { TerminalHandoffBanner } from "./TerminalHandoffBanner.fork";
 import { PendingInteractionShell } from "./PendingInteractionShell";
 import { useMemo, useState, type ReactNode } from "react";
 import {
@@ -17,7 +18,6 @@ import {
   type PendingInteraction,
   type PendingInteractionApprovalDecision,
   type PendingInteractionApprovalSubject,
-  type PendingInteractionResolution,
   type PendingInteractionUserQuestionQuestion,
 } from "@bb/domain";
 import { Button } from "@bb/shared-ui/button";
@@ -121,6 +121,15 @@ function PendingInteractionBanner({
   collapsedByDefault,
 }: PendingInteractionBannerProps) {
   const request = classifyInteractionRequest(interaction);
+  if (request.family === "terminal") {
+    return (
+      <TerminalHandoffBanner
+        interaction={{ id: interaction.id, payload: request.payload }}
+        threadId={threadId}
+        collapsedByDefault={collapsedByDefault}
+      />
+    );
+  }
   if (request.family === "approval") {
     return (
       <ApprovalPendingInteractionBanner
@@ -433,7 +442,7 @@ function approvalDecisionButtonVariant(
 }
 
 function approvalResolutionDecision(
-  resolution: PendingInteractionResolution | null,
+  resolution: PendingInteraction["resolution"],
 ): PendingInteractionApprovalDecision | null {
   if (!resolution || "kind" in resolution) {
     return null;

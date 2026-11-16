@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { buildChildThreadBlockerSummary } from "../../src/services/interactions/pending-interaction-parent-notice.js";
 
 function interaction(
-  payload: PendingInteraction["payload"],
+  payload: Exclude<
+    PendingInteraction,
+    { origin: { kind: "core"; feature: "terminal_handoff" } }
+  >["payload"],
   origin?: PendingInteraction["origin"],
 ): PendingInteraction {
   const base = {

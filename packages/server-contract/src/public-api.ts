@@ -1,4 +1,15 @@
 import {
+  createTerminalHandoffRequestSchema,
+  launchTerminalHandoffRequestSchema,
+  resolveTerminalHandoffRequestSchema,
+  type CreateTerminalHandoffRequest,
+  type LaunchTerminalHandoffRequest,
+  type ResolveTerminalHandoffRequest,
+  type TerminalHandoffTargets,
+  type PathTerminalHandoff,
+} from "./api/terminal-handoffs.fork.js";
+import type { TerminalHandoffInteraction } from "@bb/domain";
+import {
   machineEnvironmentSetSchema,
   machineEnvironmentDeleteSchema,
   type MachineEnvironmentSet,
@@ -1137,6 +1148,45 @@ export const publicApiRoutes = {
       method: "post",
       request: noRequest(),
       response: jsonResponse<ServerSweepRetryResponse>(),
+    }),
+  },
+
+  terminalHandoffs: {
+    create: defineRoute({
+      path: "/threads/:id/terminal-handoffs",
+      method: "post",
+      request: jsonRequest<PathId, CreateTerminalHandoffRequest>(
+        createTerminalHandoffRequestSchema,
+      ),
+      response: jsonResponse<TerminalHandoffInteraction>({ status: 201 }),
+    }),
+    get: defineRoute({
+      path: "/terminal-handoffs/:handoffId",
+      method: "get",
+      request: noRequest<PathTerminalHandoff>(),
+      response: jsonResponse<TerminalHandoffInteraction>(),
+    }),
+    targets: defineRoute({
+      path: "/terminal-handoffs/:handoffId/targets",
+      method: "get",
+      request: noRequest<PathTerminalHandoff>(),
+      response: jsonResponse<TerminalHandoffTargets>(),
+    }),
+    launch: defineRoute({
+      path: "/terminal-handoffs/:handoffId/launch",
+      method: "post",
+      request: jsonRequest<PathTerminalHandoff, LaunchTerminalHandoffRequest>(
+        launchTerminalHandoffRequestSchema,
+      ),
+      response: jsonResponse<TerminalHandoffInteraction>(),
+    }),
+    resolve: defineRoute({
+      path: "/terminal-handoffs/:handoffId/resolve",
+      method: "post",
+      request: jsonRequest<PathTerminalHandoff, ResolveTerminalHandoffRequest>(
+        resolveTerminalHandoffRequestSchema,
+      ),
+      response: jsonResponse<TerminalHandoffInteraction>(),
     }),
   },
 
