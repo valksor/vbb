@@ -27,7 +27,7 @@ export function oldestPendingInteractionRowFilterAndOrder(
 
 function oldestPendingInteractionScalarSubquery(
   threadId: AnyColumn,
-  kindSql: SQL<string | null>,
+  kindSql: SQL<string | null> | AnyColumn,
 ): SQL<string | null> {
   const scope = oldestPendingInteractionRowFilterAndOrder(threadId);
   return sql<string | null>`(SELECT ${kindSql} FROM ${pendingInteractions} WHERE ${scope.where} ORDER BY ${scope.orderBy} LIMIT 1)`;
@@ -36,8 +36,14 @@ function oldestPendingInteractionScalarSubquery(
 export function oldestPendingInteractionKindColumns(threadId: AnyColumn): {
   pendingInteractionPayloadKind: SQL<string | null>;
   pendingInteractionApprovalSubjectKind: SQL<string | null>;
+  pendingInteractionOriginKind: SQL<string | null>;
+  pendingInteractionPluginId: SQL<string | null>;
+  pendingInteractionRendererId: SQL<string | null>;
 } {
   return {
+    pendingInteractionOriginKind: oldestPendingInteractionScalarSubquery(threadId, pendingInteractions.originKind),
+    pendingInteractionPluginId: oldestPendingInteractionScalarSubquery(threadId, pendingInteractions.pluginId),
+    pendingInteractionRendererId: oldestPendingInteractionScalarSubquery(threadId, pendingInteractions.rendererId),
     pendingInteractionPayloadKind: oldestPendingInteractionScalarSubquery(
       threadId,
       oldestPendingInteractionPayloadKindSql,
@@ -57,6 +63,9 @@ export function getOldestPendingInteractionKindInputs(
   const scope = oldestPendingInteractionRowFilterAndOrder(sql`${threadId}`);
   const row = db
     .select({
+      pendingInteractionOriginKind: pendingInteractions.originKind,
+      pendingInteractionPluginId: pendingInteractions.pluginId,
+      pendingInteractionRendererId: pendingInteractions.rendererId,
       pendingInteractionPayloadKind: oldestPendingInteractionPayloadKindSql,
       pendingInteractionApprovalSubjectKind:
         oldestPendingInteractionApprovalSubjectKindSql,
@@ -70,6 +79,9 @@ export function getOldestPendingInteractionKindInputs(
     return null;
   }
   return {
+    originKind: row.pendingInteractionOriginKind,
+    pluginId: row.pendingInteractionPluginId,
+    rendererId: row.pendingInteractionRendererId,
     payloadKind: row.pendingInteractionPayloadKind,
     approvalSubjectKind: row.pendingInteractionApprovalSubjectKind,
   };
@@ -109,11 +121,17 @@ export function forkThreadPendingKindState(row: {
   hasPendingInteraction: number;
   pendingInteractionPayloadKind: string | null;
   pendingInteractionApprovalSubjectKind: string | null;
+  pendingInteractionOriginKind: string | null;
+  pendingInteractionPluginId: string | null;
+  pendingInteractionRendererId: string | null;
 }): { pendingInteractionKind: ThreadPendingInteractionKind | null } {
   return {
     pendingInteractionKind:
       row.hasPendingInteraction > 0
         ? classifyPendingInteractionKind({
+            originKind: row.pendingInteractionOriginKind,
+            pluginId: row.pendingInteractionPluginId,
+            rendererId: row.pendingInteractionRendererId,
             payloadKind: row.pendingInteractionPayloadKind,
             approvalSubjectKind: row.pendingInteractionApprovalSubjectKind,
           })

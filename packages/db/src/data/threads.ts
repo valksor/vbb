@@ -707,6 +707,9 @@ interface ThreadWithPendingInteractionStateRow extends ThreadRow {
   hasPendingInteraction: number;
   pendingInteractionPayloadKind: string | null;
   pendingInteractionApprovalSubjectKind: string | null;
+  pendingInteractionOriginKind: string | null;
+  pendingInteractionPluginId: string | null;
+  pendingInteractionRendererId: string | null;
 }
 
 export interface ListLiveThreadsInEnvironmentArgs {
@@ -829,6 +832,9 @@ function toThreadWithPendingInteractionState(
     hasPendingInteraction,
     pendingInteractionPayloadKind,
     pendingInteractionApprovalSubjectKind,
+    pendingInteractionOriginKind,
+    pendingInteractionPluginId,
+    pendingInteractionRendererId,
     ...thread
   } = row;
   return {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { classifyPendingInteractionKind } from "@bb/domain";
 import type { DbConnection } from "../src/connection.js";
 import { noopNotifier } from "../src/notifier.js";
 import { createProject } from "../src/data/projects.js";
@@ -50,14 +51,20 @@ function insertPendingInteraction(
     payload: string;
     createdAt: number;
     status?: "pending" | "resolving" | "resolved";
+    originKind?: "provider" | "plugin";
+    pluginId?: string;
+    rendererId?: string;
+    turnId?: string | null;
   },
 ): void {
   db.insert(pendingInteractions)
     .values({
       id: args.id,
       threadId: args.threadId,
-      originKind: "provider",
-      turnId: `turn-${args.id}`,
+      originKind: args.originKind ?? "provider",
+      pluginId: args.pluginId ?? null,
+      rendererId: args.rendererId ?? null,
+      turnId: args.turnId === undefined ? `turn-${args.id}` : args.turnId,
       providerId: "codex",
       providerThreadId: `provider-thread-${args.id}`,
       providerRequestId: `request-${args.id}`,
@@ -243,6 +250,114 @@ describe("oldest pending interaction kind", () => {
     db.$client.close();
   });
 
+  it("classifies stored plan forms only for the matching plugin origin", () => {
+    const { db, project } = setup();
+    const cases = [
+      {
+        name: "active",
+        originKind: "plugin",
+        pluginId: "auto-review",
+        rendererId: "plan-approval",
+        expected: "plan_approval",
+      },
+      {
+        name: "detached",
+        originKind: "plugin",
+        pluginId: "auto-review",
+        rendererId: "plan-approval",
+        turnId: null,
+        expected: "plan_approval",
+      },
+      {
+        name: "other-plugin",
+        originKind: "plugin",
+        pluginId: "other",
+        rendererId: "plan-approval",
+        expected: "question",
+      },
+      {
+        name: "other-renderer",
+        originKind: "plugin",
+        pluginId: "auto-review",
+        rendererId: "other",
+        expected: "question",
+      },
+      {
+        name: "provider",
+        originKind: "provider",
+        pluginId: "auto-review",
+        rendererId: "plan-approval",
+        expected: "question",
+      },
+      {
+        name: "other-payload",
+        originKind: "plugin",
+        pluginId: "auto-review",
+        rendererId: "plan-approval",
+        payload: userQuestionPayload(),
+        expected: "question",
+      },
+      {
+        name: "plan-first",
+        originKind: "plugin",
+        pluginId: "auto-review",
+        rendererId: "plan-approval",
+        otherAge: 200,
+        expected: "plan_approval",
+      },
+      {
+        name: "question-first",
+        originKind: "plugin",
+        pluginId: "auto-review",
+        rendererId: "plan-approval",
+        otherAge: 50,
+        expected: "question",
+      },
+    ] as const;
+    const expected = new Map<string, string>();
+    for (const entry of cases) {
+      const thread = createProjectThread(db, project, entry.name);
+      insertPendingInteraction(db, {
+        id: `pint_${entry.name}`,
+        threadId: thread.id,
+        payload: "payload" in entry ? entry.payload : pluginPayload(),
+        originKind: entry.originKind,
+        pluginId: entry.pluginId,
+        rendererId: entry.rendererId,
+        ...("turnId" in entry ? { turnId: entry.turnId } : {}),
+        createdAt: 100,
+      });
+      if ("otherAge" in entry) {
+        insertPendingInteraction(db, {
+          id: `pint_${entry.name}_question`,
+          threadId: thread.id,
+          payload: userQuestionPayload(),
+          createdAt: entry.otherAge,
+        });
+      }
+      expected.set(thread.id, entry.expected);
+    }
+    const listRows = listThreadsWithPendingInteractionState(db, {
+      projectId: project.id,
+      includeHidden: false,
+    });
+    const projectRows = listThreadsWithPendingInteractionStateForProjects(db, {
+      projectIds: [project.id],
+    });
+    for (const rows of [listRows, projectRows]) {
+      expect(
+        new Map(rows.map((row) => [row.id, row.pendingInteractionKind])),
+      ).toEqual(expected);
+    }
+    for (const [threadId, kind] of expected) {
+      const inputs = getOldestPendingInteractionKindInputs(db, threadId);
+      expect(inputs).not.toBeNull();
+      if (inputs)
+        expect(classifyPendingInteractionKind(inputs), threadId).toBe(kind);
+    }
+    db.$client.close();
+  });
+
   it("reports the older pending row's kind when two rows disagree", () => {
     const { db, project } = setup();
     const thread = createProjectThread(db, project, "two-rows");
@@ -295,6 +410,9 @@ describe("oldest pending interaction kind", () => {
     expect(getOldestPendingInteractionKindInputs(db, thread.id)).toEqual({
       payloadKind: "user_question",
       approvalSubjectKind: null,
+      originKind: "provider",
+      pluginId: null,
+      rendererId: null,
     });
     expect(
       listThreadsWithPendingInteractionState(db, {
@@ -330,6 +448,9 @@ describe("oldest pending interaction kind", () => {
     expect(getOldestPendingInteractionKindInputs(db, thread.id)).toEqual({
       payloadKind: "approval",
       approvalSubjectKind: "plan",
+      originKind: "provider",
+      pluginId: null,
+      rendererId: null,
     });
     const listRow = listThreadsWithPendingInteractionState(db, {
       projectId: project.id,
@@ -382,11 +503,23 @@ describe("oldest pending interaction kind", () => {
       ]),
     );
     expect(getOldestPendingInteractionKindInputs(db, corruptThread.id)).toEqual(
-      { payloadKind: null, approvalSubjectKind: null },
+      {
+        payloadKind: null,
+        approvalSubjectKind: null,
+        originKind: "provider",
+        pluginId: null,
+        rendererId: null,
+      },
     );
     expect(
       getOldestPendingInteractionKindInputs(db, numericKindThread.id),
-    ).toEqual({ payloadKind: null, approvalSubjectKind: null });
+    ).toEqual({
+      payloadKind: null,
+      approvalSubjectKind: null,
+      originKind: "provider",
+      pluginId: null,
+      rendererId: null,
+    });
 
     db.$client.close();
   });

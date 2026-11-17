@@ -14,11 +14,22 @@ export type ThreadPendingInteractionKind = z.infer<
 export type PendingInteractionKindInputs = {
   payloadKind: string | null;
   approvalSubjectKind: string | null;
+  originKind: string | null;
+  pluginId: string | null;
+  rendererId: string | null;
 };
 
 export function classifyPendingInteractionKind(
   inputs: PendingInteractionKindInputs,
 ): ThreadPendingInteractionKind {
+  if (
+    inputs.payloadKind === "plugin" &&
+    inputs.originKind === "plugin" &&
+    inputs.pluginId === "auto-review" &&
+    inputs.rendererId === "plan-approval"
+  ) {
+    return "plan_approval";
+  }
   if (inputs.payloadKind === "terminal_command") {
     return "terminal_command";
   }

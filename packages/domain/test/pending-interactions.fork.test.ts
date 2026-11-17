@@ -74,7 +74,13 @@ describe("classifyPendingInteractionKind", () => {
     "classifies payload kind %p with subject kind %p as %p",
     (payloadKind, approvalSubjectKind, expected) => {
       expect(
-        classifyPendingInteractionKind({ payloadKind, approvalSubjectKind }),
+        classifyPendingInteractionKind({
+          payloadKind,
+          approvalSubjectKind,
+          originKind: null,
+          pluginId: null,
+          rendererId: null,
+        }),
       ).toBe(expected);
     },
   );
@@ -84,18 +90,27 @@ describe("classifyPendingInteractionKind", () => {
       classifyPendingInteractionKind({
         payloadKind: "a/b/c",
         approvalSubjectKind: null,
+        originKind: null,
+        pluginId: null,
+        rendererId: null,
       }),
     ).toBe("approval");
     expect(
       classifyPendingInteractionKind({
         payloadKind: "APPROVAL",
         approvalSubjectKind: null,
+        originKind: null,
+        pluginId: null,
+        rendererId: null,
       }),
     ).toBe("approval");
     expect(
       classifyPendingInteractionKind({
         payloadKind: "user_question/",
         approvalSubjectKind: null,
+        originKind: null,
+        pluginId: null,
+        rendererId: null,
       }),
     ).toBe("approval");
   });

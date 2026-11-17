@@ -87,7 +87,7 @@ function queryPlanDetails(args: {
 }
 
 describe("fork query-plan assertions", () => {
-  it("serves the thread-list pending probe from its covering index without a GROUP BY sort", () => {
+  it("keeps five oldest-row lookups indexed and sorts id ties missing from the created-at index", () => {
     const { db } = setup();
 
     const captured = captureStatements(db, () => {
@@ -115,10 +115,10 @@ describe("fork query-plan assertions", () => {
       details.match(
         /SEARCH pending_interactions USING INDEX pending_interactions_thread_status_created_idx \(thread_id=\? AND status=\?\)/gu,
       ),
-    ).toHaveLength(2);
+    ).toHaveLength(5);
     expect(
       details.match(/USE TEMP B-TREE FOR LAST TERM OF ORDER BY/gu),
-    ).toHaveLength(2);
+    ).toHaveLength(5);
     expect(details.match(/USE TEMP B-TREE FOR ORDER BY/gu)).toHaveLength(1);
 
     db.$client.close();
