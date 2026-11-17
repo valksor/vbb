@@ -25,6 +25,7 @@ import {
   ThreadContextCard,
   ThreadContextCardHeaderButton,
   ThreadContextCardProvider,
+  NewThreadContextCardProvider,
   resolveThreadContextCardLayout,
   useThreadContextCardTranscriptCenteredMinWidth,
   WithoutThreadContextCard,
@@ -169,6 +170,149 @@ describe("resolveThreadContextCardLayout", () => {
 });
 
 describe("thread context card", () => {
+  it("shows only opted-in sections on New Thread and updates their selected context", () => {
+    function NewSection({
+      projectId,
+      environment,
+    }: {
+      projectId: string | null;
+      environment: { id: string } | null;
+    }) {
+      return <p>{`${projectId ?? "none"}/${environment?.id ?? "none"}`}</p>;
+    }
+    setPluginSlotRegistrations(
+      "first",
+      makePluginRegistrationSet({
+        threadContextCardRows: [
+          { id: "row", group: "1", component: section("Thread row") },
+        ],
+        threadContextCardSections: [
+          {
+            id: "only-thread",
+            legacyTitle: null,
+            group: "1",
+            component: section("Thread only"),
+          },
+          {
+            id: "both",
+            legacyTitle: null,
+            group: "2",
+            component: section("Existing thread"),
+            experimental_newThreadComponent: NewSection,
+          },
+        ],
+      }),
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1600);
+    const pane = (
+      projectId: string | null,
+      environment: { id: string } | null,
+      enabled = true,
+    ) => (
+      <JotaiProvider store={store}>
+        <TooltipProvider>
+          <MemoryRouter>
+            <NewThreadContextCardProvider
+              enabled={enabled}
+              projectId={projectId}
+              environment={environment}
+            >
+              <ThreadContextCardHeaderButton />
+              <TranscriptCenteredMinWidth />
+              <div data-scroll-overlay="">
+                <ThreadContextCard />
+              </div>
+            </NewThreadContextCardProvider>
+          </MemoryRouter>
+        </TooltipProvider>
+      </JotaiProvider>
+    );
+    const store = createStore();
+    const view = render(pane("project-a", { id: "env-a" }));
+    expect(screen.getByText("project-a/env-a")).toBeTruthy();
+    expect(
+      screen.queryByText(/Thread only|Thread row|Existing thread/),
+    ).toBeNull();
+    view.rerender(pane(null, null));
+    expect(screen.getByText("none/none")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Unpin thread context" }),
+    );
+    expect(screen.queryByRole("group", { name: "Thread context" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pin thread context" }));
+    expect(screen.getByRole("group", { name: "Thread context" })).toBeTruthy();
+    view.rerender(pane(null, null, false));
+    expect(screen.queryByText("none/none")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /thread context/i }),
+    ).toBeNull();
+    expect(screen.getByLabelText("Transcript centered min width").textContent).toBe("none");
+  });
+
+  it("does not reserve space for an empty New Thread section and offers compact access", () => {
+    setPluginSlotRegistrations(
+      "first",
+      makePluginRegistrationSet({
+        threadContextCardSections: [
+          {
+            id: "empty",
+            legacyTitle: null,
+            group: "1",
+            component: Empty,
+            experimental_newThreadComponent: Empty,
+          },
+        ],
+      }),
+    );
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockReturnValue(1200);
+    const view = render(
+      <JotaiProvider store={createStore()}>
+        <TooltipProvider>
+          <MemoryRouter>
+            <NewThreadContextCardProvider
+              enabled
+              projectId={null}
+              environment={null}
+            >
+              <ThreadContextCardHeaderButton />
+              <TranscriptCenteredMinWidth />
+              <div data-scroll-overlay="">
+                <ThreadContextCard />
+              </div>
+            </NewThreadContextCardProvider>
+          </MemoryRouter>
+        </TooltipProvider>
+      </JotaiProvider>,
+    );
+    expect(screen.getByLabelText("Transcript centered min width").textContent).toBe("none");
+    expect(screen.queryByRole("group", { name: "Thread context" })).toBeNull();
+    view.unmount();
+    width.mockReturnValue(900);
+    render(
+      <JotaiProvider store={createStore()}>
+        <TooltipProvider>
+          <MemoryRouter>
+            <NewThreadContextCardProvider
+              enabled
+              projectId={null}
+              environment={null}
+            >
+              <ThreadContextCardHeaderButton />
+              <div data-scroll-overlay="">
+                <ThreadContextCard />
+              </div>
+            </NewThreadContextCardProvider>
+          </MemoryRouter>
+        </TooltipProvider>
+      </JotaiProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Thread context" }));
+    expect(
+      screen.getByRole("group", { name: "Thread context" }).textContent,
+    ).toContain("Nothing to show yet");
+  });
   it("renders nothing while the experiment is off, even with plugin sections", () => {
     setPluginSlotRegistrations(
       "first",

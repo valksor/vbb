@@ -2251,6 +2251,14 @@ export interface ExperimentalThreadContextCardProps {
   environment: ExperimentalThreadEnvironment | null;
 }
 
+/** Props passed to a section's optional New Thread component. */
+export interface ExperimentalNewThreadContextCardProps {
+  /** The selected project, or null when composing without a project. */
+  projectId: string | null;
+  /** The reused environment, or null when no existing environment is selected. */
+  environment: ExperimentalThreadEnvironment | null;
+}
+
 /**
  * How a thread pane shows its thread context: `banner` in the context row
  * above the composer, `card` in the thread context card at the pane's
@@ -2311,6 +2319,8 @@ export interface ExperimentalThreadContextCardSectionRegistration {
   group: string;
   order?: number;
   component: ComponentType<ExperimentalThreadContextCardProps>;
+  /** Render this section on New Thread with selected context and no thread ID. */
+  experimental_newThreadComponent?: ComponentType<ExperimentalNewThreadContextCardProps>;
 }
 
 /**

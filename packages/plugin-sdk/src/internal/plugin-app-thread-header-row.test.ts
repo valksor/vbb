@@ -4,6 +4,57 @@ import { collectPluginAppRegistrations } from "./plugin-app-collector.js";
 const Row = () => null;
 const OtherRow = () => null;
 
+describe("experimental_threadContextCardSection registration", () => {
+  it("preserves the optional New Thread component", () => {
+    const captured = collectPluginAppRegistrations({
+      __bbPluginApp: true,
+      setup(app) {
+        app.slots.experimental_threadContextCardSection({
+          id: "both",
+          title: "Both",
+          group: "related",
+          component: Row,
+          experimental_newThreadComponent: OtherRow,
+        });
+        app.slots.experimental_threadContextCardSection({
+          id: "thread",
+          title: "Thread",
+          group: "related",
+          component: Row,
+        });
+      },
+    });
+    expect(captured.threadContextCardSections).toEqual([
+      {
+        id: "both",
+        title: "Both",
+        group: "related",
+        component: Row,
+        experimental_newThreadComponent: OtherRow,
+      },
+      { id: "thread", title: "Thread", group: "related", component: Row },
+    ]);
+  });
+
+  it("rejects an invalid New Thread component", () => {
+    expect(() =>
+      collectPluginAppRegistrations({
+        __bbPluginApp: true,
+        setup(app) {
+          app.slots.experimental_threadContextCardSection({
+            id: "bad",
+            title: "Bad",
+            group: "related",
+            component: Row,
+            // @ts-expect-error Exercise the JavaScript registration boundary.
+            experimental_newThreadComponent: "bad",
+          });
+        },
+      }),
+    ).toThrow(/experimental_threadContextCardSection/);
+  });
+});
+
 describe("experimental_threadHeaderRow registration", () => {
   it("collects rows in registration order with their order", () => {
     const captured = collectPluginAppRegistrations({

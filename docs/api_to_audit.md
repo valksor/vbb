@@ -3795,13 +3795,10 @@ Docs: `frontend-registration.md`, `frontend-components.md`.
 A thread pane shows its thread context one of two ways, its
 `ExperimentalThreadContextKind`: `banner`, the context row above the composer,
 or `card`, the thread context card at the pane's upper-right.
-`experimental_useThreadContextKind()` returns the kind of the pane the calling
-component renders in, `banner` outside a thread pane. A pane is `card` while
-the `threadContextCard` experiment is on, for a thread opened as a page whose
-pane is wide enough to fit the card beside the transcript (the `card` layout
-`ThreadContextCard` measures), except on phones (a compact
-viewport with a coarse pointer, the rule `MessageActionBar` uses). A narrower
-pane is `banner` and its header button opens the card as a popover. Threads
+`experimental_useThreadContextKind()` returns the kind of its thread or New
+Thread pane, and `banner` outside these providers. A pane uses `card` while the
+experiment is enabled and the pane is wide enough to fit the card. Compact
+panes use `banner`. Its header button opens the card as a popover. Threads
 shown inside a panel or as a transcript are `banner`: `ThreadScreen` wraps
 those presentations in `WithoutThreadContextCard`.
 
@@ -3901,6 +3898,29 @@ Docs: `frontend-thread-context-card.md`, `frontend-registration.md`,
    subscriptions run for every card, open or not.
 8. **Legacy titles.** Once no maintained plugin passes `title`, delete
    `legacyTitle` and the collector's `readLegacyCardSectionTitle`.
+
+## `ExperimentalThreadContextCardSectionRegistration.experimental_newThreadComponent` (`@get-bb/plugin-sdk/app`)
+
+An optional component on an existing `experimental_threadContextCardSection`
+registration. New Thread renders it with `ExperimentalNewThreadContextCardProps`:
+`{ projectId, environment }`. `projectId` is null when no project is selected.
+`environment` is `{ id }` for a reused environment and null when no existing
+environment is selected. There is no thread ID. The registration's original
+`component` keeps its required thread props and renders only on thread pages.
+New Thread mounts only sections that provide this opt-in component.
+
+New Thread honors the `threadContextCard` experiment and shares the existing
+pin preference, pane-width layout, empty-section behavior, and compact drawer.
+It does not mount core thread rows or thread-only plugin components.
+
+**Core callers.** `RootComposeSurface` passes the current selection to
+`NewThreadContextCardProvider`. `RootComposeSecondaryContent` mounts the card
+and its control. `RootComposeHome` reserves space for the visible card. Triage uses
+the opt-in field to render its existing list on both surfaces.
+
+**Audit before stabilizing.** Confirm the separate component contract, the
+projectless and environment-selection semantics, and shared pin behavior.
+Then audit the API, rename it project-wide, and remove this entry.
 
 ## `app.slots.experimental_threadHeaderRow` (`@get-bb/plugin-sdk/app`)
 

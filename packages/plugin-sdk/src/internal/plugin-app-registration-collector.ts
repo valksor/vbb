@@ -1161,6 +1161,14 @@ export function collectPluginAppRegistrations(
             registration,
             onWarning,
           ),
+          ...(registration.experimental_newThreadComponent === undefined
+            ? {}
+            : {
+                experimental_newThreadComponent: requireComponent(
+                  kind,
+                  registration.experimental_newThreadComponent,
+                ),
+              }),
         });
       },
       experimental_threadAction(registration) {

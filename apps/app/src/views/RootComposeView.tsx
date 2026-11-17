@@ -17,7 +17,7 @@ import {
 import { useInitialPromptDraft } from "@/components/promptbox/mentions/initial-prompt-draft";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useProviderDirectory } from "@/hooks/queries/system-queries";
+import { useProviderDirectory, useSystemConfig } from "@/hooks/queries/system-queries";
 import {
   findLocalPathProjectSourceForHost,
   type EnvironmentStatus,
@@ -81,6 +81,7 @@ import {
   usePluginNewThreadPanelActions,
 } from "@/components/plugin/PluginPanelActions";
 import { usePluginSlotKind } from "@/lib/plugin-slots";
+import { NewThreadContextCardProvider } from "@/components/plugin/PluginThreadContextCard";
 import { useCreateThread } from "@/hooks/mutations/thread-runtime-mutations";
 import {
   useEnvironmentTerminals,
@@ -700,6 +701,8 @@ function RootComposeSurface({
     [sidebarNavigation],
   );
   const systemProviders = useProviderDirectory().data;
+  const threadContextCardEnabled =
+    useSystemConfig().data?.experiments.threadContextCard === true;
   const mobileRecentProvidersById = useMemo(() => {
     const byId = new Map<string, ProviderInfo>();
     for (const provider of systemProviders ?? []) {
@@ -1481,7 +1484,13 @@ function RootComposeSurface({
   });
 
   return (
-    <>
+    <NewThreadContextCardProvider
+      enabled={threadContextCardEnabled}
+      projectId={isProjectless ? null : projectId}
+      environment={
+        rootPanelEnvironmentId === null ? null : { id: rootPanelEnvironmentId }
+      }
+    >
       <RootComposePanelCommandHandlers
         isFocused={isFocusedPane}
         isOpen={isSecondaryPanelOpen}
@@ -1553,6 +1562,6 @@ function RootComposeSurface({
           </UrlOpenRoutingProvider>
         </AttachmentOpenerContext.Provider>
       </PluginComposerHostProvider>
-    </>
+    </NewThreadContextCardProvider>
   );
 }

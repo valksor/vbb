@@ -328,12 +328,14 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         id: "thread-context-card",
         title: "Thread context card",
         summary:
-          "Add a row or a section to the thread context card. With this, a plugin can:",
+          "Add rows or foldable sections to thread context cards. Sections can also appear on New Thread.",
         bullets: [
           "Keep a pull request, change counts, or related threads in view while messages scroll",
           "Sit among bb's own rows and sections in the Info tab's groups, drawn with the same row and section",
           "Hide a matching context segment while the pane shows the card",
           "Appear only with the Thread context card experiment on (off by default), never on phones",
+          "Leave the card, placement, section folding, and the header button to bb",
+          "Show related work on New Thread without a current thread ID",
         ],
         apiSymbols: [
           "PluginAppSlots.experimental_threadContextCardRow",
@@ -341,6 +343,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "ExperimentalThreadContextCardRowRegistration",
           "ExperimentalThreadContextCardSectionRegistration",
           "ExperimentalThreadContextCardProps",
+          "ExperimentalNewThreadContextCardProps",
           "experimental_useThreadContextKind",
           "ExperimentalThreadContextKind",
           "experimental_ThreadContextCardRow",

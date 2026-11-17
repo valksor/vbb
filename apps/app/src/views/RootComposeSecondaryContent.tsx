@@ -2,6 +2,10 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 import { COARSE_POINTER_HEADER_ICON_BUTTON_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { PluginHomepageSections } from "@/components/plugin/PluginHomepageSections";
+import {
+  ThreadContextCard,
+  ThreadContextCardHeaderButton,
+} from "@/components/plugin/PluginThreadContextCard";
 import { usePluginComposerHost } from "@/components/plugin/plugin-composer-host";
 import { SecondaryPanelLayout } from "@/components/secondary-panel/SecondaryPanelLayout";
 import { secondaryPanelWidthPercentAtom } from "@/components/secondary-panel/threadSecondaryPanelAtoms";
@@ -121,6 +125,20 @@ export function RootComposeSecondaryContent({
           ) : null}
         </div>
       ) : null}
+      <div
+        className={cn(
+          "absolute right-14 top-2 z-40",
+          MACOS_APP_REGION_NO_DRAG_CLASS,
+        )}
+      >
+        <ThreadContextCardHeaderButton />
+      </div>
+      <div
+        data-scroll-overlay=""
+        className="pointer-events-none absolute inset-0 z-20 flex items-start justify-end px-3 pb-3 pt-12"
+      >
+        <ThreadContextCard />
+      </div>
       <RootComposeHome
         isCompact={isCompactHomeLayout}
         composer={children}
