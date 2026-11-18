@@ -127,6 +127,89 @@ describe("MCP sessions", () => {
     });
   });
 
+  it("returns a cached session only for a matching scope", async () => {
+    await withTestHarness(async (harness) => {
+      const fixture = seedSessionFixture(harness);
+      await writeMcpConfig(harness, {
+        fixture: { type: "http", url: "https://mcp.example.test" },
+      });
+      registerHostRpcResponder(harness, {
+        hostId: fixture.hostId,
+        sessionId: fixture.sessionId,
+        handle(request) {
+          if (request.command.type === "mcp.session.prepare") {
+            return {
+              ok: true,
+              result: mcpPrepareResultSchema.parse({
+                session: {
+                  binding: {
+                    sessionId: request.command.preparationId,
+                    snapshotHash: request.command.snapshotHash,
+                  },
+                  catalogs: [],
+                },
+                status: "ready",
+              }),
+            };
+          }
+          if (request.command.type === "mcp.session.dispose") {
+            return { ok: true, result: { disposed: true } };
+          }
+          throw new Error(`Unexpected MCP command ${request.command.type}`);
+        },
+      });
+      const scope = {
+        environmentId: fixture.environmentId,
+        hostId: fixture.hostId,
+        threadId: fixture.threadId,
+        workspacePath: fixture.workspacePath,
+      };
+
+      const candidate = await harness.deps.mcpSessions.prepare(
+        harness.deps,
+        prepareArgs(fixture),
+      );
+      if (candidate.status !== "ready") {
+        throw new Error("Expected an MCP session");
+      }
+      expect(harness.deps.mcpSessions.currentForScope(scope)).toEqual(
+        candidate.session,
+      );
+      expect(
+        harness.deps.mcpSessions.currentForScope({
+          ...scope,
+          workspacePath: "/tmp/mcp-session-other",
+        }),
+      ).toBeNull();
+
+      await harness.deps.mcpSessions.activate(
+        harness.deps,
+        candidate.session.binding,
+      );
+      expect(harness.deps.mcpSessions.currentForScope(scope)).toEqual(
+        candidate.session,
+      );
+      expect(
+        harness.deps.mcpSessions.currentForScope({
+          ...scope,
+          workspacePath: "/tmp/mcp-session-other",
+        }),
+      ).toBeNull();
+      expect(
+        harness.deps.mcpSessions.currentForScope({
+          ...scope,
+          environmentId: "other-environment",
+        }),
+      ).toBeNull();
+      expect(
+        harness.deps.mcpSessions.currentForScope({
+          ...scope,
+          hostId: "other-host",
+        }),
+      ).toBeNull();
+    });
+  });
+
   it("keeps the active session until a replacement candidate is accepted", async () => {
     await withTestHarness(async (harness) => {
       const fixture = seedSessionFixture(harness);

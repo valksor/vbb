@@ -985,6 +985,113 @@ describe("thread runtime config", () => {
     });
   });
 
+  it("prepares a new MCP session instead of reusing one after the environment directory changes", async () => {
+    await withTestHarness(async (harness) => {
+      const hostId = "host-runtime-mcp-scope";
+      const { session } = seedHostSession(harness.deps, { id: hostId });
+      const { project } = seedProjectWithSource(harness.deps, {
+        hostId,
+        path: "/tmp/runtime-mcp-scope-a",
+      });
+      const environmentA = seedEnvironment(harness.deps, {
+        hostId,
+        projectId: project.id,
+        path: "/tmp/runtime-mcp-scope-a",
+        status: "ready",
+      });
+      const environmentB = seedEnvironment(harness.deps, {
+        hostId,
+        projectId: project.id,
+        path: "/tmp/runtime-mcp-scope-b",
+        status: "ready",
+      });
+      const thread = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environmentA.id,
+      });
+      await writeFile(
+        path.join(harness.config.dataDir, "mcp.json"),
+        JSON.stringify({
+          mcpServers: {
+            fixture: { type: "http", url: "https://mcp.example.test" },
+          },
+        }),
+      );
+      const preparedWorkspacePaths: string[] = [];
+      registerHostRpcResponder(harness, {
+        hostId,
+        sessionId: session.id,
+        handle: ({ command }) => {
+          if (command.type === "mcp.session.prepare") {
+            preparedWorkspacePaths.push(command.scope.workspacePath);
+            return {
+              ok: true,
+              result: {
+                session: {
+                  binding: {
+                    sessionId: command.preparationId,
+                    snapshotHash: command.snapshotHash,
+                  },
+                  catalogs: [],
+                },
+                status: "ready",
+              },
+            };
+          }
+          if (command.type === "mcp.session.dispose") {
+            return { ok: true, result: { disposed: true } };
+          }
+          if (command.type === "host.read_workspace_agent_context") {
+            return {
+              ok: true,
+              result: {
+                agentInstructions: null,
+                projectSkills: [],
+                projectSkillsTruncated: false,
+                sharedSkills: [],
+              },
+            };
+          }
+          throw new Error(`Unexpected MCP runtime RPC ${command.type}`);
+        },
+      });
+      const resolve = (
+        environment: typeof environmentA,
+        mcpConstruction: "prepare" | "reuse",
+      ) =>
+        resolveThreadRuntimeCommandConfig(harness.deps, {
+          thread,
+          execution: { permissionMode: "auto" },
+          mcpConstruction,
+          model: "test-model",
+          permissionEscalation: "ask",
+          environment: {
+            hostId: environment.hostId,
+            id: environment.id,
+            path: environment.path,
+            status: environment.status,
+          },
+        });
+
+      const first = await resolve(environmentA, "prepare");
+      if (first.mcpSession === null) throw new Error("Expected an MCP binding");
+      await harness.deps.mcpSessions.activate(harness.deps, first.mcpSession);
+      expect(preparedWorkspacePaths).toEqual(["/tmp/runtime-mcp-scope-a"]);
+
+      const reused = await resolve(environmentA, "reuse");
+      expect(preparedWorkspacePaths).toEqual(["/tmp/runtime-mcp-scope-a"]);
+      expect(reused.mcpSession).toEqual(first.mcpSession);
+
+      const moved = await resolve(environmentB, "reuse");
+      expect(preparedWorkspacePaths).toEqual([
+        "/tmp/runtime-mcp-scope-a",
+        "/tmp/runtime-mcp-scope-b",
+      ]);
+      if (moved.mcpSession === null) throw new Error("Expected an MCP binding");
+      expect(moved.mcpSession.sessionId).not.toBe(first.mcpSession.sessionId);
+    });
+  });
+
   it("reads workspace .bb/AGENTS.md from a non-primary host", async () => {
     await withTestHarness(async (harness) => {
       const { host: primary } = seedHostSession(harness.deps, {

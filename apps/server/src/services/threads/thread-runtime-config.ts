@@ -309,7 +309,12 @@ export async function resolveThreadRuntimeCommandConfig(
   };
   const currentMcp =
     args.mcpConstruction === "reuse"
-      ? deps.mcpSessions.current(args.thread.id)
+      ? deps.mcpSessions.currentForScope({
+          environmentId: environment.id,
+          hostId: environment.hostId,
+          threadId: args.thread.id,
+          workspacePath,
+        })
       : null;
   const preparedMcp =
     currentMcp === null

@@ -387,6 +387,29 @@ export class McpSessionService {
     return null;
   }
 
+  currentForScope(args: {
+    environmentId: string;
+    hostId: string;
+    threadId: string;
+    workspacePath: string;
+  }): McpPreparedSession | null {
+    const matches = (scope: McpSessionScope): boolean =>
+      scope.environmentId === args.environmentId &&
+      scope.hostId === args.hostId &&
+      scope.workspacePath === args.workspacePath;
+    const active = this.activeByThread.get(args.threadId);
+    if (active !== undefined && matches(active.scope)) return active.session;
+    for (const candidate of this.candidates.values()) {
+      if (
+        candidate.scope.threadId === args.threadId &&
+        matches(candidate.scope)
+      ) {
+        return candidate.session;
+      }
+    }
+    return null;
+  }
+
   candidate(threadId: string): McpPreparedSession | null {
     for (const candidate of this.candidates.values()) {
       if (candidate.scope.threadId === threadId) return candidate.session;
