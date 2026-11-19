@@ -91,10 +91,12 @@ describe("migration 0165_spaces", () => {
     const journalOrder = readMigrationFiles({ migrationsFolder }).map(
       (migration) => migration.folderMillis,
     );
-    expect(journalOrder.at(-1)).toBe(autoDecideMigration?.createdAt);
-    expect(Math.max(...journalOrder)).toBe(autoDecideMigration?.createdAt);
-    expect(journalOrder.at(-2)).toBe(directoryProjectsMigration?.createdAt);
-    expect(journalOrder.at(-3)).toBe(spacesMigration?.createdAt);
+    const spacesIndex = journalOrder.indexOf(spacesMigration!.createdAt);
+    expect(journalOrder.slice(spacesIndex, spacesIndex + 3)).toEqual([
+      spacesMigration?.createdAt,
+      directoryProjectsMigration?.createdAt,
+      autoDecideMigration?.createdAt,
+    ]);
   });
 
   it("leaves existing thread rows with a null space_id on a database at the previous release", () => {
@@ -140,9 +142,7 @@ describe("migration 0165_spaces", () => {
     expect(tableNames(db)).toEqual(
       expect.arrayContaining(["spaces", "space_thread_summaries"]),
     );
-    expect(publicLedgerCreatedAts(db).at(-1)).toBe(
-      autoDecideMigration?.createdAt,
-    );
+    expect(publicLedgerCreatedAts(db)).toContain(autoDecideMigration?.createdAt);
     expect(tableNames(db)).toContain("space_projects");
     expect(db.$client.pragma("foreign_key_check")).toEqual([]);
   });
@@ -155,7 +155,7 @@ describe("migration 0165_spaces", () => {
     const settled = publicLedgerCreatedAts(db);
     migrate(db);
 
-    expect(settled.at(-1)).toBe(autoDecideMigration?.createdAt);
+    expect(settled).toContain(autoDecideMigration?.createdAt);
     expect(publicLedgerCreatedAts(db)).toEqual(settled);
     expect(tableNames(db)).toContain("spaces");
     expect(db.$client.pragma("foreign_key_check")).toEqual([]);
@@ -363,9 +363,7 @@ describe("migration 0167_auto_decide", () => {
         .prepare("SELECT auto_decide AS autoDecide FROM projects WHERE id = 'proj_old'")
         .get(),
     ).toEqual({ autoDecide: 1 });
-    expect(publicLedgerCreatedAts(db).at(-1)).toBe(
-      autoDecideMigration?.createdAt,
-    );
+    expect(publicLedgerCreatedAts(db)).toContain(autoDecideMigration?.createdAt);
     expect(db.$client.pragma("foreign_key_check")).toEqual([]);
   });
 

@@ -1860,7 +1860,7 @@ describe("migrate", () => {
             __dirname,
             "..",
             "drizzle",
-            "0158_resume_threads_general_setting.sql",
+            "0169_resume_threads_general_setting.sql",
           ),
         });
         const row = db.$client

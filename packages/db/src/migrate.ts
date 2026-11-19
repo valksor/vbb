@@ -1491,14 +1491,13 @@ export function migrate(db: DbConnection, options: MigrateOptions = {}): void {
         restoreStagedThreadStorageDeletedAtColumn(db);
     }
     applyReorderedCleanupMigrations(db, migrationsFolder);
-    const pluginLabelsMigration = requireExpectedAppliedMigration(
-      readExpectedAppliedMigrations(migrationsFolder),
-      "0164_thankful_rattler",
-    );
-    if (
-      !readAppliedMigrationCreatedAts(db).has(pluginLabelsMigration.createdAt)
-    ) {
-      applyMigrationStatements(db, pluginLabelsMigration);
+    const expectedMigrations = readExpectedAppliedMigrations(migrationsFolder);
+    const appliedCreatedAts = readAppliedMigrationCreatedAts(db);
+    for (const tag of ["0164_thankful_rattler", "0168_thread_run_state"]) {
+      const migration = requireExpectedAppliedMigration(expectedMigrations, tag);
+      if (!appliedCreatedAts.has(migration.createdAt)) {
+        applyMigrationStatements(db, migration);
+      }
     }
     seedKeepAwakePluginConfiguration(db);
   } finally {

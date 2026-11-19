@@ -64,6 +64,9 @@ const LAST_UPSTREAM_IDX = 154;
 const UPSTREAM_TAGS_AFTER_FORK_ONLY = [
   "0159_declare_project_sources_default_index",
   "0164_thankful_rattler",
+  "0168_thread_run_state",
+  "0169_resume_threads_general_setting",
+  "0170_machine_teardown_recovery",
 ];
 
 const tempDirs: string[] = [];

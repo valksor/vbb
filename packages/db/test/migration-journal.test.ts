@@ -58,7 +58,7 @@ describe("migration journal integrity", () => {
   it("has strictly increasing `when` timestamps", () => {
     const { entries } = readJournal();
 
-    const replayedOutOfOrder = new Set(["0164_thankful_rattler"]);
+    const replayedOutOfOrder = new Set(["0164_thankful_rattler", "0168_thread_run_state"]);
     const violations: string[] = [];
     for (let i = 1; i < entries.length; i++) {
       if (replayedOutOfOrder.has(entries[i].tag)) continue;
