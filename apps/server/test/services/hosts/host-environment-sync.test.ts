@@ -30,7 +30,7 @@ describe("HostEnvironmentSync work-quiesce interaction", () => {
       hub,
       config: { dataDir },
       logger,
-    });
+    }, () => {});
 
     const quiesce = new WorkQuiesceService({
       db,

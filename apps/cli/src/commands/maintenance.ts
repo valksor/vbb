@@ -19,7 +19,7 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { action } from "../action.js";
-import { outputJson } from "./helpers.js";
+import { reportCommandResult } from "../command-result.js";
 import { registerDbBackupCommands } from "./maintenance.fork.js";
 
 interface MaintenanceOutputOptions {
@@ -138,8 +138,10 @@ function parseTtl(value: string): number {
 }
 
 function printResult(options: MaintenanceOutputOptions, result: unknown): void {
-  if (outputJson(options, result)) return;
-  console.log(JSON.stringify(result, null, 2));
+  reportCommandResult(options, result, {
+    text: () => console.log(JSON.stringify(result, null, 2)),
+    failure: null,
+  });
 }
 
 export function registerMaintenanceCommands(program: Command): void {

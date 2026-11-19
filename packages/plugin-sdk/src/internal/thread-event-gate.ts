@@ -55,6 +55,7 @@ const THREAD_OF_EVENT: ThreadOfEvent = {
   "message.cancelled": ({ entry }) => fromThreadId(entry.threadId),
   "turn.failed": ({ threadId }) => fromThreadId(threadId),
   "experimental_thread.settled": ({ thread }) => fromThread(thread),
+  "experimental_thread.turnWatchdog": ({ thread }) => fromThread(thread),
 };
 
 export function threadOfEvent<E extends PluginThreadEventName>(

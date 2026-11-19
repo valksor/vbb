@@ -12,6 +12,7 @@ import {
 import {
   createConnection,
   getAppSettings,
+  hostDaemonSessions,
   setAppSettings,
   setExperiments,
   threadConversationOutlines,
@@ -33,6 +34,7 @@ import { createServerErrorHandler } from "../../src/errors.js";
 import { registerThreadDataRoutes } from "../../src/routes/threads/data.js";
 import { buildPluginProviderRegistration } from "../../src/services/providers/plugin-provider-registration.js";
 import { NotificationHub } from "../../src/ws/hub.js";
+import { registerTestHostRpcCapture } from "./commands.js";
 import { createMockHubSocket } from "./mock-hub-socket.js";
 import { seedEvent, seedThreadFixture } from "./seed.js";
 import { withTestHarness, type TestAppHarness } from "./test-app.js";
@@ -216,6 +218,10 @@ export function serverOver(harness: TestAppHarness, db: DbConnection): Server {
   const app = new Hono();
   app.onError(createServerErrorHandler(harness.deps.logger));
   const hub = new NotificationHub();
+  const sessions = db.select().from(hostDaemonSessions).where(eq(hostDaemonSessions.status, "active")).all();
+  for (const session of sessions) {
+    registerTestHostRpcCapture({ db, hub }, { hostId: session.hostId, sessionId: session.id });
+  }
   registerThreadDataRoutes(app, { ...harness.deps, db, hub });
   return { db, fetch: (path) => Promise.resolve(app.request(path)), hub };
 }

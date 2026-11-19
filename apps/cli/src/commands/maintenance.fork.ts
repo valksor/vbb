@@ -10,7 +10,7 @@ import {
 } from "@bb/sdk/node-admin";
 import type { Command } from "commander";
 import { action } from "../action.js";
-import { outputJson } from "./helpers.js";
+import { outputJson } from "../command-result.js";
 
 interface DbBackupsOptions {
   force?: boolean;

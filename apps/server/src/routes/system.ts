@@ -240,7 +240,7 @@ export function registerSystemRoutes(
           ? null
           : deps.hub.getDaemonPlatformForHost(primaryHostId),
       voiceTranscriptionEnabled: resolveVoiceTranscriptionEnabled(deps),
-      telemetryAvailable: deps.telemetry.featureFlagIdentity() !== null,
+      telemetryAvailable: deps.telemetry.isAvailable(),
       dataDir: deps.config.dataDir,
     };
   }

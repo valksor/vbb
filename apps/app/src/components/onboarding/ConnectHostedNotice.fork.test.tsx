@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { DevicesStep, RedesignedDevicesStep } from "./OnboardingViews";
+import { DevicesStep } from "./OnboardingViews";
 import { TooltipProvider } from "@bb/shared-ui/tooltip";
 import {
   CONNECT_HOSTED_NOTICE,
@@ -10,14 +10,6 @@ import {
 } from "./ConnectHostedNotice.fork";
 
 afterEach(cleanup);
-
-const handlers = {
-  mobileLinks: { android: "https://example.test/a", ios: "https://example.test/i" },
-  onAddMachine: () => {},
-  onCopyConnectUrl: () => {},
-  onToggleConnectSetup: () => {},
-  otherMachineCount: 0,
-};
 
 describe("ConnectHostedNotice", () => {
   it("uses the sentence the connect plugin prints when it pairs", () => {
@@ -35,29 +27,12 @@ describe("ConnectHostedNotice", () => {
     ).toBe(CONNECT_PRIVACY_URL);
   });
 
-  it.each([
-    [{ status: "off" as const }],
-    [{ status: "unavailable" as const }],
-    [{ status: "on" as const, url: "https://x.getbb.app" }],
-  ])("shows next to the Connect row when Connect is %o", (connect) => {
-    render(
-      <DevicesStep
-        {...handlers}
-        connect={connect}
-        connectSetup={null}
-        connectSetupOpen={false}
-      />,
-    );
-
-    expect(screen.getAllByText(new RegExp(CONNECT_HOSTED_NOTICE, "u"))).toHaveLength(1);
-  });
-
   it.each([false, true])(
     "shows once on the redesigned devices step when it carries the Connect section (machines shown: %s)",
     (showMachines) => {
       render(
         <TooltipProvider>
-          <RedesignedDevicesStep
+          <DevicesStep
             hostName="bee"
             connectSection={<li>connect setup</li>}
             showMachines={showMachines}
@@ -78,7 +53,7 @@ describe("ConnectHostedNotice", () => {
   it("stays off the redesigned devices step when Connect contributes nothing", () => {
     render(
       <TooltipProvider>
-        <RedesignedDevicesStep
+        <DevicesStep
           hostName="bee"
           connectSection={null}
           showMachines

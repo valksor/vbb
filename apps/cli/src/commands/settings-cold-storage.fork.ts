@@ -11,7 +11,7 @@ import type { Command } from "commander";
 import { action } from "../action.js";
 import { CliUsageError } from "../cli-usage-error.js";
 import { createCliBbSdk } from "../client.js";
-import { outputJson } from "./helpers.js";
+import { outputJson } from "../command-result.js";
 
 interface ColdStorageSetOptions {
   enabled?: string;

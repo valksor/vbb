@@ -34,7 +34,7 @@ describe("telemetry in vbb", () => {
     ).toBe("");
   });
 
-  it("is off with the empty key: nothing is sent and no feature-flag identity exists", async () => {
+  it("is off with the empty key: nothing is sent and telemetry is unavailable", async () => {
     const telemetry = await createTelemetryService({
       apiKey: SHIPPED_KEY,
       appInstall: null,
@@ -49,7 +49,7 @@ describe("telemetry in vbb", () => {
     telemetry.capture({ name: "app_started" });
 
     expect(telemetry.isEnabled()).toBe(false);
-    expect(telemetry.featureFlagIdentity()).toBeNull();
+    expect(telemetry.isAvailable()).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -68,37 +68,11 @@ describe("telemetry in vbb", () => {
     telemetry.capture({ name: "app_started" });
 
     expect(telemetry.isEnabled()).toBe(true);
-    expect(telemetry.featureFlagIdentity()).toMatchObject({
-      apiKey: "phc_explicit",
-    });
+    expect(telemetry.isAvailable()).toBe(true);
+    telemetry.setEnabled(false);
+    expect(telemetry.isEnabled()).toBe(false);
+    expect(telemetry.isAvailable()).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("makes no feature-flags request through the setup guide with the empty key", async () => {
-    const { createSetupGuideExperiment } =
-      await import("../../src/services/system/setup-guide-experiment.js");
-    const telemetry = await createTelemetryService({
-      apiKey: SHIPPED_KEY,
-      appInstall: null,
-      appSurface: "web",
-      appVersion: "1.2.3",
-      dataDir,
-      enabled: true,
-      logger: createTestLogger(),
-      telemetryEnabled: true,
-    });
-    const experiment = await createSetupGuideExperiment({
-      dataDir,
-      fetch: fetchMock as typeof globalThis.fetch,
-      flagTimeoutMs: 50,
-      logger: createTestLogger(),
-      override: null,
-      telemetry,
-    });
-
-    await experiment.resolve();
-    await experiment.recordExposure("first_run");
-
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
 });

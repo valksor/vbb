@@ -30,7 +30,6 @@ export function openDaemonSocketBehindMaintenanceGate(
     .then((maintenanceActive) => {
       deps.hub.markDaemonDispatchable(args.sessionId);
       deps.sharedPorts.pushCurrentSharedPortsForHost(args.hostId);
-      deps.sharedPorts.pushCurrentNextTunnelForHost(args.hostId);
       if (!isServerMoveSnapshotFenced(deps.db)) {
         deps.terminalSessions.reconcileDisconnectedHostTerminals({
           daemonSessionId: args.sessionId,

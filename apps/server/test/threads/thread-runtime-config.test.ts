@@ -1764,6 +1764,8 @@ describe("thread runtime config", () => {
           harness.deps,
           {
             thread,
+            execution: { permissionMode: "auto" },
+            permissionEscalation: "ask",
             model: "test-model",
             environment: {
               hostId: environment.hostId,

@@ -1845,7 +1845,7 @@ describe("cold storage", () => {
             .set({ data: JSON.stringify({ message: "rewritten" }) })
             .where(eq(events.id, "serial-history-3"))
             .run();
-          bumpThreadEventRewriteGeneration(fixture.thread.id);
+          bumpThreadEventRewriteGeneration(fixture.db, fixture.thread.id);
         },
       },
     ];

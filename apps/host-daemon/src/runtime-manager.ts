@@ -13,8 +13,6 @@ import type { Logger } from "@bb/logger";
 import { sliceUtf16Tail } from "@bb/text-utils";
 import {
   type McpSessionBinding,
-  type PendingInteractionCreate,
-  type PendingInteractionResolution,
   type ThreadEvent,
   threadScope,
   turnScope,

@@ -21,7 +21,6 @@ import {
   removePluginSlotRegistrations,
   setPluginSlotRegistrations,
 } from "@/lib/plugin-slots";
-import { SidebarThreadEntriesProvider } from "@/lib/sidebar-thread-entries";
 import { sidebarNavigationQueryKey } from "@/hooks/queries/query-keys";
 import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
 
@@ -135,7 +134,7 @@ function renderAppSidebar() {
             <AppCommandProvider>
               <QuickCreateProjectProvider>
                 <ProjectActionsProvider>
-                  <SidebarThreadEntriesProvider navigation={undefined}>
+
                     <ThreadActionsProvider>
                       <SidebarProvider>
                         <AppSidebar
@@ -149,7 +148,7 @@ function renderAppSidebar() {
                         />
                       </SidebarProvider>
                     </ThreadActionsProvider>
-                  </SidebarThreadEntriesProvider>
+
                 </ProjectActionsProvider>
               </QuickCreateProjectProvider>
             </AppCommandProvider>

@@ -1,6 +1,6 @@
 import { eq, getTableColumns } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { createThreadSection, threads } from "@bb/db";
+import { createSpace, createThreadSection, getThread, threads } from "@bb/db";
 import {
   expectCachedReadsMatchUncachedBuilds,
   PLUGIN_ID,
@@ -42,6 +42,15 @@ const THREAD_COLUMN_CHANGES: {
       path: "/tmp/other-environment",
     }).id,
   }),
+  promotionTarget: ({ fixture, harness }) => ({
+    promotionTarget: getThread(harness.db, fixture.threadId)?.promotionTarget === "worktree" ? "branch" : "worktree",
+  }),
+  worktreePromotion: () => ({ worktreePromotion: "promoted" }),
+  spaceId: ({ harness }) => {
+    const created = createSpace(harness.db, harness.hub, { name: "Other space" });
+    if (created.status !== "created") throw new Error("Expected Space");
+    return { spaceId: created.space.id };
+  },
   providerId: () => ({ providerId: "codex" }),
   modelOverride: () => ({ modelOverride: "gpt-5-mini" }),
   reasoningLevelOverride: () => ({ reasoningLevelOverride: "high" }),

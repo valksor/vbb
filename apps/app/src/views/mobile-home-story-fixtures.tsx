@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { ThreadListEntry } from "@bb/domain";
 import {
@@ -28,7 +29,6 @@ import { RootComposeHome } from "./RootComposeHome";
 import { RootComposeMobileRecents } from "./RootComposeMobileRecents";
 import { ThreadActionsProvider } from "@/components/thread/ThreadActionsProvider";
 import { useComposerDraftFixture } from "@/test/fixtures/composer-draft";
-import { SidebarThreadEntriesProvider } from "@/lib/sidebar-thread-entries";
 
 export const projectNamesById = new Map<string, string>([
   [PROJECT_IDS.bb, PROJECT_NAMES.bb],
@@ -190,9 +190,11 @@ export function StoryComposer({
   );
 }
 
+const homeRecentsQueryClient = new QueryClient();
+
 export function HomeRecents({ threads }: { threads: ThreadListEntry[] }) {
   return (
-    <SidebarThreadEntriesProvider navigation={undefined}>
+    <QueryClientProvider client={homeRecentsQueryClient}>
       <ThreadActionsProvider>
         <RootComposeMobileRecents
           highlightedThreadId={null}
@@ -202,7 +204,7 @@ export function HomeRecents({ threads }: { threads: ThreadListEntry[] }) {
           threads={threads}
         />
       </ThreadActionsProvider>
-    </SidebarThreadEntriesProvider>
+    </QueryClientProvider>
   );
 }
 

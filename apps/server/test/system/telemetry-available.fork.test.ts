@@ -21,7 +21,7 @@ describe("system config telemetryAvailable", () => {
     await withTestHarness(async (harness) => {
       harness.deps.telemetry = {
         ...createNoopTelemetryService(),
-        featureFlagIdentity: () => ({ apiKey: "phc_test", distinctId: "id" }),
+        isAvailable: () => true,
       };
 
       expect((await readConfig(harness)).telemetryAvailable).toBe(true);

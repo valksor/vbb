@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import {
   createTerminalSession,
   getTerminalSession,
@@ -8,7 +7,6 @@ import {
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { runThreadLifecycleSweep } from "../../src/services/system/periodic-sweeps.js";
-import { hasLiveThreadStopInFlight } from "../../src/services/threads/thread-lifecycle.js";
 import {
   listQueuedThreadCommands,
   reportQueuedCommandError,
@@ -57,18 +55,6 @@ async function archiveThread(
   expect(response.status).toBe(200);
 }
 
-async function waitForStopRpcIdle(args: { threadId: string }): Promise<void> {
-  const deadline = Date.now() + 1_000;
-  while (Date.now() < deadline) {
-    if (!hasLiveThreadStopInFlight(args.threadId)) {
-      return;
-    }
-    await sleep(10);
-  }
-
-  throw new Error("Timed out waiting for live thread stop RPC to settle");
-}
-
 describe("archive undo grace", () => {
   it("stops a running turn as soon as the thread is archived", async () => {
     await withTestHarness(async (harness) => {
@@ -114,7 +100,6 @@ describe("archive undo grace", () => {
         errorCode: "test_thread_stop_failure",
         errorMessage: "Test archive stop failure",
       });
-      await waitForStopRpcIdle({ threadId: thread.id });
       expect(getThread(harness.db, thread.id)?.status).toBe("stopping");
 
       await runThreadLifecycleSweep(harness.deps);

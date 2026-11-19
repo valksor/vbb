@@ -3,6 +3,8 @@ import {
   createSpace,
   deleteSpace,
   deleteThread,
+  getEnvironment,
+  getLatestSessionForHost,
   getLatestThreadSequence,
   getThread,
   noopNotifier,
@@ -11,15 +13,16 @@ import {
   updateThread,
 } from "@bb/db";
 import { turnScope } from "@bb/domain";
+import { groupHostDaemonEvents } from "@bb/host-daemon-contract";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { applyTurnCompletedEvent } from "../../src/internal/turn-completed-events.js";
 import {
   runSpaceThreadSummary,
   SPACE_SUMMARY_MAX_CHARS,
   SPACE_SUMMARY_MAX_OUTPUT_CHARS,
 } from "../../src/services/spaces/space-summary.fork.js";
 import { registerFakeAiService } from "../helpers/ai-services.js";
+import { internalAuthHeaders } from "../helpers/commands.js";
 import {
   seedStoredEvent,
   seedThreadFixture,
@@ -42,6 +45,7 @@ function nextSequence(harness: TestAppHarness, threadId: string): number {
 function seedFinishedTurn(
   harness: TestAppHarness,
   args: { threadId: string; turnId: string; text: string | null },
+  insertCompletion = true,
 ): number {
   const { threadId, turnId } = args;
   seedTurnStarted(harness.deps, {
@@ -64,34 +68,47 @@ function seedFinishedTurn(
     });
   }
   const completedSequence = nextSequence(harness, threadId);
-  seedStoredEvent(harness.deps, {
+  if (insertCompletion) {
+    seedStoredEvent(harness.deps, {
       providerThreadId: PROVIDER_THREAD_ID,
-    threadId,
-    sequence: completedSequence,
-    type: "turn/completed",
-    scope: turnScope(turnId),
-    itemId: null,
-    itemKind: null,
-    data: { status: "completed" },
-  });
+      threadId,
+      sequence: completedSequence,
+      type: "turn/completed",
+      scope: turnScope(turnId),
+      itemId: null,
+      itemKind: null,
+      data: { status: "completed" },
+    });
+  }
   return completedSequence;
 }
 
-function completeTurn(
+async function completeTurn(
   harness: TestAppHarness,
   args: { threadId: string; turnId: string; text: string | null },
-): number {
-  const sequence = seedFinishedTurn(harness, args);
-  applyTurnCompletedEvent(harness.deps, {
-    afterIdle: null,
-    payload: {
-      type: "turn/completed",
-      threadId: args.threadId,
-      providerThreadId: PROVIDER_THREAD_ID,
-      scope: turnScope(args.turnId),
-      status: "completed",
-    },
+): Promise<number> {
+  const sequence = seedFinishedTurn(harness, args, false);
+  const thread = getThread(harness.db, args.threadId)!;
+  const environment = getEnvironment(harness.db, thread.environmentId!)!;
+  const session = getLatestSessionForHost(harness.db, { hostId: environment.hostId })!;
+  const response = await harness.app.request("/internal/session/events", {
+    method: "POST",
+    headers: internalAuthHeaders(harness, { hostId: environment.hostId }),
+    body: JSON.stringify({
+      sessionId: session.id,
+      eventGroups: groupHostDaemonEvents([{
+        threadId: args.threadId,
+        event: {
+          type: "turn/completed",
+          threadId: args.threadId,
+          providerThreadId: PROVIDER_THREAD_ID,
+          scope: turnScope(args.turnId),
+          status: "completed",
+        },
+      }]),
+    }),
   });
+  expect(response.status).toBe(200);
   return sequence;
 }
 
@@ -135,7 +152,7 @@ describe("Space thread summaries", () => {
       const space = seedSpace(harness, "Alpha");
       const thread = setupSpaceThread(harness, space.id);
 
-      const sequence = completeTurn(harness, {
+      const sequence = await completeTurn(harness, {
         threadId: thread.id,
         turnId: "turn-1",
         text: "Shipped it.",
@@ -160,7 +177,7 @@ describe("Space thread summaries", () => {
         visibility: "hidden",
       });
 
-      const sequence = completeTurn(harness, {
+      const sequence = await completeTurn(harness, {
         threadId: thread.id,
         turnId: "turn-1",
         text: "Shipped it.",
@@ -184,7 +201,7 @@ describe("Space thread summaries", () => {
       const space = seedSpace(harness, "Alpha");
       const thread = setupSpaceThread(harness, space.id);
 
-      const sequence = completeTurn(harness, {
+      const sequence = await completeTurn(harness, {
         threadId: thread.id,
         turnId: "turn-1",
         text: "Shipped the endpoint and its tests.",
@@ -394,7 +411,7 @@ describe("Space thread summaries", () => {
       const loose = setupSpaceThread(harness, null);
       const silent = setupSpaceThread(harness, space.id);
 
-      const looseSequence = completeTurn(harness, {
+      const looseSequence = await completeTurn(harness, {
         threadId: loose.id,
         turnId: "turn-1",
         text: "Result.",
@@ -403,7 +420,7 @@ describe("Space thread summaries", () => {
         threadId: loose.id,
         sourceTurnSeq: looseSequence,
       });
-      const silentSequence = completeTurn(harness, {
+      const silentSequence = await completeTurn(harness, {
         threadId: silent.id,
         turnId: "turn-1",
         text: null,

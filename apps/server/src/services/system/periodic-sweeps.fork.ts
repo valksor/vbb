@@ -67,8 +67,8 @@ export const FORK_PERIODIC_SWEEP_JOBS: PeriodicSweepJob[] = [
     sweep: (deps, now) =>
       defineSingleItemSweep({
         name: "provider-turn-idle-watchdog",
-        process: () => {
-          runProviderTurnWatchdogSweep(deps, { now });
+        process: async () => {
+          await runProviderTurnWatchdogSweep(deps, { now });
         },
       }),
   },

@@ -1274,13 +1274,12 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       },
       async disconnect(input) {
         const { signal, threadId, ...json } = input;
-        await transport.readVoid(
+        return transport.readJson(
           transport.api.v1.threads[":id"].mcp.auth.disconnect.$post(
             { param: { id: threadId }, json },
             ...signalRequestArgs(signal),
           ),
         );
-        return { ok: true };
       },
     },
     resources: {

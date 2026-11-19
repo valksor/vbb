@@ -224,7 +224,7 @@ it.each(["ready", "provisioning"] as const)(
         .poll(() => getPreparingEnvironment(harness.db, fixture.thread.id)?.id)
         .toBe(adopted.id);
       saveProviderStartup(harness, fixture);
-      requestThreadStopForCurrentState(harness.deps, fixture.thread, null);
+      requestThreadStopForCurrentState(harness.deps, fixture.thread);
 
       await expect
         .poll(() => getEnvironment(harness.db, adopted.id)?.ownerThreadId)

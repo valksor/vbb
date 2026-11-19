@@ -8,7 +8,8 @@ import {
 } from "@bb/server-contract";
 import { action } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
-import { outputJson, requireThreadIdOrSelf } from "../helpers.js";
+import { requireThreadIdOrSelf } from "../helpers.js";
+import { outputJson } from "../../command-result.js";
 import {
   sanitizeBackgroundListingText,
   sanitizeBackgroundOutput,

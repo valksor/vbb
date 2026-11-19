@@ -92,14 +92,14 @@ describe("plugin thread lifecycle events", () => {
       });
 
       expect(
-        runProviderTurnWatchdogSweep(harness.deps, {
+        await runProviderTurnWatchdogSweep(harness.deps, {
           now: startedAt + notifyMs,
         }),
       ).toEqual({ notifiedThreadIds: [thread.id], interruptedThreadIds: [] });
       await vi.waitFor(() => expect(recorded).toHaveLength(1));
 
       expect(
-        runProviderTurnWatchdogSweep(harness.deps, {
+        await runProviderTurnWatchdogSweep(harness.deps, {
           now: startedAt + interruptMs,
         }),
       ).toEqual({ notifiedThreadIds: [], interruptedThreadIds: [thread.id] });
@@ -138,7 +138,7 @@ describe("plugin thread lifecycle events", () => {
         type: "turn/started",
       });
       expect(
-        runProviderTurnWatchdogSweep(harness.deps, {
+        await runProviderTurnWatchdogSweep(harness.deps, {
           now: startedAt + interruptMs,
         }),
       ).toEqual({ notifiedThreadIds: [], interruptedThreadIds: [] });
@@ -162,7 +162,7 @@ describe("plugin thread lifecycle events", () => {
         threadId: disabledThread.id,
         type: "turn/started",
       });
-      const disabledListenerResult = runProviderTurnWatchdogSweep(
+      const disabledListenerResult = await runProviderTurnWatchdogSweep(
         harness.deps,
         { now: startedAt + notifyMs },
       );

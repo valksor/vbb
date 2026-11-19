@@ -162,6 +162,7 @@ describe("CommandRouter", () => {
       command: {
         type: "thread.stop",
         intent: "interrupt",
+        aimedAt: { turnId: null, requestIds: [] },
         environmentId: "env-router",
         threadId: "thread-router-start",
       },

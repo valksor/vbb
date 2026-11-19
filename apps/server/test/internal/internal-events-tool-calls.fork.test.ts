@@ -91,6 +91,7 @@ function registerGitSourceInspection(
           headSha: "1111111111111111111111111111111111111111",
         },
         defaultBranch: "main",
+          defaultWorktreeBaseBranch: "main",
         defaultBranchRelation: "equal",
         isWorktree: false,
         hasUncommittedChanges: false,
@@ -549,6 +550,7 @@ describe("internal event and tool-call routes", () => {
             headSha: "1111111111111111111111111111111111111111",
           },
           defaultBranch: "main",
+          defaultWorktreeBaseBranch: "main",
           defaultBranchRelation: "equal",
           isWorktree: false,
           hasUncommittedChanges: true,
@@ -605,6 +607,7 @@ describe("internal event and tool-call routes", () => {
         result: {
           checkout: { kind: "unborn", branchName: "main" },
           defaultBranch: null,
+          defaultWorktreeBaseBranch: null,
           defaultBranchRelation: null,
           isWorktree: false,
           hasUncommittedChanges: false,

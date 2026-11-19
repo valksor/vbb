@@ -76,10 +76,10 @@ function fireProviderTurnWatchdogStage(
   }
 }
 
-export function runProviderTurnWatchdogSweep(
+export async function runProviderTurnWatchdogSweep(
   deps: ProviderTurnWatchdogSweepDeps,
   options: RunProviderTurnWatchdogSweepOptions = {},
-): RunProviderTurnWatchdogSweepResult {
+): Promise<RunProviderTurnWatchdogSweepResult> {
   const now = options.now ?? Date.now();
   const notifiedThreadIds: string[] = [];
   const interruptedThreadIds: string[] = [];
@@ -107,11 +107,9 @@ export function runProviderTurnWatchdogSweep(
           thresholdMs: interruptMs,
           now,
         });
-        requestThreadStop(deps, {
-          environmentId: candidate.environmentId,
-          hostId: candidate.hostId,
-          interruptionReason: "provider-turn-idle",
-          threadId: candidate.threadId,
+        await requestThreadStop(deps, candidate.threadId, {
+          skipSendStop: false,
+          reason: "provider-turn-idle",
         });
         interruptedThreadIds.push(candidate.threadId);
         deps.logger.warn(

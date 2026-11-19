@@ -36,7 +36,7 @@ describe("unarchiveWithRestoreFeedback", () => {
         stage: "restoring",
         totalRows: 4,
       });
-      return { ok: true };
+      return { ok: true, progress: "complete" };
     });
     await unarchiveWithRestoreFeedback("thr_cold");
     expect(appToast.loading).toHaveBeenCalledTimes(1);
@@ -47,7 +47,7 @@ describe("unarchiveWithRestoreFeedback", () => {
   });
 
   it("shows no toast for a thread that needs no restore", async () => {
-    vi.mocked(sdk.threads.unarchive).mockResolvedValue({ ok: true });
+    vi.mocked(sdk.threads.unarchive).mockResolvedValue({ ok: true, progress: "complete" });
     await unarchiveWithRestoreFeedback("thr_hot");
     expect(appToast.loading).not.toHaveBeenCalled();
     expect(appToast.dismiss).not.toHaveBeenCalled();

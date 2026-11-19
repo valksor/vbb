@@ -22,6 +22,8 @@ type ValueSetting = Exclude<keyof AppSettings, BooleanKey<AppSettings>>;
 const VALUE_SETTING_CHANGES: {
   [K in ValueSetting]-?: (settings: AppSettings) => Pick<AppSettings, K>;
 } = {
+  providerTurnIdleNotifyMs: (s) => ({ providerTurnIdleNotifyMs: s.providerTurnIdleNotifyMs + 60_000 }),
+  providerTurnIdleInterruptMs: (s) => ({ providerTurnIdleInterruptMs: s.providerTurnIdleInterruptMs + 60_000 }),
   providerOrder: () => ({ providerOrder: ["codex", PROVIDER_ID] }),
   defaultProviderId: () => ({ defaultProviderId: "codex" }),
   providerCompletedTurnDisplay: () => ({

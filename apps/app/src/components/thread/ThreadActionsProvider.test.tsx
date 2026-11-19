@@ -28,7 +28,6 @@ import {
 import { getCachedSidebarNavigationThreads } from "@/hooks/cache-owners/query-cache";
 import { appToast } from "@/components/ui/app-toast";
 import { sdk } from "@/lib/sdk";
-import { SidebarThreadEntriesProvider } from "@/lib/sidebar-thread-entries";
 import { useDefaultRequestRename } from "@/lib/thread-actions/thread-action-registry";
 import {
   ThreadActionsProvider,
@@ -217,9 +216,9 @@ function ArchiveEnvironmentButton() {
 function renderProvider(children: ReactNode) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <SidebarThreadEntriesProvider navigation={undefined}>
+
         <ThreadActionsProvider>{children}</ThreadActionsProvider>
-      </SidebarThreadEntriesProvider>
+
     </QueryClientProvider>,
   );
 }
@@ -725,11 +724,11 @@ describe("ThreadActionsProvider archive feedback", () => {
     mocks.viewedThreadId = undefined;
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <SidebarThreadEntriesProvider navigation={undefined}>
+
           <ThreadActionsProvider>
             <ArchiveButton thread={thread} />
           </ThreadActionsProvider>
-        </SidebarThreadEntriesProvider>
+
       </QueryClientProvider>,
     );
 
@@ -767,11 +766,11 @@ describe("ThreadActionsProvider archive feedback", () => {
     mocks.viewedThreadId = undefined;
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <SidebarThreadEntriesProvider navigation={undefined}>
+
           <ThreadActionsProvider>
             <ArchiveButton thread={thread} />
           </ThreadActionsProvider>
-        </SidebarThreadEntriesProvider>
+
       </QueryClientProvider>,
     );
 

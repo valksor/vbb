@@ -95,6 +95,8 @@ const TIMELINE: UseThreadTimelineControllerResult = {
   sessionOptions: null,
   timelineError: null,
   timelineLoading: false,
+  historyRestore: null,
+  retryHistoryRestore: async () => {},
   timelineRows: [
     conversationRow({
       id: "assistant_row",

@@ -39,6 +39,7 @@ function arrange(enabled = true) {
   const telemetry: TelemetryService = {
     capture,
     isEnabled: () => enabled,
+    isAvailable: () => true,
     setEnabled: () => {},
   };
   return { deps: { db, telemetry }, capture };

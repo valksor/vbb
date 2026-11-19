@@ -2,7 +2,8 @@ import { Command } from "commander";
 import { action } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
 import { requireTextInput } from "../../text-input.js";
-import { outputJson, requireThreadIdOrSelf } from "../helpers.js";
+import { requireThreadIdOrSelf } from "../helpers.js";
+import { outputJson, reportCommandResult } from "../../command-result.js";
 
 interface ThreadMcpTargetOptions {
   self?: boolean;
@@ -136,12 +137,14 @@ export function registerMcpCommands(
                   threadId,
                 },
           );
-          if (outputJson(opts, response)) return;
-          console.log(
-            response.state === "cancelled"
-              ? "Sign-in was cancelled."
-              : "MCP authorization completed.",
-          );
+          reportCommandResult(opts, response, {
+            text: () => console.log(
+              response.state === "cancelled"
+                ? "Sign-in was cancelled."
+                : "MCP authorization completed.",
+            ),
+            failure: null,
+          });
         },
       ),
     );

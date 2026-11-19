@@ -15,7 +15,6 @@ import {
   RouteNavigationProvider,
   useRouteNavigate,
 } from "@/components/ui/app-route-anchor";
-import { SidebarThreadEntriesProvider } from "@/lib/sidebar-thread-entries";
 import {
   ThreadActionsProvider,
   useThreadActions,
@@ -105,11 +104,9 @@ describe("ThreadActionsProvider across navigations", () => {
   it("keeps the context value and memoized consumers stable when the route changes", () => {
     consumerRenders.length = 0;
     renderTree(
-      <SidebarThreadEntriesProvider navigation={undefined}>
-        <ThreadActionsProvider>
-          <ActionsConsumer />
-        </ThreadActionsProvider>
-      </SidebarThreadEntriesProvider>,
+      <ThreadActionsProvider>
+        <ActionsConsumer />
+      </ThreadActionsProvider>,
     );
     expect(consumerRenders).toHaveLength(1);
 

@@ -3,7 +3,7 @@ import type { ThreadHistoryRestoreProgress } from "@bb/sdk";
 import type { ThreadHistoryRestoreResponse } from "@bb/server-contract";
 import { action } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
-import { outputJson } from "../helpers.js";
+import { outputJson } from "../../command-result.js";
 
 export function describeHistoryRestore(
   result: ThreadHistoryRestoreResponse,

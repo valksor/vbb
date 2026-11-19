@@ -138,7 +138,7 @@ export function createStatusArea(args: CreateSdkAreaArgs): StatusArea {
       const space =
         spaceId === null
           ? null
-          : await fetchSilent(async () => {
+          : await fetchUnlessMissing(async () => {
               const spaces = await transport.readJson(
                 transport.api.v1.spaces.$get(
                   {},

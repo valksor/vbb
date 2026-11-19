@@ -755,11 +755,9 @@ describe("terminal handoff service", () => {
       expect(
         getTerminalHandoff(deps, { ...identity, id: handoff.id }).status,
       ).toBe("pending");
-      requestThreadStop(deps, {
-        threadId: thread.id,
-        environmentId: environment.id,
-        hostId: host.id,
-        interruptionReason: "manual-stop",
+      await requestThreadStop(deps, thread.id, {
+        skipSendStop: false,
+        reason: "manual-stop",
       });
       const stopped = getTerminalHandoff(deps, { ...identity, id: handoff.id });
       expect(stopped.status).toBe("interrupted");

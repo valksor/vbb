@@ -45,6 +45,7 @@ vi.mock("@/components/thread/timeline", async (importOriginal) => {
     await importOriginal<typeof import("@/components/thread/timeline")>();
   return {
     ...actual,
+    useThreadTimelineController: () => TIMELINE,
     ThreadTimelineSurface: (props: Record<string, unknown>) => {
       mocks.surfaceProps.push(props);
       const addToChat = props.onSelectionAddToChat as
@@ -101,6 +102,9 @@ function renderScreen(
     environmentChrome: undefined,
     contextEnvironmentId: null,
     permissionPolicy: "snapshot",
+    focusRequest: null,
+    onCreateNewThreadInEnvironment: null,
+    onOpenThreadInfo: null,
   },
 ) {
   const { wrapper: Wrapper } = createQueryClientTestHarness();
@@ -113,10 +117,14 @@ function renderScreen(
         projectId={THREAD.projectId}
         resolveMentionLink={() => null}
         thread={THREAD}
-        timeline={TIMELINE}
+        timelineEnabled
         timelineHost={{
+          consumerMessageActions: [],
           environmentHostName: null,
-          includePluginMessageActions: false,
+          leadingContent: null,
+          messageActionSurface: "thread-view",
+          onForkMessage: null,
+          onTitleAction: null,
           unreadDividerAutoScroll: false,
           unreadDividerPlacement: null,
         }}
@@ -148,6 +156,9 @@ describe("ThreadScreen fork coverage", () => {
       environmentChrome: undefined,
       contextEnvironmentId: null,
       permissionPolicy: "snapshot" as const,
+      focusRequest: null,
+      onCreateNewThreadInEnvironment: null,
+      onOpenThreadInfo: null,
       aside: (
         <aside aria-label="Composer aside">
           aside for {THREAD.id}/{THREAD.projectId}

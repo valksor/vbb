@@ -195,6 +195,8 @@ describe("moved settings in their old sections", () => {
   it("keeps quick replies out of General", () => {
     render(
       <GeneralSettingsSection
+        resumeThreadsAfterRestart={false}
+        onResumeThreadsAfterRestartChange={vi.fn()}
         confirmThreadArchive={true}
         onConfirmThreadArchiveChange={vi.fn()}
         keepHistoryAfterContextClear={false}

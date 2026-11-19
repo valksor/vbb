@@ -5,7 +5,7 @@ import type {
 } from "@bb/domain";
 import { action, CliUsageError } from "../action.js";
 import { createCliBbSdk } from "../client.js";
-import { outputJson } from "./helpers.js";
+import { outputJson } from "../command-result.js";
 import { readRunCommandText } from "./run-in-terminal.js";
 
 interface JsonOptions {

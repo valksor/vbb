@@ -44,6 +44,7 @@ function createCommandApprovalRequest(
 function createRegistry(args: CreateRegistryArgs): InteractiveRequestRegistry {
   return new InteractiveRequestRegistry({
     registerRequest: args.registerRequest,
+    onRequestWithdrawn: () => {},
   });
 }
 
@@ -57,7 +58,7 @@ describe("fork InteractiveRequestRegistry", () => {
         status: "pending",
       }),
     });
-    const pending = registry.registerAndWait(request);
+    const pending = registry.registerAndWait(request, new AbortController().signal);
     const resolution: PendingInteractionResolution = {
       decision: "deny",
       message: "held for review",

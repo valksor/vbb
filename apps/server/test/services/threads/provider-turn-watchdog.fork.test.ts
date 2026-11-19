@@ -59,7 +59,7 @@ describe("provider turn watchdog", () => {
       });
 
       expect(
-        runProviderTurnWatchdogSweep(harness.deps, {
+        await runProviderTurnWatchdogSweep(harness.deps, {
           now: TURN_STARTED_AT + NOTIFY_MS,
         }),
       ).toEqual({
@@ -67,7 +67,7 @@ describe("provider turn watchdog", () => {
         interruptedThreadIds: [],
       });
       expect(
-        runProviderTurnWatchdogSweep(harness.deps, {
+        await runProviderTurnWatchdogSweep(harness.deps, {
           now: TURN_STARTED_AT + NOTIFY_MS + 1,
         }),
       ).toEqual({
@@ -76,7 +76,7 @@ describe("provider turn watchdog", () => {
       });
 
       expect(
-        runProviderTurnWatchdogSweep(harness.deps, {
+        await runProviderTurnWatchdogSweep(harness.deps, {
           now: TURN_STARTED_AT + INTERRUPT_MS,
         }),
       ).toEqual({
@@ -103,6 +103,7 @@ describe("provider turn watchdog", () => {
 
       await expect.poll(() => responder.requests).toHaveLength(1);
       expect(responder.requests[0]?.command).toEqual({
+        aimedAt: { requestIds: [], turnId },
         environmentId: environment.id,
         intent: "interrupt",
         threadId: thread.id,

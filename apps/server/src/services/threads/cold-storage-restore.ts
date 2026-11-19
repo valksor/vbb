@@ -175,7 +175,7 @@ export function createColdStorageRestoreCoordinator(args: {
     failures.delete(job.threadId);
     explicitRetryAt.delete(job.threadId);
     try {
-      bumpThreadEventRewriteGeneration(job.threadId);
+      bumpThreadEventRewriteGeneration(args.db, job.threadId);
       args.notifyHistoryRewritten(job.threadId);
     } catch (error) {
       args.logger.warn(

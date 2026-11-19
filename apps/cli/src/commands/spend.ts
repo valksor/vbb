@@ -3,7 +3,7 @@ import type { SpendGroupByQueryValue } from "@bb/server-contract";
 import { action } from "../action.js";
 import { createCliBbSdk } from "../client.js";
 import { renderBorderlessTable } from "../table.js";
-import { outputJson } from "./helpers.js";
+import { outputJson } from "../command-result.js";
 import { BRAND_CLI } from "@bb/config/brand";
 
 const DEFAULT_WINDOW_DAYS = 14;

@@ -1,18 +1,22 @@
-import type { ComponentProps } from "react";
+import type { ReactNode } from "react";
+import { useLayoutEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { SidebarBootstrapResponse } from "@bb/server-contract";
+import { sidebarNavigationQueryKey } from "@/hooks/queries/query-keys";
 import { ThreadActionsProvider } from "@/components/thread/ThreadActionsProvider";
-import { SidebarThreadEntriesProvider } from "@/lib/sidebar-thread-entries";
-
-type StoryThreadActionsProviderProps = ComponentProps<
-  typeof SidebarThreadEntriesProvider
->;
 
 export function StoryThreadActionsProvider({
   children,
   navigation,
-}: StoryThreadActionsProviderProps) {
-  return (
-    <SidebarThreadEntriesProvider navigation={navigation}>
-      <ThreadActionsProvider>{children}</ThreadActionsProvider>
-    </SidebarThreadEntriesProvider>
-  );
+}: {
+  children: ReactNode;
+  navigation?: SidebarBootstrapResponse;
+}) {
+  const client = useQueryClient();
+  useLayoutEffect(() => {
+    if (navigation !== undefined) {
+      client.setQueryData(sidebarNavigationQueryKey(), navigation);
+    }
+  }, [client, navigation]);
+  return <ThreadActionsProvider>{children}</ThreadActionsProvider>;
 }

@@ -19,10 +19,9 @@ import {
   makeProjectWithThreadsResponse,
   makeSidebarBootstrapResponse,
 } from "@/test/fixtures/projects";
-import { threadQueryKey } from "@/hooks/queries/query-keys";
+import { sidebarNavigationQueryKey, threadQueryKey } from "@/hooks/queries/query-keys";
 import { appToast } from "@/components/ui/app-toast";
 import { sdk } from "@/lib/sdk";
-import { SidebarThreadEntriesProvider } from "@/lib/sidebar-thread-entries";
 import {
   ThreadActionsProvider,
   useThreadActions,
@@ -202,11 +201,12 @@ function renderProvider(
   children: ReactNode,
   navigation?: SidebarBootstrapResponse,
 ) {
+  if (navigation !== undefined) queryClient.setQueryData(sidebarNavigationQueryKey(), navigation);
   return render(
     <QueryClientProvider client={queryClient}>
-      <SidebarThreadEntriesProvider navigation={navigation}>
+
         <ThreadActionsProvider>{children}</ThreadActionsProvider>
-      </SidebarThreadEntriesProvider>
+
     </QueryClientProvider>,
   );
 }
@@ -228,7 +228,7 @@ beforeEach(() => {
     ok: true,
   });
   mockCascade({ thr_parent: ["thr_child"] });
-  vi.mocked(sdk.threads.unarchive).mockResolvedValue({ ok: true });
+  vi.mocked(sdk.threads.unarchive).mockResolvedValue({ ok: true, progress: "complete" });
   mocks.closePanesForThreads.mockReturnValue({
     focusedRoute: null,
     removedAny: false,

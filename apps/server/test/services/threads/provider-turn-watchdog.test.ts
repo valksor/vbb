@@ -35,7 +35,7 @@ describe("provider turn watchdog", () => {
       });
 
       expect(
-        runProviderTurnWatchdogSweep(harness.deps, {
+        await runProviderTurnWatchdogSweep(harness.deps, {
           now: TURN_STARTED_AT + INTERRUPT_MS,
         }),
       ).toEqual({ notifiedThreadIds: [], interruptedThreadIds: [] });
@@ -72,10 +72,10 @@ describe("provider turn watchdog", () => {
         providerTurnIdleInterruptMs: INTERRUPT_MS,
       });
 
-      const firstNotify = runProviderTurnWatchdogSweep(harness.deps, {
+      const firstNotify = await runProviderTurnWatchdogSweep(harness.deps, {
         now: TURN_STARTED_AT + NOTIFY_MS,
       });
-      const secondNotify = runProviderTurnWatchdogSweep(harness.deps, {
+      const secondNotify = await runProviderTurnWatchdogSweep(harness.deps, {
         now: TURN_STARTED_AT + NOTIFY_MS,
       });
       expect(firstNotify.notifiedThreadIds).toHaveLength(25);
@@ -87,10 +87,10 @@ describe("provider turn watchdog", () => {
         ]),
       ).toEqual(new Set(threads.map((thread) => thread.id)));
 
-      const firstInterrupt = runProviderTurnWatchdogSweep(harness.deps, {
+      const firstInterrupt = await runProviderTurnWatchdogSweep(harness.deps, {
         now: TURN_STARTED_AT + INTERRUPT_MS,
       });
-      const secondInterrupt = runProviderTurnWatchdogSweep(harness.deps, {
+      const secondInterrupt = await runProviderTurnWatchdogSweep(harness.deps, {
         now: TURN_STARTED_AT + INTERRUPT_MS,
       });
       expect(firstInterrupt.interruptedThreadIds).toHaveLength(25);

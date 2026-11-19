@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { ThreadListEntry } from "@bb/domain";
 import { StoryCard, StoryRow } from "../../.ladle/story-card";
@@ -9,7 +10,6 @@ import {
 } from "../../.ladle/story-fixtures";
 import { RootComposeMobileRecents } from "./RootComposeMobileRecents";
 import { ThreadActionsProvider } from "@/components/thread/ThreadActionsProvider";
-import { SidebarThreadEntriesProvider } from "@/lib/sidebar-thread-entries";
 
 export default {
   title: "views/Mobile Recents",
@@ -23,6 +23,8 @@ interface MakeRecentThreadArgs {
   overrides?: Partial<ThreadListEntry>;
 }
 
+const storyQueryClient = new QueryClient();
+
 function MobileStage({ children }: MobileStageProps) {
   return (
     <div className="root-compose-mobile-recents-story w-[390px] max-w-full bg-background p-4">
@@ -33,9 +35,11 @@ function MobileStage({ children }: MobileStageProps) {
           }
         }
       `}</style>
-      <SidebarThreadEntriesProvider navigation={undefined}>
+
+      <QueryClientProvider client={storyQueryClient}>
         <ThreadActionsProvider>{children}</ThreadActionsProvider>
-      </SidebarThreadEntriesProvider>
+      </QueryClientProvider>
+
     </div>
   );
 }

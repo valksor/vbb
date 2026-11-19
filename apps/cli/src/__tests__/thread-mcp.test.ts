@@ -373,7 +373,7 @@ describe("thread MCP commands", () => {
 
   it("cancels authorization and disconnects without sending a message", async () => {
     const finish = vi.fn(async () => ({ state: "cancelled" }));
-    const disconnect = vi.fn(async () => undefined);
+    const disconnect = vi.fn(async () => ({ ok: true as const }));
     const send = vi.fn();
     stubServerApi({
       "v1.threads.:id.mcp.auth.disconnect.$post": disconnect,

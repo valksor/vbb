@@ -68,6 +68,7 @@ export interface TelemetryService {
   capture(event: TelemetryEvent): void;
   setEnabled(enabled: boolean): void;
   isEnabled(): boolean;
+  isAvailable(): boolean;
 }
 
 interface CreateTelemetryServiceArgs {
@@ -83,6 +84,7 @@ interface CreateTelemetryServiceArgs {
 
 const noopTelemetryService: TelemetryService = {
   isEnabled: () => false,
+  isAvailable: () => false,
   capture: () => {},
   setEnabled: () => {},
 };
@@ -168,6 +170,7 @@ export async function createTelemetryService(
   };
   return {
     isEnabled: () => telemetryEnabled,
+    isAvailable: () => true,
     setEnabled(enabled: boolean): void {
       telemetryEnabled = enabled;
     },

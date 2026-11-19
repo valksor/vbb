@@ -894,7 +894,7 @@ export class PendingInteractionLifecycle {
       });
     });
     try {
-      appendPendingInteractionTimelineEvent(this.deps, interaction);
+      appendPendingInteractionTimelineEvent(this.deps, interaction, "server");
       notifyInteractionChanged({
         deps: this.deps,
         threadId: interaction.threadId,
@@ -1253,7 +1253,7 @@ export class PendingInteractionLifecycle {
       deps: this.deps,
       threadId: interaction.threadId,
     });
-    this.notifyInteractionSettled(interaction.threadId);
+    this.notifyInteractionSettled(interaction);
     return interaction;
   }
 

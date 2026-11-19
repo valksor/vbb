@@ -823,6 +823,7 @@ describe("detached forms against the events that must not close them", () => {
       await handleHostSessionOpened(fixture.harness.deps, {
         activeThreads: [],
         openThreadWork: [],
+        turnCommandThreadIds: [],
         undeliveredEventThreadIds: [],
         hostId: fixture.host.id,
         openedSession: seedSession(fixture.harness.deps, fixture.host.id, {
@@ -965,6 +966,7 @@ describe("detaching does not depend on the order of the abort and the stop", () 
       await handleHostSessionOpened(fixture.harness.deps, {
         activeThreads: [],
         openThreadWork: [],
+        turnCommandThreadIds: [],
         undeliveredEventThreadIds: [],
         hostId: fixture.host.id,
         openedSession: seedSession(fixture.harness.deps, fixture.host.id, {

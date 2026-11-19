@@ -6,7 +6,8 @@ import { createCliBbSdk } from "../client.js";
 import { resolveContextThreadId } from "../context-env.js";
 import { columnWidths, printBorderlessTable, truncateCell } from "../table.js";
 import { TEXT_FILE_HELP_SUFFIX, resolveTextInput } from "../text-input.js";
-import { collectOption, outputJson } from "./helpers.js";
+import { collectOption } from "./helpers.js";
+import { outputJson } from "../command-result.js";
 import {
   resolveProjectReferences,
   resolveSpaceReference,

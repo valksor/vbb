@@ -236,6 +236,7 @@ function renderPicker({
         modelIsLoading={modelIsLoading}
         modelLoadError={modelLoadError}
         onModelChange={onModelChange}
+        reasoningIsLoading={false}
         reasoningValue={reasoningValue}
         reasoningOptions={pickerReasoningOptions}
         onReasoningChange={onReasoningChange}
