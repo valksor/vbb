@@ -308,7 +308,9 @@ interface RestartTerminalArgs {
 
 interface CloseTerminalSessionArgs {
   current: TerminalSessionRow;
-  payload: CloseTerminalRequest;
+  payload: Omit<CloseTerminalRequest, "reason"> & {
+    reason: TerminalSessionCloseReason;
+  };
 }
 
 interface CloseDeletedThreadTerminalsArgs {
@@ -1367,6 +1369,28 @@ export class TerminalSessionLifecycle {
       closeReason: "thread-archived",
       message: "Terminal session closed because the thread was archived",
     });
+  }
+
+  async closeFailedThreadTerminals(args: { threadId: string }): Promise<void> {
+    const sessions = listTerminalSessions(this.options.db, {
+      scope: { kind: "thread", threadId: args.threadId },
+      visible: false,
+    });
+    await Promise.all(
+      sessions.map(async (current) => {
+        if (
+          current.status !== "exited" &&
+          (current.daemonSessionId === null ||
+            current.status === "disconnected")
+        ) {
+          throw new ApiError(502, "host_disconnected", "Host is not connected");
+        }
+        return this.closeTerminalSession({
+          current,
+          payload: { mode: "force", reason: "process-exit" },
+        });
+      }),
+    );
   }
 
   closeDestroyedEnvironmentTerminals(

@@ -2295,7 +2295,6 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       return runThreadOperation({
         threadId,
         work: async () => {
-          const pid = threadIdentityRegistry.resolveProviderForThread(threadId);
           const proc = requireProviderProcessForThread(threadId);
           const providerThreadId = requireProviderThreadId(threadId);
           const activeTurnId = turnState.getActiveTurnId(threadId);
@@ -2305,29 +2304,36 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             providerThreadId,
             activeTurnId,
           };
-          const cmd = proc.adapter.buildCommandPlan(adapterCommand);
-
-          if (cmd.kind === "noop") {
-            if (activeTurnId) {
-              throw new Error(
-                `Adapter "${pid}" returned no provider request for thread/stop with active turn: ${cmd.reason}`,
-              );
+          let providerCheckpointId: string | null = null;
+          try {
+            const cmd = proc.adapter.buildCommandPlan(adapterCommand);
+            if (cmd.kind === "noop") {
+              throw new Error(cmd.reason);
+            } else {
+              const result = await sendCommand({
+                proc,
+                message: cmd,
+                resultSchema: providerThreadStopResultSchema,
+              });
+              providerCheckpointId = result.providerCheckpointId ?? null;
             }
+          } catch (error) {
+            if (
+              proc.identity.threadIds.size !== 1 ||
+              !proc.identity.threadIds.has(threadId)
+            ) {
+              throw error;
+            }
+            await providerProcesses.shutdownProvider({
+              processKey: proc.processKey,
+              providerId: proc.providerId,
+            });
             forgetThreadRuntimeStateForProviderState(proc.identity, threadId);
-            await releaseIdleProviderProcess(proc);
             return { providerCheckpointId: null };
           }
-
-          const result = await sendCommand({
-            proc,
-            message: cmd,
-            resultSchema: providerThreadStopResultSchema,
-          });
           forgetThreadRuntimeStateForProviderState(proc.identity, threadId);
           await releaseIdleProviderProcess(proc);
-          return {
-            providerCheckpointId: result.providerCheckpointId ?? null,
-          };
+          return { providerCheckpointId };
         },
       });
     },

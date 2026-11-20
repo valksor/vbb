@@ -1164,6 +1164,126 @@ describe("dispatchCommand", () => {
     ).resolves.toEqual({ providerCheckpointId: null });
   });
 
+  it("waits for failed provider cleanup after the runtime entry is removed", async () => {
+    const runtime = createRuntime();
+    runtime.listRunningProviders = () => [];
+    const cleanup = createDeferredPromise<void>();
+    let onProcessExit: import("@bb/agent-runtime").AgentRuntimeOptions["onProcessExit"];
+    const manager = new RuntimeManager({
+      createRuntime: (options) => {
+        onProcessExit = options.onProcessExit;
+        return runtime;
+      },
+      provisionWorkspace: async () => createWorkspace(),
+    });
+    await manager.ensureEnvironment({
+      environmentId: "env-1",
+      workspacePath: WORKSPACE_PATH,
+    });
+    onProcessExit?.({
+      providerId: "fake",
+      threads: [
+        {
+          threadId: "thread-1",
+          activeTurnId: null,
+          pendingTurnStart: false,
+          providerThreadId: "provider-thread-1",
+        },
+      ],
+      code: 1,
+      expected: false,
+      signal: null,
+      stderr: null,
+      cleanup: cleanup.promise,
+    });
+    const command: CommandOf<"thread.stop"> = {
+      type: "thread.stop",
+      aimedAt: null,
+      intent: "interrupt",
+      environmentId: "env-1",
+      threadId: "thread-1",
+    };
+    const stop = dispatchCommand(
+      command,
+      makeDispatchOptions({ runtimeManager: manager }),
+    );
+    const message =
+      "Provider process exited, but descendant cleanup could not be confirmed";
+    cleanup.reject(new Error(message));
+    await expect(stop).rejects.toThrow(message);
+    await expect(
+      dispatchCommand(
+        command,
+        makeDispatchOptions({ runtimeManager: manager }),
+      ),
+    ).rejects.toThrow(message);
+  });
+
+  it("does not cancel MCP work for a stale stop aim", async () => {
+    const runtime = createRuntime();
+    const manager = new RuntimeManager({
+      createRuntime: () => runtime,
+      provisionWorkspace: async () => createWorkspace(),
+    });
+    await manager.ensureEnvironment({
+      environmentId: "env-1",
+      workspacePath: WORKSPACE_PATH,
+    });
+    runtime.setActiveTurn("thread-1", "turn-new");
+    const cancel = vi.spyOn(manager, "cancelMcpSession");
+    const command: CommandOf<"thread.stop"> = {
+      type: "thread.stop",
+      aimedAt: { turnId: "turn-old", requestIds: [] },
+      intent: "interrupt",
+      environmentId: "env-1",
+      threadId: "thread-1",
+    };
+    await expect(
+      dispatchCommand(
+        command,
+        makeDispatchOptions({ runtimeManager: manager }),
+      ),
+    ).resolves.toEqual({
+      providerCheckpointId: null,
+      activeTurnRetained: true,
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(runtime.stopThread).not.toHaveBeenCalled();
+  });
+
+  it("retains a normal stop failure after the runtime detaches the thread", async () => {
+    const runtime = createRuntime();
+    const stopThread = runtime.stopThread.bind(runtime);
+    const message =
+      "Provider process exited, but descendant cleanup could not be confirmed";
+    (runtime.stopThread as Mock).mockImplementationOnce(async (args) => {
+      await stopThread(args);
+      throw new Error(message);
+    });
+    const manager = new RuntimeManager({
+      createRuntime: () => runtime,
+      provisionWorkspace: async () => createWorkspace(),
+    });
+    await manager.ensureEnvironment({
+      environmentId: "env-1",
+      workspacePath: WORKSPACE_PATH,
+    });
+    runtime.setIdle("thread-1");
+    const command: CommandOf<"thread.stop"> = {
+      type: "thread.stop",
+      aimedAt: null,
+      intent: "interrupt",
+      environmentId: "env-1",
+      threadId: "thread-1",
+    };
+    const options = makeDispatchOptions({ runtimeManager: manager });
+    await expect(dispatchCommand(command, options)).rejects.toThrow(message);
+    expect(runtime.hasThread("thread-1")).toBe(false);
+    vi.mocked(runtime.stopThread).mockClear();
+    await expect(dispatchCommand(command, options)).rejects.toThrow(message);
+    expect(runtime.stopThread).not.toHaveBeenCalled();
+  });
+
   it("cancels a plan in the environment the thread moved away from", async () => {
     const oldRuntime = createRuntime();
     const manager = new RuntimeManager({

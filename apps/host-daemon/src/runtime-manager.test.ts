@@ -1,10 +1,12 @@
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { AgentRuntime, AgentRuntimeOptions } from "@bb/agent-runtime";
+import { spawnManagedProcess } from "@bb/process-utils";
 import { type ThreadEvent, threadScope, turnScope } from "@bb/domain";
 import type { HostDaemonInjectedSkillSource } from "@bb/host-daemon-contract";
 import type { HostWatcher } from "@bb/host-watcher";
@@ -1968,7 +1970,10 @@ describe("RuntimeManager", () => {
     });
     const child = spawn(
       process.execPath,
-      ["-e", "process.stdin.on('data', (chunk) => process.stdout.write(chunk))"],
+      [
+        "-e",
+        "process.stdin.on('data', (chunk) => process.stdout.write(chunk))",
+      ],
       {
         cwd: directory,
         detached: true,
@@ -1981,7 +1986,9 @@ describe("RuntimeManager", () => {
       const echoed = new Promise<string>((resolveEcho, rejectEcho) => {
         child.stdout.once("data", (chunk) => resolveEcho(String(chunk)));
         child.once("exit", () =>
-          rejectEcho(new Error("forgetting the environment killed its process")),
+          rejectEcho(
+            new Error("forgetting the environment killed its process"),
+          ),
         );
       });
       child.stdin.write("ping\n");
@@ -2131,6 +2138,106 @@ describe("RuntimeManager", () => {
     expect(runtime.shutdown).not.toHaveBeenCalled();
   });
 
+  it("retains failed exit cleanup for the affected thread", async () => {
+    const runtime = createFakeRuntime();
+    const cleanup = createDeferredPromise<void>();
+    let onProcessExit: AgentRuntimeOptions["onProcessExit"];
+    const manager = new RuntimeManager({
+      provisionWorkspace: createProvisionWorkspaceMock("/tmp/env-cleanup"),
+      createRuntime: (options) => {
+        onProcessExit = options.onProcessExit;
+        return runtime;
+      },
+    });
+    await manager.ensureEnvironment({
+      environmentId: "env-cleanup",
+      workspacePath: "/tmp/env-cleanup",
+    });
+    onProcessExit?.({
+      providerId: "fake",
+      threads: [
+        {
+          threadId: "thread-1",
+          activeTurnId: null,
+          pendingTurnStart: false,
+          providerThreadId: "provider-1",
+        },
+      ],
+      code: 1,
+      expected: false,
+      signal: null,
+      stderr: null,
+      cleanup: cleanup.promise,
+    });
+    let settled = false;
+    const waiting = manager
+      .waitForProviderExitCleanup("thread-1")
+      .finally(() => {
+        settled = true;
+      });
+    await manager.waitForProviderExitCleanup("other-thread");
+    expect(settled).toBe(false);
+    const message =
+      "Provider process exited, but descendant cleanup could not be confirmed";
+    cleanup.reject(new Error(message));
+    await expect(waiting).rejects.toThrow(message);
+    await expect(
+      manager.waitForProviderExitCleanup("thread-1"),
+    ).rejects.toThrow(message);
+  });
+
+  it("waits for an owned managed child to exit before confirming cleanup", async () => {
+    const child = spawnManagedProcess({
+      command: process.execPath,
+      args: ["-e", "setInterval(() => {}, 1000)"],
+    });
+    await once(child.child, "spawn");
+    const runtime = createFakeRuntime();
+    let onProcessExit: AgentRuntimeOptions["onProcessExit"];
+    const manager = new RuntimeManager({
+      provisionWorkspace: createProvisionWorkspaceMock(
+        "/tmp/env-child-cleanup",
+      ),
+      createRuntime: (options) => {
+        onProcessExit = options.onProcessExit;
+        return runtime;
+      },
+    });
+    try {
+      await manager.ensureEnvironment({
+        environmentId: "env-child-cleanup",
+        workspacePath: "/tmp/env-child-cleanup",
+      });
+      onProcessExit?.({
+        providerId: "fake",
+        threads: [
+          {
+            threadId: "thread-1",
+            activeTurnId: null,
+            pendingTurnStart: false,
+            providerThreadId: "provider-1",
+          },
+        ],
+        code: 1,
+        expected: false,
+        signal: null,
+        stderr: null,
+        cleanup: child.stop().then((result) => {
+          expect(result.treeTermination).toBe("confirmed");
+        }),
+      });
+      await manager.waitForProviderExitCleanup("thread-1");
+      expect(
+        child.child.exitCode !== null || child.child.signalCode !== null,
+      ).toBe(true);
+      await expect(
+        manager.waitForProviderExitCleanup("thread-1"),
+      ).resolves.toBeUndefined();
+    } finally {
+      await child.stop();
+    }
+  });
+
   it("emits failure events for active threads when a provider exits unexpectedly", async () => {
     const emittedEvents: Array<{
       environmentId: string;
@@ -2234,7 +2341,7 @@ describe("RuntimeManager", () => {
     ]);
   });
 
-  it("does not synthesize failure events for exited threads without an active turn", async () => {
+  it("emits thread failures for resident idle sessions", async () => {
     const emittedEvents: Array<{
       environmentId: string;
       event: ThreadEvent;
@@ -2273,6 +2380,12 @@ describe("RuntimeManager", () => {
           pendingTurnStart: false,
           providerThreadId: "provider-idle",
         },
+        {
+          threadId: "thread-background",
+          activeTurnId: null,
+          pendingTurnStart: false,
+          providerThreadId: "provider-background",
+        },
       ],
       code: 1,
       expected: false,
@@ -2280,7 +2393,28 @@ describe("RuntimeManager", () => {
       stderr: null,
     });
 
-    expect(emittedEvents).toEqual([]);
+    expect(emittedEvents).toEqual([
+      {
+        environmentId: "env-idle-exit",
+        event: {
+          type: "system/error",
+          threadId: "thread-idle",
+          scope: threadScope(),
+          code: "provider_process_exited",
+          message: 'Provider "codex" exited unexpectedly with code 1',
+        },
+      },
+      {
+        environmentId: "env-idle-exit",
+        event: {
+          type: "system/error",
+          threadId: "thread-background",
+          scope: threadScope(),
+          code: "provider_process_exited",
+          message: 'Provider "codex" exited unexpectedly with code 1',
+        },
+      },
+    ]);
   });
 
   it("emits a thread failure when a provider exits before turn/started", async () => {

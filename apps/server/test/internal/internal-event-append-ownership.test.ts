@@ -10,6 +10,7 @@ import {
   listQueuedThreadMessages,
   markThreadDeleted,
   noopNotifier,
+  readThreadRunState,
   threads,
 } from "@bb/db";
 import { threadScope, turnScope } from "@bb/domain";
@@ -20,8 +21,12 @@ import {
 } from "@bb/host-daemon-contract";
 import { describe, expect, it, vi } from "vitest";
 import { buildThreadTimelineWithProfile } from "../../src/services/threads/timeline.js";
+import { reconcileDaemonReportedThreads } from "../../src/services/threads/thread-lifecycle.js";
 import {
   internalAuthHeaders,
+  listQueuedThreadCommands,
+  reportQueuedCommandError,
+  reportQueuedCommandSuccess,
   waitForQueuedCommand,
 } from "../helpers/commands.js";
 import { readJson } from "../helpers/json.js";
@@ -91,6 +96,288 @@ function setupEventRoute(
 }
 
 describe("internal event append ownership", () => {
+  it("stops provider work after an idle thread's provider exits", async () => {
+    const { environment, harness, project, session } = await setupEventRoute();
+    try {
+      const thread = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+        status: "idle",
+      });
+      const response = await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "system/error",
+              threadId: thread.id,
+              scope: threadScope(),
+              code: "provider_process_exited",
+              message: "Provider process exited",
+            },
+          },
+        ],
+      });
+      expect(response.status).toBe(200);
+      expect(getThread(harness.db, thread.id)?.status).toBe("stopping");
+      const stop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      await reportQueuedCommandSuccess(harness, stop, {
+        providerCheckpointId: null,
+      });
+      expect(getThread(harness.db, thread.id)?.status).toBe("error");
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("does not stop the thread for a warning or ordinary completion", async () => {
+    const { environment, harness, session, thread } = await setupEventRoute();
+    try {
+      const providerThreadId = "provider-warning";
+      seedTurnStarted(harness.deps, {
+        environmentId: environment.id,
+        threadId: thread.id,
+        turnId: "turn-warning",
+        providerThreadId,
+      });
+      const response = await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "provider/warning",
+              threadId: thread.id,
+              providerThreadId,
+              scope: threadScope(),
+              category: "general",
+              summary: "Warning",
+            },
+          },
+          {
+            threadId: thread.id,
+            event: {
+              type: "turn/completed",
+              threadId: thread.id,
+              providerThreadId,
+              scope: turnScope("turn-warning"),
+              status: "completed",
+            },
+          },
+        ],
+      });
+      expect(response.status).toBe(200);
+      expect(getThread(harness.db, thread.id)?.status).toBe("idle");
+      expect(
+        listQueuedThreadCommands(harness, "thread.stop", thread.id),
+      ).toEqual([]);
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("retains the native failed completion received during provider cleanup", async () => {
+    const { environment, harness, session, thread } = await setupEventRoute();
+    try {
+      const providerThreadId = "provider-split-failure";
+      seedTurnStarted(harness.deps, {
+        environmentId: environment.id,
+        threadId: thread.id,
+        turnId: "turn-split-failure",
+        providerThreadId,
+      });
+      await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "provider/error",
+              threadId: thread.id,
+              providerThreadId,
+              scope: turnScope("turn-split-failure"),
+              message: "Provider failed",
+            },
+          },
+        ],
+      });
+      const stop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "turn/completed",
+              threadId: thread.id,
+              providerThreadId,
+              scope: turnScope("turn-split-failure"),
+              status: "failed",
+              providerCheckpointId: "native-checkpoint",
+            },
+          },
+        ],
+      });
+      expect(getThread(harness.db, thread.id)?.status).toBe("stopping");
+      await reportQueuedCommandSuccess(harness, stop, {
+        providerCheckpointId: "stop-checkpoint",
+      });
+      const completions = listEvents(harness.db, {
+        threadId: thread.id,
+      }).filter((event) => event.type === "turn/completed");
+      expect(completions).toHaveLength(1);
+      expect(JSON.parse(completions[0]?.data ?? "{}")).toMatchObject({
+        status: "failed",
+        providerCheckpointId: "native-checkpoint",
+      });
+      expect(getThread(harness.db, thread.id)?.status).toBe("error");
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("keeps a provider stop pending after an unreachable host and an empty report", async () => {
+    const { environment, harness, session, thread } = await setupEventRoute();
+    try {
+      seedTurnStarted(harness.deps, {
+        environmentId: environment.id,
+        threadId: thread.id,
+        turnId: "turn-failure-unreachable",
+        providerThreadId: "provider-failure-unreachable",
+      });
+      const response = await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "turn/completed",
+              threadId: thread.id,
+              providerThreadId: "provider-failure-unreachable",
+              scope: turnScope("turn-failure-unreachable"),
+              status: "failed",
+            },
+          },
+        ],
+      });
+      expect(response.status).toBe(200);
+      const stop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      await reportQueuedCommandError(harness, stop, {
+        errorCode: "host_unavailable",
+        errorMessage: "Host is not connected",
+      });
+      await reconcileDaemonReportedThreads(harness.deps, {
+        hostId: environment.hostId,
+        activeThreadIds: [],
+        undeliveredEventThreadIds: [],
+        sameDaemonInstance: true,
+        turnCommandThreadIds: [],
+      });
+      expect(getThread(harness.db, thread.id)?.status).toBe("stopping");
+      expect(readThreadRunState(harness.db, thread.id).stop).toMatchObject({
+        reason: "provider-error",
+        ackedAt: null,
+      });
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("holds a retryable provider failure until the thread stop is acknowledged", async () => {
+    const { environment, harness, session, thread } = await setupEventRoute();
+    try {
+      const providerThreadId = "provider-failure-stop";
+      seedThreadRuntimeState(harness.deps, {
+        environmentId: environment.id,
+        inputText: "Run work",
+        providerThreadId,
+        threadId: thread.id,
+      });
+      const response = await postEventBatch({
+        harness,
+        sessionId: session.id,
+        events: [
+          {
+            threadId: thread.id,
+            event: {
+              type: "turn/started",
+              threadId: thread.id,
+              providerThreadId,
+              scope: turnScope("turn-failure-stop"),
+            },
+          },
+          {
+            threadId: thread.id,
+            event: {
+              type: "provider/error",
+              threadId: thread.id,
+              providerThreadId,
+              scope: turnScope("turn-failure-stop"),
+              message: "Provider failed",
+              willRetry: true,
+            },
+          },
+          {
+            threadId: thread.id,
+            event: {
+              type: "turn/completed",
+              threadId: thread.id,
+              providerThreadId,
+              scope: turnScope("turn-failure-stop"),
+              status: "failed",
+              providerCheckpointId: "checkpoint-failure",
+            },
+          },
+        ],
+      });
+      expect(response.status).toBe(200);
+      expect(getThread(harness.db, thread.id)?.status).toBe("stopping");
+      expect(readThreadRunState(harness.db, thread.id).stop?.reason).toBe(
+        "provider-error",
+      );
+      const stop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      expect(stop.command).toMatchObject({
+        aimedAt: { turnId: "turn-failure-stop" },
+      });
+      await reportQueuedCommandSuccess(harness, stop, {
+        providerCheckpointId: "checkpoint-failure",
+      });
+      expect(getThread(harness.db, thread.id)?.status).toBe("error");
+      expect(getThread(harness.db, thread.id)?.latestAttentionAt).toEqual(
+        expect.any(Number),
+      );
+      const completions = listEvents(harness.db, {
+        threadId: thread.id,
+      }).filter((event) => event.type === "turn/completed");
+      expect(completions).toHaveLength(1);
+      expect(completions[0]?.data).toContain("checkpoint-failure");
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
   it("defers daemon events for cold history without acknowledging them and accepts them once it restores", async () => {
     const { environment, harness, session, thread } = await setupEventRoute({
       fileBackedDb: true,
@@ -1212,7 +1499,7 @@ describe("internal event append ownership", () => {
         rejectedEvents: [],
         deferredEvents: [],
       });
-      expect(getThread(harness.db, childThread.id)?.status).toBe("error");
+      expect(getThread(harness.db, childThread.id)?.status).toBe("stopping");
 
       const parentTurnCommand = await waitForQueuedCommand(
         harness,
@@ -1297,7 +1584,7 @@ describe("internal event append ownership", () => {
       });
 
       expect(response.status).toBe(200);
-      expect(getThread(harness.db, childThread.id)?.status).toBe("error");
+      expect(getThread(harness.db, childThread.id)?.status).toBe("stopping");
       await expect(
         waitForQueuedCommand(
           harness,

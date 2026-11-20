@@ -1,7 +1,10 @@
 import {
   getLatestThreadStopAim,
+  getLatestStoredThreadEventOfTypes,
+  findLastRootStoredTurnStarted,
   getThread,
   hasThreadStartTurnRequest,
+  readThreadRunState,
   type DbQueryConnection,
 } from "@bb/db";
 import { clientTurnRequestIdSchema, type Thread } from "@bb/domain";
@@ -66,14 +69,32 @@ export function threadStopAim(
   threadId: string,
 ): ThreadStopAim | null {
   const thread = getThread(db, threadId);
+  if (thread === null) return null;
+  const stop = readThreadRunState(db, threadId).stop;
   if (
-    thread === null ||
-    thread.archivedAt !== null ||
-    thread.deletedAt !== null
+    stop?.reason !== "provider-error" &&
+    (thread.archivedAt !== null || thread.deletedAt !== null)
   ) {
     return null;
   }
   const aim = getLatestThreadStopAim(db, { threadId });
+  if (stop?.reason === "provider-error") {
+    const marker = getLatestStoredThreadEventOfTypes(db, {
+      afterSequence: 0,
+      threadId,
+      types: ["system/thread/interrupted"],
+    });
+    const latest = marker === null
+      ? null
+      : findLastRootStoredTurnStarted(db, {
+          atOrBeforeSequence: marker.sequence,
+          threadId,
+        });
+    return {
+      turnId: latest?.turnId ?? null,
+      requestIds: clientTurnRequestIdSchema.array().parse(aim?.requestIds ?? []),
+    };
+  }
   if (aim === null) {
     return null;
   }
@@ -124,6 +145,12 @@ async function runEffect(
     case "clear-provision-schedule":
       clearThreadProvisionSchedule(threadId);
       return;
+    case "close-failed-terminals":
+      deps.mcpTools.cancelThread(threadId);
+      void deps.terminalSessions.closeFailedThreadTerminals({ threadId }).catch((error) => {
+        deps.logger.error({ err: error, threadId }, "Thread terminal close failed");
+      });
+      return;
     case "drain-queue":
       requestQueuedMessageDispatch(deps, { kind: effect.wake, threadId });
       return;
@@ -131,7 +158,12 @@ async function runEffect(
       deps.pendingInteractions.interruptPendingInteractionsForThreadIds({
         threadIds: [threadId],
         reason: pendingInteractionStopReason(effect.reason),
-        terminalHandoffs: effect.reason === "manual-stop" || effect.reason === "thread-deleted" ? "include" : undefined,
+        terminalHandoffs:
+          effect.reason === "manual-stop" ||
+          effect.reason === "thread-deleted" ||
+          effect.reason === "provider-error"
+            ? "include"
+            : undefined,
         sparingDetachedForms: effect.sparingDetachedForms,
       });
       return;

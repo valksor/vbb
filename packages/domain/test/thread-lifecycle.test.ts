@@ -36,6 +36,7 @@ describe("THREAD_LIFECYCLE table", () => {
       idle: {
         "run.preparing": "starting",
         "run.started": "active",
+        "stop.requested": "stopping",
       },
       starting: {
         "run.started": "active",

@@ -5879,7 +5879,7 @@ describe("bridge", () => {
     }
   });
 
-  it("settles a background command when the Claude SDK stream ends under it", async () => {
+  it("reports an unconfirmed background command when the Claude SDK stream ends under it", async () => {
     const bridge = createBridgeJsonRpcTestHarness(handleLine);
     const queries: ControlledClaudeQuery[] = [];
     queryMock.mockImplementation(() => {
@@ -5931,10 +5931,11 @@ describe("bridge", () => {
       queries[0]?.emit(createSuccessfulResultMessage(providerThreadId));
       await bridge.flushWork();
 
-      queries[0]?.fail(
-        new Error("Claude Code process terminated by signal SIGKILL"),
-      );
+      queries[0]?.finish();
       await bridge.flushWork();
+      expect(getBridgeErrorMessages(bridge.messages)).toContain(
+        "Claude SDK closed before task cleanup was confirmed",
+      );
 
       expect(
         assembleCapturedThreadEvents(bridge.messages, "claude-code").flatMap(
@@ -5963,12 +5964,6 @@ describe("bridge", () => {
           status: "pending",
           taskStatus: "running",
         },
-        {
-          type: "item/backgroundTask/completed",
-          familyId: "b55rxfnlv",
-          status: "interrupted",
-          taskStatus: "stopped",
-        },
       ]);
 
       bridge.sendRequest(3, "thread/stop", {
@@ -5977,7 +5972,18 @@ describe("bridge", () => {
         intent: "interrupt",
         activeTurnId: null,
       });
-      await bridge.waitForResponse(3);
+      expect((await bridge.waitForResponse(3)).error).toMatchObject({
+        message: "Claude SDK closed before task cleanup was confirmed",
+      });
+      bridge.sendRequest(4, "thread/stop", {
+        threadId,
+        providerThreadId,
+        intent: "interrupt",
+        activeTurnId: null,
+      });
+      expect((await bridge.waitForResponse(4)).error).toMatchObject({
+        message: "Claude SDK closed before task cleanup was confirmed",
+      });
     } finally {
       bridge.restore();
     }

@@ -45,6 +45,7 @@ export const THREAD_LIFECYCLE: Record<
   idle: {
     "run.preparing": "starting",
     "run.started": "active",
+    "stop.requested": "stopping",
   },
   starting: {
     "run.started": "active",

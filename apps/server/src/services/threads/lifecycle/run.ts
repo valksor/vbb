@@ -62,6 +62,7 @@ const POST_COMMIT_EFFECT_KINDS: ReadonlySet<ThreadLifecycleEffect["kind"]> =
     "abort-plugin-tool-calls",
     "archive-provider-session",
     "clear-provision-schedule",
+    "close-failed-terminals",
     "drain-queue",
     "end-pending-interactions",
     "notify-parent",
@@ -114,6 +115,8 @@ export function pendingInteractionStopReason(
       return "Connection to host was lost while awaiting user interaction";
     case "provider-turn-idle":
       return "Thread stopped after the provider stopped sending progress";
+    case "provider-error":
+      return "Thread stopped after a provider error";
   }
 }
 
@@ -134,6 +137,23 @@ function applyTransactionEffect(
   appended: Set<ThreadEventType>,
 ): void {
   switch (effect.kind) {
+    case "append-turn-failed": {
+      const providerThreadId = getLastProviderThreadId(deps, thread.id);
+      appendThreadEventInTransaction(deps.db, {
+        threadId: thread.id,
+        environmentId: thread.environmentId,
+        providerThreadId,
+        type: "turn/completed",
+        scope: turnScope(effect.turnId),
+        data: {
+          providerThreadId,
+          status: "failed",
+          ...(effect.providerCheckpointId !== null ? { providerCheckpointId: effect.providerCheckpointId } : {}),
+        },
+      });
+      appended.add("turn/completed");
+      return;
+    }
     case "append-turn-interrupted": {
       const providerThreadId = getLastProviderThreadId(deps, thread.id);
       appendThreadEventInTransaction(deps.db, {

@@ -1488,6 +1488,51 @@ async function postProviderEvents(
 }
 
 describe("unconfirmed steers", () => {
+  it("requests cleanup for a failed completion in the same batch as its start", async () => {
+    await withTestHarness(async (harness) => {
+      const { sessionId, thread } = seedProviderThreadFixture({
+        harness,
+        status: "active",
+        value: 109,
+      });
+      const providerThreadId = "provider-send-dispatch-109";
+      const scope = turnScope("turn-same-batch-failed");
+      await postProviderEvents(harness, sessionId, [
+        { type: "turn/started", threadId: thread.id, providerThreadId, scope },
+        {
+          type: "turn/completed",
+          threadId: thread.id,
+          providerThreadId,
+          scope,
+          status: "failed",
+          providerCheckpointId: "native-checkpoint",
+        },
+      ]);
+
+      expect(getThread(harness.db, thread.id)?.status).toBe("stopping");
+      const stop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      expect(
+        listQueuedThreadCommands(harness, "thread.stop", thread.id),
+      ).toHaveLength(1);
+      await reportQueuedCommandSuccess(harness, stop, {
+        providerCheckpointId: "stop-checkpoint",
+      });
+      expect(getThread(harness.db, thread.id)?.status).toBe("error");
+      const completions = listEvents(harness.db, { threadId: thread.id }).filter(
+        (event) => event.type === "turn/completed",
+      );
+      expect(completions).toHaveLength(1);
+      expect(JSON.parse(completions[0]?.data ?? "{}")).toMatchObject({
+        status: "failed",
+        providerCheckpointId: "native-checkpoint",
+      });
+    });
+  });
+
   async function steerIntoActiveTurn(harness: TestAppHarness, value: number) {
     const fixture = seedProviderThreadFixture({
       harness,
@@ -1730,6 +1775,15 @@ describe("unconfirmed turn starts", () => {
             .filter((event) => event.type === "system/error")
             .map((event) => JSON.parse(event.data).code),
         ).toEqual([code]);
+        expect(getThread(harness.db, thread.id)?.status).toBe("stopping");
+        const stop = await waitForQueuedCommand(
+          harness,
+          ({ command }) =>
+            command.type === "thread.stop" && command.threadId === thread.id,
+        );
+        await reportQueuedCommandSuccess(harness, stop, {
+          providerCheckpointId: null,
+        });
         expect(getThread(harness.db, thread.id)?.status).toBe("error");
       });
     },
@@ -2608,6 +2662,16 @@ describe("competing turn refusals", () => {
         errorMessage: "Provider rejected the turn",
       });
 
+      expect(getThread(harness.db, fixture.thread.id)?.status).toBe("stopping");
+      const stop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" &&
+          command.threadId === fixture.thread.id,
+      );
+      await reportQueuedCommandSuccess(harness, stop, {
+        providerCheckpointId: null,
+      });
       expect(getThread(harness.db, fixture.thread.id)?.status).toBe("error");
     });
   });
@@ -3267,8 +3331,17 @@ describe("a turn request in flight when a turn ends", () => {
       });
 
       await vi.waitFor(() => {
-        expect(getThread(harness.db, threadId)?.status).toBe("error");
+        expect(getThread(harness.db, threadId)?.status).toBe("stopping");
       });
+      const stop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === threadId,
+      );
+      await reportQueuedCommandSuccess(harness, stop, {
+        providerCheckpointId: null,
+      });
+      expect(getThread(harness.db, threadId)?.status).toBe("error");
       expect(deliveryOutcomes(harness, threadId)).toEqual([
         {
           input: textInput("start A"),

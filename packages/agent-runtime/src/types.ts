@@ -48,6 +48,7 @@ export interface AgentRuntimeProcessExitThreadState {
 }
 
 export interface AgentRuntimeProcessExitInfo {
+  cleanup?: Promise<void>;
   providerId: string;
   threads: AgentRuntimeProcessExitThreadState[];
   code: number | null;

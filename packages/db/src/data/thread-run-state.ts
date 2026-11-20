@@ -99,6 +99,7 @@ export type WriteThreadLifecycleStateResult =
 function statusChangeNeedsAttention(args: {
   from: ThreadStatus;
   parentThreadId: string | null;
+  providerErrorStop: boolean;
   to: ThreadStatus;
 }): boolean {
   if (args.from === "active" && args.to === "idle") {
@@ -107,7 +108,8 @@ function statusChangeNeedsAttention(args: {
   if (args.to !== "error") {
     return false;
   }
-  return args.from === "active" || args.from === "starting";
+  return args.from === "active" || args.from === "starting" ||
+    (args.from === "stopping" && args.providerErrorStop);
 }
 
 function sameRequests(
@@ -170,6 +172,7 @@ export function writeThreadLifecycleStateInTransaction(
       statusChangeNeedsAttention({
         from: current.status,
         parentThreadId: current.parentThreadId,
+        providerErrorStop: args.previous.stop?.reason === "provider-error",
         to: args.next.status,
       })
     ) {

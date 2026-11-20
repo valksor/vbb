@@ -323,6 +323,7 @@ export class RuntimeManager {
     Map<string, Set<Promise<void>>>
   >();
   private readonly threadControlTails = new Map<string, Promise<void>>();
+  private readonly providerExitCleanups = new Map<string, Promise<void>>();
   private providerMaintenanceSlot: ProviderMaintenanceRuntimeSlot | null = null;
   private readonly retiredProviderMaintenanceSlots =
     new Set<ProviderMaintenanceRuntimeSlot>();
@@ -485,6 +486,33 @@ export class RuntimeManager {
     if (binding) this.options.mcpSessionManager?.cancelRuntimeBinding(binding);
   }
 
+  async waitForProviderExitCleanup(threadId: string): Promise<void> {
+    await this.providerExitCleanups.get(threadId);
+  }
+
+  async stopThread(entry: RuntimeEntry, threadId: string) {
+    try {
+      return await entry.runtime.stopThread({ threadId });
+    } catch (error) {
+      if (!entry.runtime.hasThread(threadId)) {
+        const previous = this.providerExitCleanups.get(threadId);
+        const failure = previous
+          ? previous.then(
+              () => {
+                throw error;
+              },
+              () => {
+                throw error;
+              },
+            )
+          : Promise.reject(error);
+        this.providerExitCleanups.set(threadId, failure);
+        void failure.catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+
   async releaseMcpSession(
     entry: RuntimeEntry,
     threadId: string,
@@ -566,9 +594,7 @@ export class RuntimeManager {
     );
 
     const stopResults = await Promise.all(
-      releasedEntries.map((entry) =>
-        entry.runtime.stopThread({ threadId: args.threadId }),
-      ),
+      releasedEntries.map((entry) => this.stopThread(entry, args.threadId)),
     );
     await Promise.all(
       releasedEntries.map((entry) =>
@@ -1298,16 +1324,14 @@ export class RuntimeManager {
 
     for (const thread of info.threads) {
       if (thread.activeTurnId === null) {
-        if (thread.pendingTurnStart) {
-          events.push({
-            type: "system/error",
-            threadId: thread.threadId,
-            scope: threadScope(),
-            code: "provider_process_exited",
-            message,
-            ...(detail ? { detail } : {}),
-          });
-        }
+        events.push({
+          type: "system/error",
+          threadId: thread.threadId,
+          scope: threadScope(),
+          code: "provider_process_exited",
+          message,
+          ...(detail ? { detail } : {}),
+        });
         continue;
       }
 
@@ -1334,6 +1358,63 @@ export class RuntimeManager {
     }
 
     return events;
+  }
+
+  private handleUnexpectedProviderExit(
+    environmentId: string,
+    runtime: AgentRuntime | null,
+    entry: RuntimeEntry | null,
+    info: AgentRuntimeProcessExitInfo,
+  ): void {
+    for (const thread of info.threads) {
+      const previous = this.providerExitCleanups.get(thread.threadId);
+      const mcpCleanup = entry
+        ? this.disposeExitedMcpSession(
+            entry,
+            thread.threadId,
+            thread.providerThreadId,
+          )
+        : Promise.resolve();
+      const cleanup = Promise.allSettled([
+        previous,
+        info.cleanup,
+        mcpCleanup,
+      ]).then((results) => {
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure?.status === "rejected") throw failure.reason;
+      });
+      this.providerExitCleanups.set(thread.threadId, cleanup);
+      void cleanup.then(
+        () => {
+          if (this.providerExitCleanups.get(thread.threadId) === cleanup) {
+            this.providerExitCleanups.delete(thread.threadId);
+          }
+        },
+        () => undefined,
+      );
+    }
+    for (const event of this.buildUnexpectedProviderExitEvents(info)) {
+      const captured = info.threads.find(
+        (thread) => thread.threadId === event.threadId,
+      );
+      const currentSession = runtime?.getProviderSession(event.threadId);
+      if (
+        currentSession &&
+        (currentSession.providerId !== info.providerId ||
+          currentSession.providerThreadId !== captured?.providerThreadId)
+      ) {
+        continue;
+      }
+      this.options.onEvent?.({ environmentId, event });
+    }
+    const current = this.entries.get(environmentId);
+    if (
+      runtime &&
+      current?.runtime === runtime &&
+      runtime.listRunningProviders().length === 0
+    ) {
+      this.entries.delete(environmentId);
+    }
   }
 
   private async createProviderMaintenanceRuntime(
@@ -1459,29 +1540,12 @@ export class RuntimeManager {
       },
       onProcessExit: (info) => {
         if (!info.expected) {
-          for (const event of this.buildUnexpectedProviderExitEvents(info)) {
-            this.options.onEvent?.({
-              environmentId: args.environmentId,
-              event,
-            });
-          }
-        }
-        const current = this.entries.get(args.environmentId);
-        if (
-          !info.expected &&
-          current?.runtime === runtime &&
-          runtime.listRunningProviders().length === 0
-        ) {
-          this.entries.delete(args.environmentId);
-        }
-        if (!info.expected && entry) {
-          for (const thread of info.threads) {
-            void this.disposeExitedMcpSession(
-              entry,
-              thread.threadId,
-              thread.providerThreadId,
-            ).catch(() => undefined);
-          }
+          this.handleUnexpectedProviderExit(
+            args.environmentId,
+            runtime,
+            entry,
+            info,
+          );
         }
         this.options.onProcessExit?.(info);
       },

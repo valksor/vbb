@@ -78,7 +78,7 @@ export type ThreadLifecycleInput =
       };
       now: number;
     }
-  | { type: "request.answered"; requestId: string; answer: TurnRequestAnswer }
+  | { type: "request.answered"; requestId: string; answer: TurnRequestAnswer; now: number }
   | { type: "request.accepted"; requestId: string }
   | {
       type: "turn.started";
@@ -87,7 +87,7 @@ export type ThreadLifecycleInput =
       now: number;
     }
   | { type: "turn.completed"; turnId: string; status: HeldTurnCompletionStatus }
-  | { type: "provider.failed"; unstartedRequestId: string | null }
+  | { type: "provider.failed"; unstartedRequestId: string | null; now: number }
   | {
       type: "stop.requested";
       reason: SystemThreadInterruptedReason;
@@ -129,6 +129,8 @@ export type ParentNotice =
     };
 
 export type ThreadLifecycleEffect =
+  | { kind: "append-turn-failed"; turnId: string; providerCheckpointId: string | null }
+  | { kind: "close-failed-terminals" }
   | {
       kind: "append-turn-interrupted";
       turnId: string;
@@ -353,6 +355,8 @@ function interruptionFailureMessage(
         detail:
           "Provider stopped sending progress while the thread was running",
       };
+    case "provider-error":
+      return null;
   }
 }
 
@@ -414,6 +418,15 @@ function settleStopped(
 ): void {
   const { state } = draft;
   const recorded = draft.stop !== null;
+  if (args.reason === "provider-error") {
+    if (state.activeTurnId !== null) {
+      draft.effect({ kind: "append-turn-failed", turnId: state.activeTurnId, providerCheckpointId: args.providerCheckpointId });
+    }
+    draft.move("run.failed");
+    draft.heldCompletion = null;
+    rejectUnconfirmed(draft, ["steer", "new-turn", "thread-start"]);
+    return;
+  }
   if (draft.status === "active" || draft.status === "stopping") {
     if (state.activeTurnId !== null) {
       draft.effect({
@@ -542,6 +555,27 @@ function sendStopUnlessInFlight(draft: Draft, now: number): void {
   }
 }
 
+function requestProviderFailureStop(draft: Draft, now: number): void {
+  requestStop(draft, { now, reason: "provider-error" });
+  draft.effect({
+    kind: "end-pending-interactions",
+    reason: "provider-error",
+    sparingDetachedForms: true,
+  });
+  draft.effect({
+    kind: "abort-plugin-tool-calls",
+    reason: "thread-stopped",
+    sparingDetachedForms: true,
+  });
+  draft.effect({ kind: "close-failed-terminals" });
+  sendStopUnlessInFlight(draft, now);
+  draft.heldCompletion = null;
+  draft.effect({
+    kind: "notify-parent",
+    notice: { turnStatus: "failed", failureContext: null, turnId: null },
+  });
+}
+
 function acceptThreadStart(
   draft: Draft,
   request: ThreadTurnRequestState,
@@ -626,11 +660,11 @@ function answerRequest(
         expectedTurnCompleted: true,
         message: "The turn this steer targeted already ended",
         scopeTurnId: null,
-      });
+      }, input.now);
       releaseHeld(draft);
       return;
     case "refused":
-      refuseRequest(draft, request, answer);
+      refuseRequest(draft, request, answer, input.now);
       releaseHeld(draft);
       return;
   }
@@ -640,6 +674,7 @@ function refuseRequest(
   draft: Draft,
   request: ThreadTurnRequestState,
   answer: Extract<TurnRequestAnswer, { kind: "refused" }>,
+  now: number,
 ): void {
   draft.remove(request.requestId);
   if (draft.state.deleted) return;
@@ -667,6 +702,13 @@ function refuseRequest(
     detail: answer.message,
     turnId: answer.scopeTurnId,
   });
+  if (
+    answer.code !== COMPETING_TURN_ERROR_CODE &&
+    (draft.status === "active" || draft.status === "starting")
+  ) {
+    requestProviderFailureStop(draft, now);
+    return;
+  }
   draft.move("run.failed");
   draft.heldCompletion = null;
   draft.effect({
@@ -680,6 +722,7 @@ function reportDaemon(
   input: Extract<ThreadLifecycleInput, { type: "daemon.reported" }>,
 ): void {
   const { state } = draft;
+  if (draft.stop?.reason === "provider-error" && !input.running) return;
   if (state.archived) {
     if (input.running) {
       requestStop(draft, { now: input.now, reason: "manual-stop" });
@@ -884,6 +927,10 @@ export function transitionThreadLifecycle(
       break;
     }
     case "request.answered":
+      if (draft.stop?.reason === "provider-error") {
+        draft.remove(input.requestId);
+        break;
+      }
       answerRequest(draft, input);
       break;
     case "request.accepted": {
@@ -915,6 +962,7 @@ export function transitionThreadLifecycle(
       }
       break;
     case "turn.completed": {
+      if (draft.stop?.reason === "provider-error") break;
       rejectUnconfirmed(draft, ["steer"]);
       const completion = { turnId: input.turnId, status: input.status };
       if (draft.awaitingAnswers()) {
@@ -932,6 +980,7 @@ export function transitionThreadLifecycle(
       break;
     }
     case "provider.failed":
+      if (draft.stop !== null || draft.status === "error") break;
       if (input.unstartedRequestId !== null) {
         const unstarted = draft.find(input.unstartedRequestId);
         draft.remove(input.unstartedRequestId);
@@ -945,12 +994,8 @@ export function transitionThreadLifecycle(
           draft.effect({ kind: "clear-provision-schedule" });
         }
       }
-      if (draft.move("run.failed")) {
-        draft.heldCompletion = null;
-        draft.effect({
-          kind: "notify-parent",
-          notice: { turnStatus: "failed", failureContext: null, turnId: null },
-        });
+      if (draft.status === "active" || draft.status === "starting" || draft.status === "idle") {
+        requestProviderFailureStop(draft, input.now);
       }
       break;
     case "stop.requested":
@@ -970,6 +1015,7 @@ export function transitionThreadLifecycle(
       }
       break;
     case "stop.answered":
+      if (draft.stop?.reason === "provider-error" && draft.stop.ackedAt !== null) break;
       if (
         draft.stop === null &&
         (draft.status === "active" || draft.status === "starting")
@@ -978,6 +1024,10 @@ export function transitionThreadLifecycle(
       }
       switch (input.answer.kind) {
         case "retained":
+          if (draft.stop?.reason === "provider-error") {
+            draft.stop = { ...draft.stop, sentAt: null };
+            break;
+          }
           draft.stop = null;
           if (draft.status === "idle" || draft.status === "error") {
             draft.move("run.started");
@@ -986,6 +1036,10 @@ export function transitionThreadLifecycle(
         case "stopped":
         case "gone":
         case "unreachable": {
+          if (input.answer.kind === "unreachable" && draft.stop?.reason === "provider-error") {
+            draft.stop = { ...draft.stop, sentAt: null };
+            break;
+          }
           const reason = draft.stop?.reason ?? "manual-stop";
           draft.effect({ kind: "settle-background-tasks" });
           settleStopped(draft, {

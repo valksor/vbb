@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,11 +11,13 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import type { JsonValue } from "@get-bb/plugin-sdk/provider-bridge";
 
-const { forkClaudeSessionMock, queryMock, contextQueryMock } = vi.hoisted(() => ({
-  forkClaudeSessionMock: vi.fn(),
-  queryMock: vi.fn(),
-  contextQueryMock: vi.fn(),
-}));
+const { forkClaudeSessionMock, queryMock, contextQueryMock } = vi.hoisted(
+  () => ({
+    forkClaudeSessionMock: vi.fn(),
+    queryMock: vi.fn(),
+    contextQueryMock: vi.fn(),
+  }),
+);
 
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
   query: (args: {
@@ -87,6 +91,7 @@ interface ControlledClaudeQuery {
   finish(): void;
   initializationResult: ReturnType<typeof vi.fn>;
   interrupt: ReturnType<typeof vi.fn>;
+  stopTask: ReturnType<typeof vi.fn>;
   setModel: ReturnType<typeof vi.fn>;
   setPermissionMode: ReturnType<typeof vi.fn>;
   supportedCommands: ReturnType<typeof vi.fn>;
@@ -227,6 +232,7 @@ function createControlledClaudeQuery(): ControlledClaudeQuery {
     getContextUsage: vi.fn().mockResolvedValue(null),
     initializationResult: vi.fn(),
     interrupt: vi.fn().mockResolvedValue(undefined),
+    stopTask: vi.fn().mockResolvedValue(undefined),
     setModel: vi.fn().mockResolvedValue(undefined),
     setPermissionMode: vi.fn().mockResolvedValue(undefined),
     supportedCommands: vi.fn().mockResolvedValue([]),
@@ -368,6 +374,279 @@ describe("bridge", () => {
     vi.useRealTimers();
     for (const tempDir of tempDirs.splice(0)) {
       rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("stops a live background child after a provider failure", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const query = createControlledClaudeQuery();
+    queryMock.mockReturnValue(query);
+    const child = spawn(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1000)"],
+      {
+        stdio: "ignore",
+      },
+    );
+    const exited = once(child, "exit");
+    const threadId = "thread-failed-background";
+    const toolUseId = "000000000093";
+    try {
+      await once(child, "spawn");
+      query.stopTask.mockImplementation(async (taskId: string) => {
+        if (taskId !== "bchild") throw new Error("Unexpected task ID");
+        child.kill();
+        await exited;
+        query.emit({
+          type: "system",
+          subtype: "task_notification",
+          task_id: taskId,
+          tool_use_id: toolUseId,
+          status: "stopped",
+          output_file: "",
+          summary: "stopped",
+          uuid: "00000000-0000-4000-8000-000000000095",
+          session_id: "session-1",
+        });
+      });
+      query.interrupt.mockImplementation(async () => query.finish());
+      await startBridgeThread({ bridge, threadId });
+      bridge.sendRequest(
+        2,
+        "turn/start",
+        canonicalTurnParams({
+          threadId,
+          input: [{ type: "text", text: "run" }],
+        }),
+      );
+      await readNextPrompt(getLatestQueryCall());
+      await bridge.waitForResponse(2);
+      query.emit(
+        createAssistantToolUseMessage({
+          parentToolUseId: null,
+          toolInput: { command: "long-running child", run_in_background: true },
+          toolName: "Bash",
+          toolUseId,
+        }),
+      );
+      query.emit({
+        type: "system",
+        subtype: "task_started",
+        task_id: "bchild",
+        tool_use_id: toolUseId,
+        description: "Child",
+        task_type: "local_bash",
+        is_backgrounded: true,
+        uuid: "00000000-0000-4000-8000-000000000094",
+        session_id: "session-1",
+      });
+      query.emit({
+        type: "result",
+        subtype: "error_during_execution",
+        duration_ms: 0,
+        duration_api_ms: 0,
+        is_error: true,
+        num_turns: 0,
+        stop_reason: null,
+        total_cost_usd: 0,
+        usage: createResultUsage(),
+        modelUsage: {},
+        permission_denials: [],
+        errors: ["provider failure"],
+        uuid: "00000000-0000-4000-8000-000000000096",
+        session_id: "session-1",
+      });
+      await bridge.flushWork();
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      bridge.sendRequest(3, "thread/stop", {
+        threadId,
+        providerThreadId: threadId,
+        intent: "interrupt",
+        activeTurnId: null,
+      });
+      await bridge.waitForResponse(3);
+      await vi.waitFor(() => expect(child.signalCode).toBe("SIGTERM"));
+      expect(
+        assembleCapturedThreadEvents(bridge.messages, "claude-code").flatMap(
+          (event) =>
+            event.type === "item/backgroundTask/completed" ? [event.item] : [],
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          familyId: "bchild",
+          taskStatus: "stopped",
+          summary: "stopped",
+        }),
+      ]);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null)
+        child.kill("SIGKILL");
+      await exited;
+      query.finish();
+      bridge.restore();
+    }
+  });
+
+  it("ignores stale task events after an ID is reused", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const query = createControlledClaudeQuery();
+    queryMock.mockReturnValue(query);
+    const threadId = "thread-reused-task";
+    const base = {
+      type: "system" as const,
+      task_id: "breused",
+      session_id: "session-1",
+      uuid: "00000000-0000-4000-8000-000000000098" as const,
+    };
+    try {
+      await startBridgeThread({ bridge, threadId });
+      query.emit({
+        ...base,
+        subtype: "task_started" as const,
+        run_id: "01",
+        description: "first",
+        task_type: "local_bash",
+      });
+      query.emit({
+        ...base,
+        subtype: "task_notification" as const,
+        run_id: "01",
+        status: "completed" as const,
+        output_file: "",
+        summary: "first done",
+      });
+      query.emit({
+        ...base,
+        subtype: "task_started" as const,
+        run_id: "02",
+        description: "second",
+        task_type: "local_bash",
+      });
+      query.emit({
+        ...base,
+        subtype: "task_notification" as const,
+        run_id: "01",
+        status: "completed" as const,
+        output_file: "",
+        summary: "late",
+      });
+      query.emit({
+        ...base,
+        subtype: "task_progress" as const,
+        run_id: "02",
+        description: "second",
+        usage: { total_tokens: 0, tool_uses: 0, duration_ms: 0 },
+      });
+      query.emit({
+        ...base,
+        task_id: "bdone",
+        subtype: "task_started" as const,
+        run_id: "01",
+        description: "finished",
+        task_type: "local_agent",
+      });
+      query.emit({
+        ...base,
+        task_id: "bdone",
+        subtype: "task_notification" as const,
+        run_id: "01",
+        status: "completed" as const,
+        output_file: "",
+        summary: "finished",
+      });
+      query.emit({
+        ...base,
+        task_id: "bdone",
+        subtype: "task_progress" as const,
+        run_id: "01",
+        description: "late progress",
+        usage: { total_tokens: 0, tool_uses: 0, duration_ms: 0 },
+      });
+      await bridge.flushWork();
+      query.stopTask.mockImplementation(async () => {
+        query.emit({
+          ...base,
+          subtype: "task_updated" as const,
+          run_id: "02",
+          patch: { status: "completed" as const },
+        });
+        query.emit({
+          ...base,
+          subtype: "task_notification" as const,
+          run_id: "02",
+          status: "completed" as const,
+          output_file: "",
+          summary: "second done",
+        });
+      });
+      query.interrupt.mockImplementation(async () => query.finish());
+      bridge.sendRequest(2, "thread/stop", {
+        threadId,
+        providerThreadId: threadId,
+        intent: "interrupt",
+        activeTurnId: null,
+      });
+      expect((await bridge.waitForResponse(2)).error).toBeUndefined();
+      expect(query.stopTask).toHaveBeenCalledExactlyOnceWith("breused");
+      expect(
+        assembleCapturedThreadEvents(bridge.messages, "claude-code").flatMap(
+          (event) =>
+            event.type === "item/backgroundTask/completed"
+              ? [event.item.summary]
+              : [],
+        ),
+      ).toEqual(["first done", "finished", "second done"]);
+      expect(
+        assembleCapturedThreadEvents(bridge.messages, "claude-code").some(
+          (event) =>
+            event.type === "item/backgroundTask/progress" &&
+            event.item.familyId === "breused" &&
+            event.item.taskStatus === "completed",
+        ),
+      ).toBe(true);
+    } finally {
+      query.finish();
+      bridge.restore();
+    }
+  });
+
+  it("keeps an unconfirmed task stop failed on retry", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const query = createControlledClaudeQuery();
+    queryMock.mockReturnValue(query);
+    query.stopTask.mockRejectedValue(new Error("transport closed"));
+    const threadId = "thread-unconfirmed-task";
+    try {
+      await startBridgeThread({ bridge, threadId });
+      query.emit({
+        type: "system",
+        subtype: "task_started",
+        task_id: "bagent",
+        description: "Agent",
+        task_type: "local_agent",
+        uuid: "00000000-0000-4000-8000-000000000097",
+        session_id: "session-1",
+      });
+      await bridge.flushWork();
+      const params = {
+        threadId,
+        providerThreadId: threadId,
+        intent: "interrupt",
+        activeTurnId: null,
+      };
+      bridge.sendRequest(2, "thread/stop", params);
+      expect((await bridge.waitForResponse(2)).error).toMatchObject({
+        message: "Claude SDK closed before task cleanup was confirmed",
+      });
+      bridge.sendRequest(3, "thread/stop", params);
+      expect((await bridge.waitForResponse(3)).error).toMatchObject({
+        message: "Claude SDK closed before task cleanup was confirmed",
+      });
+      expect(query.stopTask).toHaveBeenCalledWith("bagent");
+    } finally {
+      query.finish();
+      bridge.restore();
     }
   });
 

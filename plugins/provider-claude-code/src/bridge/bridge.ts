@@ -453,6 +453,7 @@ const { send, sendResult, sendError } = createBridgeIo<
 
 const threadAttachments = new Map<string, ThreadAttachment>();
 const closingSessions = new Map<string, Promise<void>>();
+const unconfirmedSessionStops = new Set<string>();
 const toolCallTracker = createPendingToolCallTracker({ sendToolCall: send });
 const { forwardToolCall, handleToolCallResponse } = toolCallTracker;
 
@@ -695,6 +696,9 @@ async function closeThreadSession(args: {
   message: string;
   threadId: string;
 }): Promise<void> {
+  if (unconfirmedSessionStops.has(args.threadId)) {
+    throw new Error("Claude SDK closed before task cleanup was confirmed");
+  }
   const existingClose = closingSessions.get(args.threadId);
   if (existingClose) {
     return existingClose;
@@ -717,10 +721,16 @@ async function closeThreadSession(args: {
         await closeClaudeThreadSession(threadSession, args.graceful !== false);
       }
     })
-    .finally(() => {
+    .then(() => {
       if (threadAttachments.get(args.threadId) === attachment) {
         threadAttachments.delete(args.threadId);
       }
+    })
+    .catch((error: unknown) => {
+      unconfirmedSessionStops.add(args.threadId);
+      throw error;
+    })
+    .finally(() => {
       closingSessions.delete(args.threadId);
     });
   closingSessions.set(args.threadId, closePromise);
@@ -1654,6 +1664,33 @@ function createOnSdkMessage(
 ): (message: SDKMessage) => void {
   let sessionAnnounced = false;
   return (message: SDKMessage) => {
+    const closingSession = threadAttachments.get(
+      args.threadIdRef.current,
+    )?.residentSession;
+    if (
+      closingSession?.closing &&
+      closingSession.sessionSerial === args.sessionSerial
+    ) {
+      if (
+        message.type === "system" &&
+        (message.subtype === "task_notification" ||
+          (message.subtype === "task_updated" &&
+            (message.patch.status === "completed" ||
+              message.patch.status === "failed" ||
+              message.patch.status === "killed")))
+      ) {
+        emitForSession(
+          closingSession,
+          args.threadIdRef.current,
+          "sdk/message",
+          {
+            threadId: args.threadIdRef.current,
+            message,
+          },
+        );
+      }
+      return;
+    }
     const threadSession = getCurrentThreadSession({
       sessionSerial: args.sessionSerial,
       threadId: args.threadIdRef.current,
@@ -1790,12 +1827,6 @@ function createOnSdkDone(
     if (!threadSession) return;
 
     threadSession.streamEnded = true;
-    sendThreadDeltas(
-      args.threadIdRef.current,
-      threadSession.translator.buildBackgroundTaskSettlementDeltas(
-        args.threadIdRef.current,
-      ),
-    );
     resolvePendingSessionWork(
       threadSession,
       "Claude SDK stream ended before pending work completed",
@@ -2867,14 +2898,10 @@ async function handleThreadStop(
   params: ThreadStopParams,
 ): Promise<void> {
   const threadSession = threadAttachments.get(params.threadId)?.residentSession;
-  if (
-    params.intent === "interrupt" &&
-    threadSession != null &&
-    !threadSession.closing
-  ) {
+  if (params.intent === "interrupt" && threadSession && !threadSession.closing) {
     sendThreadDeltas(
       params.threadId,
-      threadSession.translator.buildSessionSettlementDeltas(params.threadId),
+      threadSession.translator.buildSessionSettlementDeltas(params.threadId, false),
     );
   }
   sendResult(id, await closeThreadForStop(params.threadId));

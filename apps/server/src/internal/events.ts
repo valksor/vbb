@@ -6,6 +6,8 @@ import {
   findLastCompletedRootStoredTurn,
   findLatestUnresolvedClientTurnRequestIdAfterSequence,
   getLatestStoredThreadProvisioningStatus,
+  findLastRootStoredTurnStarted,
+  getLastStoredProviderThreadId,
   getThread,
   getLatestThreadSequence,
   hasRootStoredTurnStarted,
@@ -327,6 +329,55 @@ function notifyInsertedEventThreads(
   }
 }
 
+async function applyProviderFailureEvent(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  entry: HostDaemonEventEnvelope,
+  followUps: TurnEndFollowUp[],
+): Promise<boolean> {
+  const event = entry.event;
+  const failedCompletion =
+    event.type === "turn/completed" && event.status === "failed";
+  const providerError = event.type === "provider/error";
+  const systemError =
+    event.type === "system/error" &&
+    (event.code === "provider_process_exited" ||
+      event.code === "provider_turn_start_failed");
+  if (!failedCompletion && !providerError && !systemError) return false;
+  if (getThread(deps.db, entry.threadId) === null) return true;
+  if (event.scope.kind === "turn") {
+    const turnId = event.scope.turnId;
+    const latest = findLastRootStoredTurnStarted(deps.db, {
+      threadId: entry.threadId,
+    });
+    if (
+      latest?.turnId !== turnId ||
+      !hasRootStoredTurnStarted(deps.db, { threadId: entry.threadId, turnId })
+    )
+      return true;
+  }
+  if (event.type === "provider/error") {
+    const providerThreadId = getLastStoredProviderThreadId(
+      deps.db,
+      entry.threadId,
+    );
+    if (
+      providerThreadId !== null &&
+      providerThreadId !== event.providerThreadId
+    )
+      return true;
+  }
+  const outcome = runThreadLifecycleTransaction(deps, entry.threadId, {
+    type: "provider.failed",
+    unstartedRequestId:
+      event.scope.kind === "thread"
+        ? findUnstartedTurnRequestId(deps, entry.threadId)
+        : null,
+    now: Date.now(),
+  });
+  await finishLifecycleFromEvents(deps, outcome, followUps);
+  return true;
+}
+
 async function applyEventEffects(
   deps: LoggedPendingInteractionWorkSessionDeps,
   events: HostDaemonEventEnvelope[],
@@ -336,6 +387,7 @@ async function applyEventEffects(
   for (const entry of events) {
     try {
       const event = entry.event;
+      if (await applyProviderFailureEvent(deps, entry, followUps)) continue;
       if (event.type === "turn/started") {
         if (!isRootTurnStartedEvent(event)) {
           continue;
@@ -467,32 +519,6 @@ async function applyEventEffects(
         continue;
       }
 
-      if (
-        event.type === "system/error" &&
-        (event.code === "provider_process_exited" ||
-          event.code === "provider_turn_start_failed")
-      ) {
-        if (getThread(deps.db, entry.threadId) === null) {
-          continue;
-        }
-        if (event.code === "provider_process_exited") {
-          deps.pendingInteractions.interruptPendingInteractionsForThreadIds({
-            threadIds: [entry.threadId],
-            reason:
-              "Provider process exited while awaiting user interaction; retry the thread to continue",
-            sparingDetachedForms: true,
-          });
-        }
-        const outcome = runThreadLifecycleTransaction(deps, entry.threadId, {
-          type: "provider.failed",
-          unstartedRequestId:
-            event.scope.kind === "thread"
-              ? findUnstartedTurnRequestId(deps, entry.threadId)
-              : null,
-        });
-        await finishLifecycleFromEvents(deps, outcome, followUps);
-        continue;
-      }
     } catch (error) {
       deps.logger.error(
         {
@@ -618,6 +644,13 @@ function listCompletedTurnKeysForStartedEvents(
 
 function shouldApplyEventEffect(args: ShouldApplyEventEffectArgs): boolean {
   const { entry } = args;
+
+  if (
+    entry.event.type === "provider/error" ||
+    entry.event.type === "system/error"
+  ) {
+    return args.insertedEventIndexLookup.has(args.index);
+  }
 
   if (entry.event.type === "turn/completed") {
     return args.insertedEventIndexLookup.has(args.index);

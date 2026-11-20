@@ -229,6 +229,51 @@ describe("daemon reports after a reconnect", () => {
 });
 
 describe("stops", () => {
+  it("keeps provider cleanup fenced until acknowledgement and then records the open turn", () => {
+    const failed = transitionThreadLifecycle(
+      state({ status: "active", activeTurnId: "turn-1" }),
+      { type: "provider.failed", unstartedRequestId: null, now: 1 },
+    );
+    expect(failed.next.status).toBe("stopping");
+    expect(kinds(failed.effects)).not.toContain("append-turn-failed");
+    const unreachable = transitionThreadLifecycle(
+      state({
+        status: "stopping",
+        activeTurnId: "turn-1",
+        stop: failed.next.stop,
+      }),
+      { type: "stop.answered", answer: { kind: "unreachable" }, now: 2 },
+    );
+    expect(unreachable.next.status).toBe("stopping");
+    const reconnected = transitionThreadLifecycle(
+      state({
+        status: "stopping",
+        activeTurnId: "turn-1",
+        stop: unreachable.next.stop,
+      }),
+      { type: "daemon.socket-opened", now: 3 },
+    );
+    expect(kinds(reconnected.effects)).toContain("send-stop");
+    const acknowledged = transitionThreadLifecycle(
+      state({
+        status: "stopping",
+        activeTurnId: "turn-1",
+        stop: reconnected.next.stop,
+      }),
+      {
+        type: "stop.answered",
+        answer: { kind: "stopped", providerCheckpointId: "checkpoint" },
+        now: 4,
+      },
+    );
+    expect(acknowledged.next.status).toBe("error");
+    expect(acknowledged.effects).toContainEqual({
+      kind: "append-turn-failed",
+      turnId: "turn-1",
+      providerCheckpointId: "checkpoint",
+    });
+  });
+
   it("keeps an unreachable stop owed and sends it when the socket opens", () => {
     const requested = transitionThreadLifecycle(
       state({ status: "active", activeTurnId: "turn-1" }),
@@ -412,7 +457,7 @@ describe("turn requests", () => {
         heldCompletion: held.next.heldCompletion,
       }),
       {
-        type: "request.answered",
+        type: "request.answered", now: 1,
         requestId: "req-1",
         answer: { kind: "accepted", threadStart: null },
       },
@@ -432,7 +477,7 @@ describe("turn requests", () => {
         heldCompletion: { status: "completed", turnId: "turn-1" },
       }),
       {
-        type: "request.answered",
+        type: "request.answered", now: 1,
         requestId: "req-1",
         answer: { kind: "accepted", threadStart: null },
       },
@@ -493,7 +538,7 @@ describe("turn requests", () => {
         status: "active",
         requests: [request({ kind: "steer", phase: "sent" })],
       }),
-      { type: "request.answered", requestId: "req-1", answer: lost },
+      { type: "request.answered", now: 1, requestId: "req-1", answer: lost },
     );
     expect(transition.next.requests).toEqual([]);
     expect(rejections(transition.effects)).toEqual([
@@ -508,7 +553,7 @@ describe("turn requests", () => {
         activeTurnId: "turn-1",
         requests: [request({ kind: "steer", phase: "sent" })],
       }),
-      { type: "request.answered", requestId: "req-1", answer: lost },
+      { type: "request.answered", now: 1, requestId: "req-1", answer: lost },
     );
     expect(parked.next.requests).toEqual([
       request({ kind: "steer", phase: "unconfirmed" }),
@@ -534,7 +579,7 @@ describe("turn requests", () => {
         requests: [request({ kind: "new-turn", phase: "sent" })],
       }),
       {
-        type: "request.answered",
+        type: "request.answered", now: 1,
         requestId: "req-1",
         answer: { ...lost, joinsRunningTurn: true },
       },
@@ -551,7 +596,7 @@ describe("turn requests", () => {
         requests: [request({ kind: "new-turn", phase: "sent" })],
       }),
       {
-        type: "request.answered",
+        type: "request.answered", now: 1,
         requestId: "req-1",
         answer: { ...lost, joinsRunningTurn: true },
       },
@@ -573,7 +618,7 @@ describe("turn requests", () => {
           requests: [request({ kind: "thread-start", phase: "sent" })],
         }),
         {
-          type: "request.answered",
+          type: "request.answered", now: 1,
           requestId: "req-1",
           answer: { ...lost, startsTurn },
         },

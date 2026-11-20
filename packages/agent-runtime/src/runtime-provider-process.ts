@@ -319,6 +319,10 @@ export class RuntimeProviderProcessManager {
     }
 
     if (hasChildProcessExited(providerProcess.child)) {
+      await this.terminateProviderProcess({
+        providerProcess,
+        timeoutMs: args.timeoutMs,
+      });
       await providerProcess.exitFinalized;
       return;
     }
@@ -563,7 +567,7 @@ export class RuntimeProviderProcessManager {
       gracePeriodMs: args.timeoutMs ?? 5000,
     });
     if (result.treeTermination === "unverified") {
-      this.args.onStderr?.(
+      throw new Error(
         "Provider process exited, but descendant cleanup could not be confirmed",
       );
     }
@@ -603,10 +607,13 @@ export class RuntimeProviderProcessManager {
       args.providerProcess,
     );
     this.processes.delete(args.providerProcess.processKey);
-    if (!expected) {
-      void this.terminateProviderProcess({
-        providerProcess: args.providerProcess,
-      }).catch((error: Error) => {
+    const cleanup = !expected
+      ? this.terminateProviderProcess({
+          providerProcess: args.providerProcess,
+        })
+      : undefined;
+    if (cleanup) {
+      void cleanup.catch((error: Error) => {
         this.args.onStderr?.(
           `Provider process cleanup failed: ${error.message}`,
         );
@@ -637,6 +644,7 @@ export class RuntimeProviderProcessManager {
       expected,
       signal: args.signal,
       stderr: formatProviderStderr(args.providerProcess.stderrTail),
+      ...(cleanup ? { cleanup } : {}),
     });
   }
 

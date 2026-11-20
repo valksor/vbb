@@ -139,6 +139,8 @@ function threadInterruptedTitle(
       return "Stopped — host daemon restarted";
     case "provider-turn-idle":
       return "Stopped — provider turn stopped responding";
+    case "provider-error":
+      return "Provider stopped after an error";
     case "question-unanswered":
       return "Stopped — question unanswered, waiting for you";
     default:

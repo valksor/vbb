@@ -18,6 +18,12 @@ import {
 } from "@get-bb/plugin-sdk/provider-bridge";
 import type { ClaudePermissionMode } from "../interactive-contract.js";
 import {
+  claudeTaskNotificationMessageSchema,
+  claudeTaskProgressMessageSchema,
+  claudeTaskStartedMessageSchema,
+  claudeTaskUpdatedMessageSchema,
+} from "../schemas.js";
+import {
   acquireTokenFlagSettings,
   type TokenFlagSettingsLease,
 } from "./token-flag-settings.js";
@@ -94,6 +100,12 @@ interface AppendBoundedTextArgs {
 interface BuildSdkDoneErrorMessageArgs {
   error: unknown;
   stderrTail: string;
+}
+
+interface TrackedSdkTask {
+  runId: string | undefined;
+  active: boolean;
+  ambiguous: boolean;
 }
 
 const SDK_STDERR_TAIL_MAX_CHARS = 4_000;
@@ -178,6 +190,7 @@ export class SdkSession {
   private complete: (() => void) | null = null;
   private stderrTail = "";
   private tokenSettings: TokenFlagSettingsLease | undefined;
+  private readonly tasks = new Map<string, TrackedSdkTask>();
 
   constructor(
     private readonly options: SdkSessionOptions,
@@ -378,6 +391,10 @@ export class SdkSession {
     const query = this.query;
     if (!query) {
       this.resolveInputDone();
+      if (this.hasActiveTasks()) {
+        this.stop();
+        throw new Error("Claude SDK closed before task cleanup was confirmed");
+      }
       return;
     }
 
@@ -397,6 +414,9 @@ export class SdkSession {
       ]);
     } catch {
       this.stop();
+      if (this.hasActiveTasks()) {
+        throw new Error("Claude SDK closed before task cleanup was confirmed");
+      }
     } finally {
       if (timeout) {
         clearTimeout(timeout);
@@ -405,9 +425,86 @@ export class SdkSession {
   }
 
   private async interruptAndDrain(query: Query): Promise<void> {
+    const attempted = new Set<TrackedSdkTask>();
+    while (true) {
+      const tasks = [...this.tasks].filter(
+        ([, task]) => task.active && !attempted.has(task),
+      );
+      if (tasks.length === 0) break;
+      for (const [, task] of tasks) attempted.add(task);
+      const results = await Promise.allSettled(
+        tasks.map(([id]) => Promise.resolve().then(() => query.stopTask(id))),
+      );
+      if (results.some((result) => result.status === "rejected")) {
+        throw new Error("Claude SDK task cleanup failed");
+      }
+    }
     await query.interrupt();
     this.resolveInputDone();
     await this.completion;
+    if (this.hasActiveTasks()) {
+      throw new Error("Claude SDK closed before task cleanup was confirmed");
+    }
+  }
+
+  private hasActiveTasks(): boolean {
+    return [...this.tasks.values()].some((task) => task.active);
+  }
+
+  private trackTaskMessage(message: SDKMessage): boolean {
+    if (message.type !== "system") return true;
+    switch (message.subtype) {
+      case "task_started": {
+        const parsed = claudeTaskStartedMessageSchema.safeParse(message);
+        if (!parsed.success) return true;
+        const previous = this.tasks.get(message.task_id);
+        if (
+          previous &&
+          message.run_id &&
+          previous.runId &&
+          message.run_id <= previous.runId
+        )
+          return message.run_id === previous.runId && previous.active;
+        if (previous && previous.active && message.run_id === previous.runId)
+          return true;
+        this.tasks.set(message.task_id, {
+          runId: message.run_id,
+          active: true,
+          ambiguous: !!previous && (!previous.runId || !message.run_id),
+        });
+        return true;
+      }
+      case "task_progress":
+      case "task_notification":
+      case "task_updated": {
+        const parsed =
+          message.subtype === "task_progress"
+            ? claudeTaskProgressMessageSchema.safeParse(message)
+            : message.subtype === "task_notification"
+              ? claudeTaskNotificationMessageSchema.safeParse(message)
+              : claudeTaskUpdatedMessageSchema.safeParse(message);
+        if (!parsed.success) return true;
+        let task = this.tasks.get(message.task_id);
+        if (!task && message.subtype === "task_progress") {
+          task = { runId: message.run_id, active: true, ambiguous: false };
+          this.tasks.set(message.task_id, task);
+        }
+        if (!task) return true;
+        if (task.runId !== message.run_id || task.ambiguous) return false;
+        if (message.subtype === "task_progress") return task.active;
+        if (
+          message.subtype === "task_notification" ||
+          (message.subtype === "task_updated" &&
+            (message.patch.status === "completed" ||
+              message.patch.status === "failed" ||
+              message.patch.status === "killed"))
+        )
+          task.active = false;
+        return true;
+      }
+      default:
+        return true;
+    }
   }
 
   private createInputIterable(): AsyncIterable<SDKUserMessage> {
@@ -469,13 +566,18 @@ export class SdkSession {
     let sessionAnnounced = false;
     try {
       for await (const message of q) {
+        if (!this.trackTaskMessage(message)) continue;
         if (message.type === "system" && message.subtype === "init") {
           sessionAnnounced = true;
         }
         if (sessionAnnounced) this.captureSessionId(message);
         this.onMessage(message);
       }
-      this.onDone();
+      this.onDone(
+        this.hasActiveTasks()
+          ? new Error("Claude SDK closed before task cleanup was confirmed")
+          : undefined,
+      );
     } catch (error) {
       this.onDone(
         new Error(

@@ -125,20 +125,10 @@ async function stopThreadRuntime(
   command: RuntimeStopCommand,
   options: CommandDispatchOptions,
 ): Promise<HostDaemonCommandResult<"thread.stop">> {
-  const released =
-    await options.runtimeManager.releaseThreadFromOtherEnvironments({
-      activeTurn: "interrupt",
-      environmentId: command.environmentId,
-      threadId: command.threadId,
-    });
+  await options.runtimeManager.waitForProviderExitCleanup(command.threadId);
   const entry = await options.runtimeManager.getOrAwait(command.environmentId);
-  if (!entry) {
-    await options.eventSink.flush();
-    return { providerCheckpointId: released.providerCheckpointId };
-  }
-  let providerCheckpointId = released.providerCheckpointId;
-  if (entry.runtime.hasThread(command.threadId)) {
-    options.runtimeManager.cancelMcpSession(entry, command.threadId);
+  let providerCheckpointId: string | null = null;
+  if (entry?.runtime.hasThread(command.threadId)) {
     if (
       command.type === "thread.stop" &&
       command.intent === "release" &&
@@ -160,14 +150,26 @@ async function stopThreadRuntime(
       await options.eventSink.flush();
       return { providerCheckpointId, activeTurnRetained: true };
     }
-    const result = await entry.runtime.stopThread({
-      threadId: command.threadId,
-    });
-    providerCheckpointId = result.providerCheckpointId ?? providerCheckpointId;
-    if (command.type !== "thread.stop" || command.intent === "release") {
-      await options.runtimeManager.releaseMcpSession(entry, command.threadId);
+    if (entry.runtime.hasThread(command.threadId)) {
+      options.runtimeManager.cancelMcpSession(entry, command.threadId);
+      const result = await options.runtimeManager.stopThread(
+        entry,
+        command.threadId,
+      );
+      providerCheckpointId = result.providerCheckpointId;
+      if (command.type !== "thread.stop" || command.intent === "release") {
+        await options.runtimeManager.releaseMcpSession(entry, command.threadId);
+      }
     }
   }
+  const released =
+    await options.runtimeManager.releaseThreadFromOtherEnvironments({
+      activeTurn: "interrupt",
+      environmentId: command.environmentId,
+      threadId: command.threadId,
+    });
+  providerCheckpointId ??= released.providerCheckpointId;
+  await options.runtimeManager.waitForProviderExitCleanup(command.threadId);
   await options.eventSink.flush();
   return { providerCheckpointId };
 }

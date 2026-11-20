@@ -14,9 +14,11 @@ import {
   reconcileDaemonReportedThreads,
   requestThreadStorageDeletion,
   requestThreadStopForCurrentState,
+  settleThreadStopCommandResult,
   THREAD_STORAGE_DELETION_CONCURRENCY,
   stopThreadForCurrentState,
 } from "../../src/services/threads/thread-lifecycle.js";
+import { runThreadLifecycle } from "../../src/services/threads/lifecycle/finish.js";
 import { HostOnlineRpcTimeoutError } from "../../src/ws/hub.js";
 import { setPathPluginPreserver } from "../../src/services/plugins/path-plugin-preservation.js";
 import {
@@ -94,6 +96,80 @@ async function waitForStopRpcIdle(args: WaitForStopRpcIdleArgs): Promise<void> {
 }
 
 describe("thread stop dispatch", () => {
+  it("does not let an older stop acknowledgement settle a newer provider failure", async () => {
+    await withTestHarness(async (harness) => {
+      const { environment, thread } = seedActiveThreadStopFixture({
+        harness,
+        value: 92,
+      });
+      seedTurnStarted(harness.deps, {
+        environmentId: environment.id,
+        threadId: thread.id,
+        turnId: "old-turn",
+      });
+      await runThreadLifecycle(harness.deps, thread.id, {
+        type: "provider.failed",
+        unstartedRequestId: null,
+        now: 10,
+      });
+      const oldStop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      const oldCommand = oldStop.command;
+      if (oldCommand.type !== "thread.stop")
+        throw new Error("Expected thread.stop");
+      await reportQueuedCommandSuccess(harness, oldStop, {
+        providerCheckpointId: null,
+      });
+      await runThreadLifecycle(harness.deps, thread.id, {
+        type: "request.sent",
+        request: {
+          hostId: environment.hostId,
+          kind: "new-turn",
+          requestId: "req-new",
+          syncTitle: false,
+        },
+        now: 11,
+      });
+      seedTurnStarted(harness.deps, {
+        environmentId: environment.id,
+        threadId: thread.id,
+        turnId: "new-turn",
+      });
+      await runThreadLifecycle(harness.deps, thread.id, {
+        type: "provider.failed",
+        unstartedRequestId: null,
+        now: 12,
+      });
+      const effects = harness.db.transaction((db) =>
+        settleThreadStopCommandResult({
+          command: oldCommand,
+          deps: { ...harness.deps, db },
+          execution: {
+            id: oldStop.row.id,
+            hostId: environment.hostId,
+            createdAt: 12,
+          },
+          report: {
+            type: "thread.stop",
+            ok: true,
+            executionId: oldStop.row.id,
+            completedAt: 13,
+            result: { providerCheckpointId: null },
+          },
+        }),
+      );
+      expect(effects.postCommitActions).toEqual([]);
+      expect(getThread(harness.db, thread.id)?.status).toBe("stopping");
+      expect(readThreadRunState(harness.db, thread.id).stop).toMatchObject({
+        reason: "provider-error",
+        ackedAt: null,
+      });
+    });
+  });
+
   it("keeps a deleted thread tombstone until storage deletion succeeds", async () => {
     await withTestHarness(async (harness) => {
       const { environment, thread } = seedActiveThreadStopFixture({

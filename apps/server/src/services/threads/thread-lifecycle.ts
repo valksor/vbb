@@ -29,6 +29,7 @@ import {
   markThreadProvisioningStartupContextDispatched,
   markThreadStorageDeleted,
   requestThreadPurge,
+  readThreadRunState,
   type TurnStartDeadlineCandidate,
 } from "@bb/db";
 import {
@@ -352,6 +353,7 @@ export function settleThreadStartCommandResult(
     type: "request.answered",
     requestId: command.requestId,
     answer,
+    now: report.completedAt,
   });
   if (outcome.thread?.deletedAt != null) {
     finalizeDeletedThreadInTransaction(deps, outcome.thread);
@@ -371,6 +373,7 @@ export function settleTurnSubmitCommandResult(
   const outcome = runThreadLifecycleInTransaction(args.deps, command.threadId, {
     type: "request.answered",
     requestId: command.requestId,
+    now: args.report.completedAt,
     answer: turnRequestAnswer(args.deps, {
       command,
       report: args.report,
@@ -484,6 +487,22 @@ export function settleThreadStopCommandResult(
   args: SettleCommandResultArgs<ThreadStopCommand, "thread.stop">,
 ): CommandResultSideEffectsResult {
   const { command, report } = args;
+  const stop = readThreadRunState(args.deps.db, command.threadId).stop;
+  if (stop?.reason === "provider-error") {
+    if (command.intent === "release") return emptyCommandResultSideEffects();
+    const currentAim = threadStopAim(args.deps.db, command.threadId);
+    const commandAim = command.aimedAt;
+    if (
+      args.execution.createdAt < stop.requestedAt ||
+      currentAim === null ||
+      commandAim === null ||
+      commandAim.turnId !== currentAim.turnId ||
+      commandAim.requestIds.length !== currentAim.requestIds.length ||
+      !commandAim.requestIds.every((id) => currentAim.requestIds.includes(id))
+    ) {
+      return emptyCommandResultSideEffects();
+    }
+  }
   if (command.intent === "release" && !report.ok) return emptyCommandResultSideEffects();
   const outcome = command.intent === "release" && report.ok
     ? runThreadLifecycleInTransaction(args.deps, command.threadId, {

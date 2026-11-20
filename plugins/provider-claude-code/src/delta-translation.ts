@@ -1474,25 +1474,21 @@ export function createClaudeDeltaTranslator(
     stateFor({ threadId }).unconsumedPromptIds.add(promptId);
   }
 
-  function buildSessionSettlementDeltas(threadId: string): ThreadDelta[] {
+  function buildSessionSettlementDeltas(
+    threadId: string,
+    settleTasks = true,
+  ): ThreadDelta[] {
     const state = stateFor({ threadId });
     const deltas = releaseHeldSkillOpen(state, undefined);
     if (state.mirror.turnOpen) {
       deltas.push(...withMirror(state, [{ kind: "session.ended" }]));
     }
-    deltas.push(
-      ...buildInterruptedClaudeTaskDeltas({ tasks: state.tasksById }),
-    );
+    if (settleTasks) {
+      deltas.push(
+        ...buildInterruptedClaudeTaskDeltas({ tasks: state.tasksById }),
+      );
+    }
     return deltas;
-  }
-
-  function buildBackgroundTaskSettlementDeltas(
-    threadId: string,
-  ): ThreadDelta[] {
-    const state = statesByThreadId.get(threadId);
-    return state === undefined
-      ? []
-      : buildInterruptedClaudeTaskDeltas({ tasks: state.tasksById });
   }
 
   function hasOpenTurn(threadId: string): boolean {
@@ -1525,7 +1521,6 @@ export function createClaudeDeltaTranslator(
   return {
     acceptInput,
     trackPushedPrompt,
-    buildBackgroundTaskSettlementDeltas,
     buildSessionSettlementDeltas,
     configureInjectedTools,
     configureSandbox: (enabled: boolean) => {
