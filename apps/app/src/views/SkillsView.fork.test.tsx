@@ -28,7 +28,7 @@ function makeSkill(overrides: Partial<SkillSummary> = {}): SkillSummary {
     id: `skill_${"a".repeat(64)}`,
     name: "code-review",
     description: "Review the current diff.",
-    provider: "claude-code",
+    providers: ["claude-code"],
     scope: "provider-user",
     pluginId: null,
     filePath: "/home/u/.claude/skills/code-review/SKILL.md",
@@ -129,7 +129,7 @@ describe("SkillsLibrary registry detail lifecycle", () => {
         ? [
             makeSkill({
               name: registrySkill.skillId,
-              provider: null,
+              providers: [],
               scope: "bb-user",
               registrySkillId: registrySkill.id,
               filePath: "/home/u/.bb/skills/useful-skill/SKILL.md",

@@ -2125,14 +2125,20 @@ export async function runTrackedEnvironmentAttach(
     hostId: string;
     command: EnvironmentProvisionRequest["command"];
     timeoutMs: number;
+    beforeAttach?: (signal: AbortSignal) => Promise<void>;
   },
 ): Promise<void> {
+  const { beforeAttach, ...liveCommandArgs } = args;
   const operation = runTrackedOperation({
     kind: "attach",
     map: perDbRegistry(environmentOperations, deps.db),
     key: args.command.environmentId,
-    run: async () => {
-      await runLiveHostCommand(deps, args);
+    run: async (signal) => {
+      if (beforeAttach !== undefined) {
+        await beforeAttach(signal);
+        signal.throwIfAborted();
+      }
+      await runLiveHostCommand(deps, liveCommandArgs);
     },
   });
   await operation.done;

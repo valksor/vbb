@@ -15,7 +15,7 @@ import {
 } from "../src/index.js";
 import { FORK_ONLY_PUBLIC_MIGRATIONS } from "../src/migrate.fork.js";
 import { rewindSpacesMigration } from "./helpers/rewind.fork.js";
-import { dropThreadRunStateTables, rewindMachineTeardownRecoveryColumns } from "./helpers/rewind.js";
+import { dropPluginMarketplaceEnabledColumn, dropThreadRunStateTables, rewindMachineTeardownRecoveryColumns } from "./helpers/rewind.js";
 
 const openConnections: DbConnection[] = [];
 
@@ -264,6 +264,7 @@ describe("migration 0161 over existing cold archive rows", () => {
     rewindSpacesMigration(db);
     dropThreadRunStateTables(db);
     rewindMachineTeardownRecoveryColumns(db);
+    dropPluginMarketplaceEnabledColumn(db);
     db.$client.prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?").run(
       migration?.createdAt,
     );
@@ -283,6 +284,14 @@ describe("migration 0161 over existing cold archive rows", () => {
     );
 
     migrate(db);
+
+    expect(db.$client.prepare("PRAGMA table_info(plugin_marketplaces)").all()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "enabled" })]),
+    );
+    migrate(db);
+    expect(
+      db.$client.prepare("SELECT COUNT(*) AS count FROM __drizzle_migrations WHERE created_at = ?").get(1795123635524),
+    ).toEqual({ count: 1 });
 
     expect(
       db

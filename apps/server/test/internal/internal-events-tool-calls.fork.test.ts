@@ -70,11 +70,15 @@ function registerGitSourceInspection(
     path: string;
     result?: GitSourceInspection;
     sessionId: string;
+    setupPaths?: string[];
   },
 ): void {
   registerTestHostRpcCapture(harness, {
     hostId: args.hostId,
     sessionId: args.sessionId,
+    onEnvironmentHook: async (command) => {
+      if (command.kind === "setup") args.setupPaths?.push(command.path);
+    },
     onInspectGitSource(command) {
       expect(command).toEqual({
         type: "host.inspect_git_source",
@@ -316,10 +320,12 @@ describe("internal event and tool-call routes", () => {
         harness,
         { hostId: "host-enter-worktree" },
       );
+      const setupPaths: string[] = [];
       registerGitSourceInspection(harness, {
         hostId: "host-enter-worktree",
         sessionId: session.id,
         path: currentEnvironment.path ?? "",
+        setupPaths,
       });
 
       const responsePromise = postToolCall({
@@ -335,6 +341,7 @@ describe("internal event and tool-call routes", () => {
         isWorktree: true,
         branchName: "bb/lazy-worktree-promotion",
       });
+      expect(setupPaths).toEqual([managedWorktreePath]);
       const response = await responsePromise;
 
       expect(response.status).toBe(200);
@@ -756,10 +763,12 @@ describe("internal event and tool-call routes", () => {
       }));
       const { currentEnvironment, session, thread, project } =
         seedPromotableThread(harness, { hostId: "host-concurrent-decline" });
+      const setupPaths: string[] = [];
       registerGitSourceInspection(harness, {
         hostId: "host-concurrent-decline",
         sessionId: session.id,
         path: currentEnvironment.path ?? "",
+        setupPaths,
       });
 
       const enterResponsePromise = postToolCall({
@@ -776,6 +785,7 @@ describe("internal event and tool-call routes", () => {
           command.type === "environment.attach" &&
           command.path === WORKTREE_PATH,
       );
+      expect(setupPaths).toEqual([WORKTREE_PATH]);
 
       const keepResponse = await postToolCall({
         harness,

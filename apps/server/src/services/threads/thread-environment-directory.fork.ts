@@ -22,13 +22,13 @@ import {
 import type { DynamicTool, Thread, ToolCallResponse } from "@bb/domain";
 import { COMMAND_TIMEOUT_MS } from "../../constants.js";
 import type { AppDeps } from "../../types.js";
-import { runLiveHostCommand } from "../hosts/live-command.js";
 import { ensureHostSessionReadyForWork } from "../hosts/host-lifecycle.js";
 import { callHostRetryableOnlineRpc } from "../hosts/online-rpc.js";
 import { DEFAULT_ENVIRONMENT_PROVIDER_ID } from "../environments/environment-provider-ids.js";
-import { ENVIRONMENT_HOOK_TIMEOUT_MS } from "../environments/environment-hooks.js";
+import { runEnvironmentHook } from "../environments/environment-hooks.js";
 import {
   requestEnvironmentRemoval,
+  runTrackedEnvironmentAttach,
   sweepProviderEnvironment,
 } from "../environments/environment-engine.js";
 import {
@@ -380,14 +380,23 @@ async function persistWorktreeEnvironment(
     hostId: args.currentEnvironment.hostId,
     initiator: null,
     path: args.created.path,
-    setupScriptTimeoutMs: ENVIRONMENT_HOOK_TIMEOUT_MS,
   });
 
   try {
-    await runLiveHostCommand(deps, {
+    await runTrackedEnvironmentAttach(deps, {
       hostId: args.currentEnvironment.hostId,
       command,
       timeoutMs: ENTER_WORKTREE_TIMEOUT_MS,
+      beforeAttach: (signal) => runEnvironmentHook(deps, {
+        id: `environment:${environment.id}:${args.instanceKey}:setup`,
+        projectId: environment.projectId,
+        hostId: environment.hostId,
+        path: args.created.path,
+        kind: "setup",
+        resumeOnly: false,
+        onProgress: () => {},
+        signal,
+      }),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
