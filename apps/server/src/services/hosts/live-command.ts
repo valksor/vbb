@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readThreadRunState } from "@bb/db";
 import {
   type HostDaemonCommand,
   type HostDaemonCommandResult,
@@ -35,6 +36,9 @@ interface RunLiveHostCommandArgs<TType extends HostDaemonSettledCommandType> {
   execution?: HostDaemonCommandExecutionRecord;
   hostId: string;
   preserveOnHostUnavailable?: boolean;
+  rebuildCommand?: (
+    command: Extract<HostDaemonCommand, { type: TType }>,
+  ) => Promise<Extract<HostDaemonCommand, { type: TType }>>;
   timeoutMs: number;
 }
 
@@ -236,6 +240,64 @@ export function createLiveHostCommandExecution(
   };
 }
 
+function staleMcpBinding(error: unknown, command: HostDaemonCommand) {
+  if (
+    !(error instanceof ApiError) ||
+    error.body.code !== "mcp_session_stale" ||
+    command.type !== "turn.submit"
+  )
+    return null;
+  return command.resumeContext.mcpSession ?? null;
+}
+
+function canRetryTurnSubmit(
+  deps: CommandResultSideEffectsDeps,
+  command: HostDaemonCommand,
+): boolean {
+  if (command.type !== "turn.submit") return false;
+  const state = readThreadRunState(deps.db, command.threadId);
+  return (
+    state.stop === null &&
+    state.requests.some(
+      (request) =>
+        request.requestId === command.requestId && request.phase === "sent",
+    )
+  );
+}
+
+async function callLiveHostCommand<TType extends HostDaemonSettledCommandType>(
+  deps: CommandResultSideEffectsDeps,
+  args: RunLiveHostCommandArgs<TType>,
+  attempt: { command: Extract<HostDaemonCommand, { type: TType }> },
+): Promise<{
+  command: Extract<HostDaemonCommand, { type: TType }>;
+  result: HostDaemonCommandResult<TType>;
+}> {
+  const call = () =>
+    callHostOnlineRpcForWork(deps, {
+      command: attempt.command,
+      hostId: args.hostId,
+      timeoutMs: args.timeoutMs,
+    });
+  try {
+    return { command: attempt.command, result: await call() };
+  } catch (error) {
+    const binding = staleMcpBinding(error, attempt.command);
+    if (binding === null || args.rebuildCommand === undefined) throw error;
+    deps.mcpSessions.forgetBinding(binding);
+    attempt.command = await args.rebuildCommand(attempt.command);
+    if (!canRetryTurnSubmit(deps, attempt.command)) throw error;
+    try {
+      return { command: attempt.command, result: await call() };
+    } catch (retryError) {
+      const rejectedBinding = staleMcpBinding(retryError, attempt.command);
+      if (rejectedBinding !== null)
+        deps.mcpSessions.forgetBinding(rejectedBinding);
+      throw retryError;
+    }
+  }
+}
+
 export async function runLiveHostCommand<
   TType extends HostDaemonSettledCommandType,
 >(
@@ -244,21 +306,17 @@ export async function runLiveHostCommand<
 ): Promise<HostDaemonCommandResult<TType>> {
   const execution =
     args.execution ?? createLiveHostCommandExecution(args.hostId);
+  const attempt = { command: args.command };
   try {
-    const call = callHostOnlineRpcForWork;
     const sourceCommand: HostDaemonCommand = args.command;
     noteTurnTraceCommandSent({ command: sourceCommand, hostId: args.hostId });
-    const result = await call(deps, {
-      command: args.command,
-      hostId: args.hostId,
-      timeoutMs: args.timeoutMs,
-    });
-    noteTurnTraceCommandSettled({ command: sourceCommand, result });
+    const { command, result } = await callLiveHostCommand(deps, args, attempt);
+    noteTurnTraceCommandSettled({ command, result });
     await applyLiveHostCommandReport(deps, {
-      command: args.command,
+      command,
       execution,
       report: buildLiveHostCommandSuccessReport({
-        command: args.command,
+        command,
         completedAt: Date.now(),
         execution,
         result,
@@ -268,7 +326,7 @@ export async function runLiveHostCommand<
   } catch (error) {
     const normalized =
       error instanceof Error ? error : new Error(String(error));
-    noteTurnTraceCommandFailed(args.command);
+    noteTurnTraceCommandFailed(attempt.command);
     if (
       args.preserveOnHostUnavailable === true &&
       isHostUnavailableApiError(normalized)
@@ -276,7 +334,7 @@ export async function runLiveHostCommand<
       throw normalized;
     }
     await settleLiveHostCommandFailure(deps, {
-      command: args.command,
+      command: attempt.command,
       execution,
       error: normalized,
     });

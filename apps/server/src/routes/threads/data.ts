@@ -75,6 +75,67 @@ import { parseFileListLimit } from "../file-list-query.js";
 import { createThreadDerivedCache } from "../../services/threads/thread-derived-cache.js";
 import { prepareMcpSessionForThread } from "./mcp.js";
 
+async function readThreadMcpHeadState(
+  deps: AppDeps,
+  threadId: string,
+  signal: AbortSignal,
+) {
+  let session = deps.mcpSessions.current(threadId);
+  let error: { code: string; message: string } | null = null;
+  let prompts: Awaited<ReturnType<typeof deps.mcpContext.prompts>>["prompts"] =
+    [];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (session === null) {
+      try {
+        const prepared = await prepareMcpSessionForThread(deps, {
+          signal,
+          threadId,
+        });
+        if (prepared.status === "ready") session = prepared.session;
+      } catch {
+        error = {
+          code: "mcp_preparation_failed",
+          message: "MCP servers could not be prepared.",
+        };
+      }
+    }
+    if (session === null) break;
+    try {
+      prompts = (
+        await deps.mcpContext.prompts(
+          deps,
+          { sessionId: session.binding.sessionId, threadId },
+          signal,
+        )
+      ).prompts;
+      break;
+    } catch (caught) {
+      if (
+        !(caught instanceof ApiError) ||
+        caught.body.code !== "mcp_session_stale"
+      )
+        throw caught;
+      deps.mcpSessions.forgetBinding(session.binding);
+      session = null;
+      if (attempt === 1)
+        error = {
+          code: "mcp_preparation_failed",
+          message: "MCP servers could not be prepared.",
+        };
+    }
+  }
+  const authorizations = deps.mcpAuthorization.readForThread(threadId);
+  return session === null && authorizations.length === 0 && error === null
+    ? null
+    : {
+        authorizations,
+        error,
+        prompts,
+        sessionId:
+          session?.binding.sessionId ?? authorizations[0]?.sessionId ?? "",
+      };
+}
+
 function parseThreadEventTypes(
   value: string | undefined,
 ): ThreadEventType[] | undefined {
@@ -238,49 +299,13 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
       thread,
       resolveThreadHeadStateOptions(deps, thread.providerId),
     );
-    let session = deps.mcpSessions.current(thread.id);
-    let error: { code: string; message: string } | null = null;
-    if (session === null) {
-      try {
-        const prepared = await prepareMcpSessionForThread(deps, {
-          signal: context.req.raw.signal,
-          threadId: thread.id,
-        });
-        if (prepared.status === "ready") session = prepared.session;
-      } catch {
-        error = {
-          code: "mcp_preparation_failed",
-          message: "MCP servers could not be prepared.",
-        };
-      }
-    }
-    const authorizations = deps.mcpAuthorization.readForThread(thread.id);
     return context.json({
       ...headState,
-      mcp:
-        session === null && authorizations.length === 0 && error === null
-          ? null
-          : {
-              authorizations,
-              error,
-              prompts:
-                session === null
-                  ? []
-                  : (
-                      await deps.mcpContext.prompts(
-                        deps,
-                        {
-                          sessionId: session.binding.sessionId,
-                          threadId: thread.id,
-                        },
-                        context.req.raw.signal,
-                      )
-                    ).prompts,
-              sessionId:
-                session?.binding.sessionId ??
-                authorizations[0]?.sessionId ??
-                "",
-            },
+      mcp: await readThreadMcpHeadState(
+        deps,
+        thread.id,
+        context.req.raw.signal,
+      ),
     });
   });
 

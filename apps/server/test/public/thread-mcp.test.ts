@@ -13,6 +13,99 @@ import {
 import { withTestHarness } from "../helpers/test-app.js";
 
 describe("thread MCP routes", () => {
+  it.each([false, true])(
+    "recovers stale MCP prompts during a head-state request, stale twice: %s",
+    async (staleTwice) => {
+      await withTestHarness(async (harness) => {
+        const { host, session } = seedHostSession(harness.deps, {
+          id: "mcp-stale-head-host",
+        });
+        const { project } = seedProjectWithSource(harness.deps, {
+          hostId: host.id,
+        });
+        const environment = seedEnvironment(harness.deps, {
+          hostId: host.id,
+          projectId: project.id,
+        });
+        const thread = seedThread(harness.deps, {
+          environmentId: environment.id,
+          projectId: project.id,
+        });
+        await writeFile(
+          join(harness.config.dataDir, "mcp.json"),
+          JSON.stringify({
+            mcpServers: {
+              fixture: { type: "http", url: "https://mcp.example.test" },
+            },
+          }),
+        );
+        let preparations = 0;
+        registerHostRpcResponder(harness, {
+          hostId: host.id,
+          sessionId: session.id,
+          handle(request) {
+            switch (request.command.type) {
+              case "mcp.session.prepare":
+                preparations += 1;
+                return {
+                  ok: true,
+                  result: {
+                    status: "ready",
+                    session: {
+                      binding: {
+                        sessionId: request.command.preparationId,
+                        snapshotHash: request.command.snapshotHash,
+                      },
+                      catalogs: [
+                        {
+                          capabilities: {},
+                          prompts: [],
+                          protocolVersion: "2025-11-25",
+                          resources: [],
+                          resourceTemplates: [],
+                          serverName: "fixture",
+                          tools: [],
+                        },
+                      ],
+                    },
+                  },
+                };
+              case "mcp.prompts.list":
+                return preparations === 1 || staleTwice
+                  ? {
+                      ok: false,
+                      errorCode: "mcp_session_stale",
+                      errorMessage: "stale fixture",
+                    }
+                  : {
+                      ok: true,
+                      result: { prompts: [{ name: "replacement" }] },
+                    };
+              default:
+                throw new Error(
+                  `Unexpected MCP command ${request.command.type}`,
+                );
+            }
+          },
+        });
+        const response = await harness.app.request(
+          `/api/v1/threads/${thread.id}/head-state`,
+        );
+        expect(response.status).toBe(200);
+        await expect(readJson(response)).resolves.toMatchObject(
+          staleTwice
+            ? {
+                mcp: { error: { code: "mcp_preparation_failed" }, prompts: [] },
+              }
+            : { mcp: { prompts: [{ name: "replacement" }] } },
+        );
+        expect(preparations).toBe(2);
+        if (staleTwice)
+          expect(harness.deps.mcpSessions.current(thread.id)).toBeNull();
+      });
+    },
+  );
+
   it("does not notify on repeated empty-config head reads", async () => {
     await withTestHarness(async (harness) => {
       const { host, session } = seedHostSession(harness.deps, {

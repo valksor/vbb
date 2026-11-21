@@ -138,6 +138,7 @@ interface PreparedThreadStartCommand {
 interface PreparedReadyTurnSubmitCommand {
   command: TurnSubmitCommand;
   mode: "turn.submit";
+  rebuildCommand: () => Promise<TurnSubmitCommand>;
 }
 
 type PreparedReadyThreadTurnCommand =
@@ -430,7 +431,7 @@ export async function prepareReadyThreadTurnCommand(
     args.thread.id,
   );
   if (providerThreadId) {
-    const preparedCommand = await prepareTurnSubmitCommandPayload(deps, {
+    const preparationArgs = {
       environment: args.environment,
       execution: args.execution,
       input: args.input,
@@ -440,16 +441,22 @@ export async function prepareReadyThreadTurnCommand(
       permissionEscalation: args.permissionEscalation,
       providerThreadId,
       target: args.mayJoinRunningTurn
-        ? { mode: "auto", expectedTurnId: null }
-        : { mode: "start" },
+        ? { mode: "auto" as const, expectedTurnId: null }
+        : { mode: "start" as const },
       thread: args.thread,
-    });
-    return {
-      command: addRequestIdToTurnSubmitCommandPayload({
-        preparedCommand,
+    };
+    const rebuildCommand = async () =>
+      addRequestIdToTurnSubmitCommandPayload({
+        preparedCommand: await prepareTurnSubmitCommandPayload(
+          deps,
+          preparationArgs,
+        ),
         requestId: args.requestId,
-      }),
+      });
+    return {
+      command: await rebuildCommand(),
       mode: "turn.submit",
+      rebuildCommand,
     };
   }
 

@@ -83,6 +83,14 @@ import {
 } from "../helpers/seed.js";
 import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
 import { listEvents } from "@bb/db/testing";
+import { runThreadLifecycleTransaction } from "../../src/services/threads/lifecycle/run.js";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  EMPTY_WORKSPACE_AGENT_CONTEXT,
+  registerHostRpcResponder,
+  type HostRpcHandlerResult,
+} from "../helpers/host-rpc.js";
 
 interface IdleThreadFixture {
   environment: EnvironmentRow;
@@ -1788,6 +1796,187 @@ describe("startup queue waits", () => {
 });
 
 describe("turn submit failure settlement", () => {
+  it.each([
+    "recover",
+    "second stale",
+    "other error",
+    "healthy",
+    "stopped",
+  ] as const)("handles stale MCP dispatch: %s", async (scenario) => {
+    await withTestHarness(async (harness) => {
+      const { environment, sessionId, thread } = seedProviderThreadFixture({
+        harness,
+        value: 907,
+      });
+      await writeFile(
+        join(harness.config.dataDir, "mcp.json"),
+        JSON.stringify({
+          mcpServers: {
+            fixture: { type: "http", url: "https://mcp.example.test" },
+          },
+        }),
+      );
+      let submissions = 0;
+      let preparations = 0;
+      const releasePreparation = createDeferredPromise<void>();
+      const responder = registerHostRpcResponder(harness, {
+        hostId: environment.hostId,
+        sessionId,
+        handle(request) {
+          switch (request.command.type) {
+            case "host.read_workspace_agent_context":
+              return { ok: true, result: EMPTY_WORKSPACE_AGENT_CONTEXT };
+            case "provider.list_models":
+              return {
+                ok: true,
+                result: { models: [], selectedOnlyModels: [] },
+              };
+            case "mcp.session.prepare": {
+              preparations += 1;
+              const result: HostRpcHandlerResult = {
+                ok: true,
+                result: {
+                  status: "ready",
+                  session: {
+                    binding: {
+                      sessionId: request.command.preparationId,
+                      snapshotHash: request.command.snapshotHash,
+                    },
+                    catalogs: [
+                      {
+                        capabilities: {},
+                        prompts: [],
+                        protocolVersion: "2025-11-25",
+                        resources: [],
+                        resourceTemplates: [],
+                        serverName: "fixture",
+                        tools: [
+                          {
+                            name: preparations === 1 ? "old" : "replacement",
+                            inputSchema: { type: "object", properties: {} },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              };
+              return scenario === "stopped" && preparations === 2
+                ? releasePreparation.promise.then(() => result)
+                : result;
+            }
+            case "turn.submit":
+              submissions += 1;
+              return scenario === "healthy"
+                ? { ok: true, result: { trace: { spans: [] } } }
+                : submissions === 1 || scenario === "second stale"
+                  ? {
+                      ok: false,
+                      errorCode:
+                        scenario === "other error"
+                          ? "provider_rpc_error"
+                          : "mcp_session_stale",
+                      errorMessage: "stale fixture",
+                    }
+                  : { ok: true, result: { trace: { spans: [] } } };
+            default:
+              throw new Error(
+                `Unexpected host command ${request.command.type}`,
+              );
+          }
+        },
+      });
+      const input = textInput("recover idle session");
+      await sendThreadMessage(harness.deps, {
+        originPluginId: null,
+        environment,
+        payload: {
+          input,
+          mode: "start",
+          model: "gpt-5",
+          permissionMode: "full",
+          reasoningLevel: "medium",
+          serviceTier: "default",
+        },
+        thread,
+        trigger: "user",
+      });
+      if (scenario === "stopped") {
+        await vi.waitFor(() => expect(preparations).toBe(2));
+        runThreadLifecycleTransaction(harness.deps, thread.id, {
+          type: "stop.requested",
+          reason: "manual-stop",
+          now: Date.now(),
+        });
+        releasePreparation.resolve();
+      }
+      const expectedSubmissions =
+        scenario === "recover" || scenario === "second stale" ? 2 : 1;
+      await vi.waitFor(() => expect(submissions).toBe(expectedSubmissions));
+      if (
+        scenario === "second stale" ||
+        scenario === "other error" ||
+        scenario === "stopped"
+      ) {
+        await vi.waitFor(() =>
+          expect(
+            listEvents(harness.db, { threadId: thread.id }).filter(
+              (event) => event.type === "client/turn/rejected",
+            ),
+          ).toHaveLength(1),
+        );
+        expect(submissions).toBe(expectedSubmissions);
+        if (scenario === "second stale")
+          expect(harness.deps.mcpSessions.current(thread.id)).toBeNull();
+        return;
+      }
+      const commands = responder.requests.flatMap(({ command }) =>
+        command.type === "turn.submit" ? [command] : [],
+      );
+      const [first, second] = commands;
+      if (!first) throw new Error("Expected turn submission");
+      expect(first.resumeContext.mcpSession).toBeTruthy();
+      if (scenario === "healthy") {
+        expect(preparations).toBe(1);
+        await vi.waitFor(() =>
+          expect(harness.deps.mcpSessions.active(thread.id)?.binding).toEqual(
+            first.resumeContext.mcpSession,
+          ),
+        );
+        return;
+      }
+      if (!second) throw new Error("Expected second turn submission");
+      expect(second.requestId).toBe(first.requestId);
+      expect(second.input).toEqual(input);
+      expect(second.resumeContext.mcpSession).not.toEqual(
+        first.resumeContext.mcpSession,
+      );
+      expect(second.resumeContext.dynamicTools).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            description: "MCP tool from fixture/replacement.",
+          }),
+        ]),
+      );
+      await vi.waitFor(() =>
+        expect(harness.deps.mcpSessions.active(thread.id)?.binding).toEqual(
+          second.resumeContext.mcpSession,
+        ),
+      );
+      const events = listEvents(harness.db, { threadId: thread.id });
+      expect(
+        events.filter(
+          (event) =>
+            event.type === "client/turn/requested" &&
+            JSON.parse(event.data).requestId === first.requestId,
+        ),
+      ).toHaveLength(1);
+      expect(
+        events.filter((event) => event.type === "client/turn/rejected"),
+      ).toHaveLength(0);
+    });
+  });
+
   it("records a terminal rejection for the failed client request", async () => {
     await withTestHarness(async (harness) => {
       const { environment, thread } = seedProviderThreadFixture({

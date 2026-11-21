@@ -816,6 +816,9 @@ async function sendThreadMessageWithoutContextClear(
       args.historyReplacement?.onCommandSettled;
     startLiveHostCommand(deps, {
       command: command.command,
+      ...(command.mode === "turn.submit"
+        ? { rebuildCommand: command.rebuildCommand }
+        : {}),
       hostId: readyEnvironment.hostId,
       timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
       ...(onHistoryReplacementSettled !== undefined
@@ -842,7 +845,7 @@ async function sendThreadMessageWithoutContextClear(
   await ensureHostSessionReadyForWork(deps, {
     hostId: readyEnvironment.hostId,
   });
-  const preparedCommand = await prepareTurnSubmitCommandPayload(deps, {
+  const preparationArgs = {
     thread,
     input,
     ...(inputGroups !== undefined ? { inputGroups } : {}),
@@ -858,7 +861,11 @@ async function sendThreadMessageWithoutContextClear(
       path: readyEnvironment.path,
       status: readyEnvironment.status,
     },
-  });
+  };
+  const preparedCommand = await prepareTurnSubmitCommandPayload(
+    deps,
+    preparationArgs,
+  );
   const command = addRequestIdToTurnSubmitCommandPayload({
     preparedCommand,
     requestId,
@@ -898,6 +905,14 @@ async function sendThreadMessageWithoutContextClear(
   finishThreadLifecycleInBackground(deps, queuedRequest.lifecycle);
   startLiveHostCommand(deps, {
     command,
+    rebuildCommand: async () =>
+      addRequestIdToTurnSubmitCommandPayload({
+        preparedCommand: await prepareTurnSubmitCommandPayload(
+          deps,
+          preparationArgs,
+        ),
+        requestId,
+      }),
     hostId: readyEnvironment.hostId,
     timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
     onError: ({ error }) => {
