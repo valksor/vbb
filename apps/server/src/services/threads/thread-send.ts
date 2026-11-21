@@ -34,7 +34,10 @@ import {
   getActiveTurnId,
   type TurnRequestRetryMarker,
 } from "./thread-events.js";
-import { recoverThreadModelOverride } from "./thread-execution-override.js";
+import {
+  prepareThreadModelOverrideRecovery,
+  recoverThreadModelOverride,
+} from "./thread-execution-override.js";
 import {
   ensureThreadCanStartRequest,
   prepareReadyThreadTurnCommand,
@@ -590,11 +593,13 @@ async function sendThreadMessageWithoutContextClear(
     { input, ...(inputGroups !== undefined ? { inputGroups } : {}) },
     deferredFirstTurnContext,
   ));
+  let preparedOverride: ((tx: DbTransaction) => void) | null = null;
   const beforeAppendInTransaction: SendThreadMessageTransactionPreflight = ({
     tx,
   }) => {
     requireWorkAdmissionOpen(tx);
     args.beforeAppendInTransaction?.({ tx });
+    preparedOverride?.(tx);
     if (deferredFirstTurnContext) {
       requireDeferredFirstTurnContextCurrent(tx, {
         requestSequence: deferredFirstTurnContext.requestSequence,
@@ -647,7 +652,7 @@ async function sendThreadMessageWithoutContextClear(
   // not a fresh model choice, so it must not rewrite the thread's sticky
   // override the way an explicit user send's model does.
   if (initiator === "user") {
-    await recoverThreadModelOverride(deps, {
+    const overrideArgs = {
       model: payload.model,
       modelSource:
         payload.executionInputSources === undefined
@@ -659,7 +664,15 @@ async function sendThreadMessageWithoutContextClear(
           ? "explicit"
           : payload.executionInputSources.reasoningLevel,
       thread,
-    });
+    };
+    if (payload.experimental_requireIdleUserQueue) {
+      preparedOverride = await prepareThreadModelOverrideRecovery(
+        deps,
+        overrideArgs,
+      );
+    } else {
+      await recoverThreadModelOverride(deps, overrideArgs);
+    }
   }
   const execution = await buildExecutionOptions(deps, payload, {
     threadId: thread.id,

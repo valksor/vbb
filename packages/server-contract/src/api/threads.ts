@@ -309,6 +309,7 @@ const sendMessageRequestFieldsSchema = z.object({
    * `mode: "steer"`. Absent ⇒ send without compacting.
    */
   compactFirst: z.literal(true).optional(),
+  experimental_requireIdleUserQueue: z.literal(true).optional(),
 });
 
 export const sendMessageRequestSchema = sendMessageRequestFieldsSchema;

@@ -597,6 +597,33 @@ export function listQueuedThreadMessages(
     .all();
 }
 
+export function listReadyUserQueueCandidates(
+  db: DbQueryConnection,
+  threadId: string,
+  now: number,
+): QueuedThreadMessageRow[] {
+  return db
+    .select()
+    .from(queuedThreadMessages)
+    .where(
+      and(
+        eq(queuedThreadMessages.threadId, threadId),
+        isNull(queuedThreadMessages.failureReason),
+        or(
+          isNull(queuedThreadMessages.sendAt),
+          lte(queuedThreadMessages.sendAt, now),
+        ),
+        or(
+          isNull(queuedThreadMessages.origin),
+          ne(queuedThreadMessages.origin, "plugin"),
+        ),
+        isNull(queuedThreadMessages.originPluginId),
+        notSupersededQueuedThreadMessage(),
+      ),
+    )
+    .all();
+}
+
 export function getQueuedThreadStartMessage(
   db: DbQueryConnection,
   threadId: string,

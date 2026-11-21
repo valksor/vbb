@@ -1504,6 +1504,7 @@ describe("@bb/sdk", () => {
       input: [{ type: "text", text: "Accept edits", mentions: [] }],
       mode: "start",
       permissionMode: "accept-edits",
+      experimental_requireIdleUserQueue: true,
       originPluginId: "automations",
       pluginSubmission: {
         pluginId: "example-plugin",
@@ -1522,6 +1523,7 @@ describe("@bb/sdk", () => {
       expect.objectContaining({ permissionMode: "auto" }),
       expect.objectContaining({
         permissionMode: "accept-edits",
+        experimental_requireIdleUserQueue: true,
         originPluginId: "automations",
         pluginSubmission: {
           pluginId: "example-plugin",

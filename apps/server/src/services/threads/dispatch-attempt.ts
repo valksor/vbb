@@ -16,6 +16,8 @@ import {
   getThread,
   isThreadQueueAutoSendPaused,
   listRunningThreads,
+  listReadyUserQueueCandidates,
+  type DbQueryConnection,
   type ClaimedQueuedThreadMessageRow,
   type RunningThreadRow,
   FORK_HISTORY_COPY_MARK,
@@ -91,7 +93,10 @@ import {
   buildThreadStatusChangeMetadata,
   toThreadResponseFromThread,
 } from "./thread-runtime-display.js";
-import { toThreadQueuedMessage } from "./thread-queued-messages.js";
+import {
+  resolveQueuedMessageAuthor,
+  toThreadQueuedMessage,
+} from "./thread-queued-messages.js";
 import { isPreStartThreadStatus } from "./thread-status.js";
 import { queueInputForStartingTurn } from "./thread-turn-starting.js";
 import {
@@ -371,6 +376,12 @@ async function runDispatchAttempt(
 ): Promise<DispatchAttemptOutcome> {
   const { thread } = args;
   let { payload } = args;
+  if (payload.experimental_requireIdleUserQueue) {
+    const current = getThread(deps.db, thread.id);
+    if (current === null)
+      throw new ApiError(404, "thread_not_found", "Thread not found");
+    assertConditionalThreadIdle(current);
+  }
   if (args.source.kind === "operation") {
     return runOperationDispatch(deps, args, args.source);
   }
@@ -423,6 +434,7 @@ async function runDispatchAttempt(
   const systemNotice = args.systemNotice;
   const interruptedStartupRequest =
     systemNotice === null &&
+    !payload.experimental_requireIdleUserQueue &&
     (thread.status === "error" || thread.status === "idle") &&
     thread.environmentId === null
       ? await restoreInterruptedThreadStartupRequest(deps, thread.id)
@@ -480,6 +492,14 @@ async function runDispatchAttempt(
     waitingOn: QueuedMessageWaitingOn,
     recheckAt: number | null = null,
   ): DispatchAttemptOutcome => {
+    if (payload.experimental_requireIdleUserQueue) {
+      throw new ApiError(
+        409,
+        "thread_send_not_ready",
+        "The thread cannot start this message yet.",
+        { details: { waitingOn } },
+      );
+    }
     const entry = recordQueuedMessageWait(deps, {
       thread,
       message: queuedMessage,
@@ -540,6 +560,15 @@ async function runDispatchAttempt(
 
     if (thread.status === "stopping") {
       continued.outcome = waitOn({ kind: "stopping" });
+      return;
+    }
+
+    if (
+      payload.experimental_requireIdleUserQueue &&
+      thread.environmentId === null &&
+      readThreadProvisionContext(deps.db, thread.id) !== null
+    ) {
+      continued.outcome = waitOn({ kind: "provisioning" }, null);
       return;
     }
 
@@ -764,6 +793,9 @@ async function runDispatchAttempt(
       ...(systemNotice !== null ? { systemNotice } : {}),
       ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
       beforeAppendInTransaction: ({ tx }) => {
+        if (payload.experimental_requireIdleUserQueue) {
+          assertIdleUserQueue(tx, thread.id);
+        }
         if (getThread(tx, thread.id)?.status !== thread.status) {
           throw new DispatchThreadStatusChangedError();
         }
@@ -803,6 +835,51 @@ function futureSendAt(
   return !sendNow && sendAt !== undefined && sendAt > Date.now()
     ? sendAt
     : null;
+}
+
+function assertConditionalThreadIdle(thread: Thread): void {
+  ensureThreadIsWritable(thread, true);
+  if (thread.status === "active") {
+    throw new ApiError(
+      409,
+      "thread_user_work_pending",
+      "The thread has pending user work.",
+      { details: { reason: "active" } },
+    );
+  }
+  if (thread.status === "error") {
+    throwThreadNotWritable(thread, "errored", "Thread is not active");
+  }
+  if (thread.status !== "idle") {
+    const waitingOn: QueuedMessageWaitingOn = {
+      kind: thread.status === "stopping" ? "stopping" : "provisioning",
+    };
+    throw new ApiError(
+      409,
+      "thread_send_not_ready",
+      "The thread cannot start this message yet.",
+      { details: { waitingOn } },
+    );
+  }
+}
+
+function assertIdleUserQueue(db: DbQueryConnection, threadId: string): void {
+  const thread = getThread(db, threadId);
+  if (thread === null)
+    throw new ApiError(404, "thread_not_found", "Thread not found");
+  assertConditionalThreadIdle(thread);
+  if (
+    listReadyUserQueueCandidates(db, threadId, Date.now()).some(
+      (row) => resolveQueuedMessageAuthor(row).initiator === "user",
+    )
+  ) {
+    throw new ApiError(
+      409,
+      "thread_user_work_pending",
+      "The thread has pending user work.",
+      { details: { reason: "queued" } },
+    );
+  }
 }
 
 async function reattemptDispatchForThreadChange(

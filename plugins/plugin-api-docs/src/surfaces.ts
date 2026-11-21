@@ -1681,6 +1681,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Retry failed environment cleanup with recover: true after inspecting processes using the workspace",
         ],
         reference: [
+          "Start a message only when user work is clear: threads.send({ experimental_requireIdleUserQueue: true }). When true, start the message only if the thread is idle and no ready user message is queued. Use start mode without sendAt or compactFirst. A refused send creates no queued message. A 409 thread_user_work_pending includes details.reason: active or queued. A 409 thread_send_not_ready includes details.waitingOn.",
           "Read a local Bash background command's output tail through threads.experimental_backgroundTaskOutput({ threadId, itemId, tailBytes?, signal? }); it returns available, pending, busy, or unavailable with text, truncation, and byte count. The background command panel and bb thread background --task use the same method.",
           "Read and change the cold storage settings and read its status through experimental_coldStorage.status(), .settings() and .updateSettings({ enabled?, moveAfterDays? }); moveAfterDays is 1 to 3650 days or null for Never. The core Settings → Valksor control and bb settings cold-storage use the same methods.",
           "Start or retry loading a thread's history from cold storage with threads.experimental_restoreHistory({ threadId, signal?, wait?, onProgress? }); it returns ready or restoring with row progress, or fails with the stored reason, and with wait: true it polls until ready, failure, or 5 minutes. bb thread history restore and the thread view's Retry action use the same method.",
@@ -1697,6 +1698,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         ],
         apiSymbols: [
           "BbPluginApi",
+          "ThreadSendArgs",
           "PluginServerApi",
           "experimental_normalizeHostPath",
           "experimental_resolveHostPath",

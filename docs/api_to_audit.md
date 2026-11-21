@@ -8,6 +8,12 @@ renaming project-wide, and deleting the entry in the same change. An entry
 that stays experimental after an audit says so with the date and the open
 question.
 
+## `threads.send` `experimental_requireIdleUserQueue`
+
+When true, start the message only if the thread is idle and no ready user message is queued. Use start mode without sendAt or compactFirst. A refused send creates no queued message.
+
+The SDK and core use the same send path. Auto-review uses this option. Docs: Plugin Guide, The bb SDK (`plugins/plugin-api-docs/src/surfaces.ts`). Verify that the option preserves user queue order and creates no prompt on refusal across supported providers.
+
 "Docs:" names a file in
 `plugins/bb-guide/skills/bb-plugin-authoring/references/`, or
 [provider-plugin-api.md](provider-plugin-api.md) /

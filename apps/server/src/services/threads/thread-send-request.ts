@@ -22,10 +22,37 @@ interface AcceptThreadSendRequestArgs {
   thread: Thread;
 }
 
+function validateConditionalThreadSend(payload: SendMessageRequest): void {
+  if (payload.experimental_requireIdleUserQueue) {
+    if (
+      payload.mode !== "start" ||
+      payload.sendAt !== undefined ||
+      payload.compactFirst !== undefined
+    ) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "Use an immediate start send with experimental_requireIdleUserQueue.",
+      );
+    }
+    if (
+      isStandaloneBuiltinClearCommand(payload.input) ||
+      isStandaloneBuiltinCompactCommand(payload.input)
+    ) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "This operation cannot use experimental_requireIdleUserQueue.",
+      );
+    }
+  }
+}
+
 export async function acceptThreadSendRequest(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: AcceptThreadSendRequestArgs,
 ): Promise<SendMessageResponse> {
+  validateConditionalThreadSend(args.payload);
   assertThreadHostAcceptsWork(deps.db, args.thread);
   assertProviderAcceptsPromptActions(deps.providerRegistry, {
     input: args.payload.input,

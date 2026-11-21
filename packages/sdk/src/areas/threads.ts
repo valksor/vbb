@@ -346,6 +346,8 @@ export interface ThreadDeleteArgs extends DeleteThreadRequest {
 
 export interface ThreadSendArgs extends SendMessageRequest {
   threadId: string;
+  /** When true, start the message only if the thread is idle and no ready user message is queued. Use start mode without sendAt or compactFirst. A refused send creates no queued message. */
+  experimental_requireIdleUserQueue?: true;
 }
 
 export interface ThreadEditMessageArgs extends EditMessageRequest {
@@ -936,6 +938,7 @@ function sendJson(args: ThreadSendArgs): SendMessageRequest {
     // of attempting now; the response reports `delivery: "queued"`.
     sendAt: args.sendAt,
     compactFirst: args.compactFirst,
+    experimental_requireIdleUserQueue: args.experimental_requireIdleUserQueue,
   };
 }
 

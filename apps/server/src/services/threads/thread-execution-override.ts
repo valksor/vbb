@@ -2,6 +2,7 @@ import {
   getThreadExecutionOverride,
   setThreadExecutionOverride,
   type ThreadExecutionOverride,
+  type DbTransaction,
 } from "@bb/db";
 import {
   reconcileReasoningLevel,
@@ -146,11 +147,10 @@ export async function applyThreadExecutionOverride(
   });
 }
 
-export async function recoverThreadModelOverride(
-  deps: LoggedWorkSessionDeps,
+function recoveryPatch(
+  existing: ThreadExecutionOverride | null,
   args: RecoverThreadModelOverrideArgs,
-): Promise<void> {
-  const existing = getThreadExecutionOverride(deps.db, args.thread.id);
+): ThreadExecutionOverridePatch {
   const patch: ThreadExecutionOverridePatch = {};
   if (
     args.model !== undefined &&
@@ -168,12 +168,61 @@ export async function recoverThreadModelOverride(
   ) {
     patch.reasoningLevel = args.reasoningLevel;
   }
+  return patch;
+}
+
+export async function recoverThreadModelOverride(
+  deps: LoggedWorkSessionDeps,
+  args: RecoverThreadModelOverrideArgs,
+): Promise<void> {
+  const patch = recoveryPatch(
+    getThreadExecutionOverride(deps.db, args.thread.id),
+    args,
+  );
   if (patch.model === undefined && patch.reasoningLevel === undefined) return;
 
   await applyThreadExecutionOverride(deps, {
     thread: args.thread,
     patch,
   });
+}
+
+export async function prepareThreadModelOverrideRecovery(
+  deps: LoggedWorkSessionDeps,
+  args: RecoverThreadModelOverrideArgs,
+): Promise<((tx: DbTransaction) => void) | null> {
+  const existing = getThreadExecutionOverride(deps.db, args.thread.id);
+  const patch = recoveryPatch(existing, args);
+  if (
+    existing === null ||
+    (patch.model === undefined && patch.reasoningLevel === undefined)
+  )
+    return null;
+  const models = await loadThreadProviderModels(
+    deps,
+    args.thread,
+    patch.model ?? null,
+  );
+  const fallbackModel = resolveThreadFallbackModel(deps, args.thread);
+  resolveThreadExecutionOverrideUpdate(deps.providerRegistry, {
+    existing,
+    patch,
+    models,
+    providerId: args.thread.providerId,
+    fallbackModel,
+  });
+  return (tx) => {
+    const current = getThreadExecutionOverride(tx, args.thread.id);
+    if (current === null) return;
+    const next = resolveThreadExecutionOverrideUpdate(deps.providerRegistry, {
+      existing: current,
+      patch,
+      models,
+      providerId: args.thread.providerId,
+      fallbackModel,
+    });
+    setThreadExecutionOverride(tx, { threadId: args.thread.id, ...next });
+  };
 }
 
 async function loadThreadProviderModels(

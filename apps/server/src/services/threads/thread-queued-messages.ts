@@ -180,15 +180,19 @@ function toQueuedMessagePayload(
   };
 }
 
-export function toThreadQueuedMessage(
-  row: StoredQueuedThreadMessageRow,
-): ThreadQueuedMessage {
-  const author = resolveDispatchAuthor({
+export function resolveQueuedMessageAuthor(row: StoredQueuedThreadMessageRow) {
+  return resolveDispatchAuthor({
     retrying: row.payloadKind === "retry",
     systemNotice: row.systemNotice !== null,
     senderThreadId: row.senderThreadId,
     startedOnBehalfOf: storedQueuedThreadMessageRequestedBy(row),
   });
+}
+
+export function toThreadQueuedMessage(
+  row: StoredQueuedThreadMessageRow,
+): ThreadQueuedMessage {
+  const author = resolveQueuedMessageAuthor(row);
   return threadQueuedMessageSchema.parse({
     id: row.id,
     origin: row.origin,

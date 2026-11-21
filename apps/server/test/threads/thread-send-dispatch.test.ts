@@ -1,20 +1,25 @@
 import {
   archiveThread,
+  claimQueuedThreadMessageGroup,
+  createQueuedThreadMessage,
   getAppSettings,
   getHost,
   getSessionById,
   updateHost,
   getQueuedThreadMessage,
   getThread,
+  getThreadExecutionOverride,
   listQueuedThreadMessages,
   markThreadDeleted,
   setAppSettings,
   setQueuedThreadMessageFailureReason,
   setQueuedThreadMessageGroupBoundary,
+  setThreadExecutionOverride,
 } from "@bb/db";
 import type { EnvironmentRow } from "@bb/db";
 import {
   changedMessageSchema,
+  createStandaloneBuiltinCompactCommandInput,
   threadScope,
   turnScope,
   type PromptInput,
@@ -34,6 +39,7 @@ import type { TelemetryService } from "../../src/services/system/telemetry.js";
 import * as queuedDispatch from "../../src/services/threads/queued-message-dispatch.js";
 import * as threadEvents from "../../src/services/threads/thread-events.js";
 import * as threadCommands from "../../src/services/threads/thread-commands.js";
+import * as executionOptions from "../../src/services/system/execution-options.js";
 import { runQueuedMessageDispatch } from "../../src/services/threads/queued-message-dispatch.js";
 import {
   createAutomaticQueuedMessageGroupEligibility,
@@ -43,6 +49,10 @@ import {
 } from "../../src/services/threads/queued-messages.js";
 import { queueParentSystemMessage } from "../../src/services/threads/parent-system-messages.js";
 import { acceptThreadSendRequest } from "../../src/services/threads/thread-send-request.js";
+import {
+  invokePluginInline,
+  setPluginHookProvider,
+} from "../../src/services/plugins/plugin-hook-registry.js";
 import { handleUpdateEnvironmentDirectoryToolCall } from "../../src/services/threads/thread-environment-directory.js";
 import { moveThreadStatus } from "../helpers/thread-status.js";
 import { buildExecutionOptions } from "../../src/services/threads/thread-commands.js";
@@ -90,7 +100,10 @@ interface SeedProviderThreadFixtureArgs extends SeedIdleThreadFixtureArgs {
   serviceTier?: ServiceTier;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  setPluginHookProvider(undefined);
+});
 
 function seedProviderThreadFixture(
   args: SeedProviderThreadFixtureArgs,
@@ -524,6 +537,498 @@ describe("user message telemetry", () => {
       });
 
       expect(capture).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("conditional review admission", () => {
+  it("rejects when a user row arrives before the transaction", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 3984 });
+      vi.spyOn(
+        executionOptions,
+        "resolveSystemExecutionOptionsForValidation",
+      ).mockResolvedValue({
+        providers: [],
+        permissionCeiling: "full",
+        models: [],
+        selectedOnlyModels: [],
+        modelLoadError: null,
+      });
+      setThreadExecutionOverride(harness.db, {
+        threadId: thread.id,
+        reasoningLevelOverride: "medium",
+      });
+      const preparing = createDeferredPromise<void>();
+      const release = createDeferredPromise<void>();
+      const prepare = threadCommands.prepareTurnSubmitCommandPayload;
+      vi.spyOn(
+        threadCommands,
+        "prepareTurnSubmitCommandPayload",
+      ).mockImplementationOnce(async (...args) => {
+        preparing.resolve();
+        await release.promise;
+        return prepare(...args);
+      });
+      const before = listEvents(harness.db, { threadId: thread.id });
+      const sending = acceptThreadSendRequest(harness.deps, {
+        thread,
+        payload: {
+          input: textInput("review"),
+          mode: "start",
+          reasoningLevel: "high",
+          experimental_requireIdleUserQueue: true,
+        },
+      });
+      await Promise.race([
+        preparing.promise,
+        sending.then(() => {
+          throw new Error("Send completed before preparation");
+        }),
+      ]);
+      const queued = seedQueuedMessage(harness.deps, {
+        threadId: thread.id,
+        content: textInput("user"),
+      });
+      release.resolve();
+      await expect(sending).rejects.toMatchObject({
+        status: 409,
+        body: {
+          code: "thread_user_work_pending",
+          details: { reason: "queued" },
+        },
+      });
+      expect(listEvents(harness.db, { threadId: thread.id })).toEqual(before);
+      expect(getThread(harness.db, thread.id)?.status).toBe("idle");
+      expect(
+        getThreadExecutionOverride(harness.db, thread.id)
+          ?.reasoningLevelOverride,
+      ).toBe("medium");
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toMatchObject([
+        { id: queued.id },
+      ]);
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toEqual([]);
+    });
+  });
+
+  it("delivers the review before a later ordinary user send", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 3985 });
+      setThreadExecutionOverride(harness.db, {
+        threadId: thread.id,
+        reasoningLevelOverride: "medium",
+      });
+      vi.spyOn(executionOptions, "resolveSystemExecutionOptionsForValidation").mockResolvedValue({
+        providers: [], permissionCeiling: "full", models: [], selectedOnlyModels: [], modelLoadError: null,
+      });
+      const before = listEvents(harness.db, { threadId: thread.id }).filter(
+        (event) => event.type === "client/turn/requested",
+      ).length;
+      const preparing = createDeferredPromise<void>();
+      const release = createDeferredPromise<void>();
+      const prepare = threadCommands.prepareTurnSubmitCommandPayload;
+      vi.spyOn(threadCommands, "prepareTurnSubmitCommandPayload").mockImplementationOnce(async (...args) => {
+        preparing.resolve();
+        await release.promise;
+        return prepare(...args);
+      });
+      const sending = acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            input: textInput("review"),
+            mode: "start",
+            reasoningLevel: "high",
+            experimental_requireIdleUserQueue: true,
+          },
+        });
+      await Promise.race([
+        preparing.promise,
+        sending.then(() => { throw new Error("Send completed before preparation"); }),
+      ]);
+      release.resolve();
+      await expect(sending).resolves.toMatchObject({ delivery: "sent" });
+      expect(getThreadExecutionOverride(harness.db, thread.id)?.reasoningLevelOverride).toBe("high");
+      const current = getThread(harness.db, thread.id);
+      if (current === null) throw new Error("Missing thread");
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread: current,
+          payload: { input: textInput("user"), mode: "queue-if-active" },
+        }),
+      ).resolves.toMatchObject({ delivery: "queued" });
+      expect(
+        listEvents(harness.db, { threadId: thread.id }).filter(
+          (event) => event.type === "client/turn/requested",
+        ),
+      ).toHaveLength(before + 1);
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toHaveLength(1);
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toHaveLength(1);
+    });
+  });
+
+  it("rejects an active thread without dispatch", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({
+        harness,
+        value: 3983,
+        status: "active",
+      });
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            input: textInput("review"),
+            mode: "start",
+            experimental_requireIdleUserQueue: true,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: {
+          code: "thread_user_work_pending",
+          details: { reason: "active" },
+        },
+      });
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toEqual([]);
+    });
+  });
+
+  it("rejects when a user turn becomes active before the transaction", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 3977 });
+      const preparing = createDeferredPromise<void>();
+      const release = createDeferredPromise<void>();
+      const prepare = threadCommands.prepareTurnSubmitCommandPayload;
+      vi.spyOn(
+        threadCommands,
+        "prepareTurnSubmitCommandPayload",
+      ).mockImplementationOnce(async (...args) => {
+        preparing.resolve();
+        await release.promise;
+        return prepare(...args);
+      });
+      const sending = acceptThreadSendRequest(harness.deps, {
+        thread,
+        payload: {
+          input: textInput("review"),
+          mode: "start",
+          experimental_requireIdleUserQueue: true,
+        },
+      });
+      await Promise.race([
+        preparing.promise,
+        sending.then(() => {
+          throw new Error("Send completed before preparation");
+        }),
+      ]);
+      moveThreadStatus(harness.deps, {
+        move: "run.started",
+        threadId: thread.id,
+      });
+      const before = listEvents(harness.db, { threadId: thread.id });
+      release.resolve();
+      await expect(sending).rejects.toMatchObject({
+        status: 409,
+        body: {
+          code: "thread_user_work_pending",
+          details: { reason: "active" },
+        },
+      });
+      expect(listEvents(harness.db, { threadId: thread.id })).toEqual(before);
+      expect(getThread(harness.db, thread.id)?.status).toBe("active");
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toEqual([]);
+    });
+  });
+
+  it.each([
+    { mode: "auto" as const },
+    { mode: "start" as const, sendAt: 1 },
+    { mode: "start" as const, compactFirst: true as const },
+  ])("rejects incompatible conditional options", async (options) => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 3976 });
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            input: textInput("review"),
+            ...options,
+            experimental_requireIdleUserQueue: true,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        body: {
+          code: "invalid_request",
+          message:
+            "Use an immediate start send with experimental_requireIdleUserQueue.",
+        },
+      });
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+    });
+  });
+
+  it("rejects standalone operations with the condition", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 3975 });
+      await expect(acceptThreadSendRequest(harness.deps, {
+        thread,
+        payload: { input: createStandaloneBuiltinCompactCommandInput(), mode: "start", experimental_requireIdleUserQueue: true },
+      })).rejects.toMatchObject({ status: 400, body: { code: "invalid_request", message: "This operation cannot use experimental_requireIdleUserQueue." } });
+      expect(listQueuedThreadCommands(harness, "turn.submit", thread.id)).toEqual([]);
+    });
+  });
+
+  it("refuses a starting thread without queuing", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({
+        harness,
+        value: 3981,
+        status: "starting",
+      });
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            input: textInput("review"),
+            mode: "start",
+            experimental_requireIdleUserQueue: true,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: {
+          code: "thread_send_not_ready",
+          details: { waitingOn: { kind: "provisioning" } },
+        },
+      });
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toEqual([]);
+    });
+  });
+
+  it("ignores future, failed, plugin and agent rows", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 3980 });
+      seedQueuedMessage(harness.deps, {
+        threadId: thread.id,
+        content: textInput("future"),
+        sendAt: Date.now() + 60_000,
+        waitingOn: { kind: "time" },
+      });
+      const failed = seedQueuedMessage(harness.deps, {
+        threadId: thread.id,
+        content: textInput("failed"),
+      });
+      setQueuedThreadMessageFailureReason(harness.db, harness.hub, {
+        id: failed.id,
+        threadId: thread.id,
+        failureReason: "failed",
+        now: Date.now(),
+        retryDelaysMs: [],
+      });
+      const sender = seedThread(harness.deps, {
+        projectId: thread.projectId,
+        environmentId: thread.environmentId,
+      });
+      seedQueuedMessage(harness.deps, {
+        threadId: thread.id,
+        content: textInput("agent"),
+        senderThreadId: sender.id,
+      });
+      createQueuedThreadMessage(harness.db, harness.hub, {
+        threadId: thread.id,
+        content: textInput("plugin"),
+        origin: "plugin",
+        originPluginId: "auto-review",
+        model: "gpt-5",
+        reasoningLevel: "medium",
+        permissionMode: "full",
+        serviceTier: "default",
+        waitingOn: null,
+        sendAt: null,
+        payload: { kind: "inline" },
+        systemNotice: null,
+      });
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            input: textInput("review"),
+            mode: "start",
+            experimental_requireIdleUserQueue: true,
+          },
+        }),
+      ).resolves.toMatchObject({ delivery: "sent" });
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toHaveLength(1);
+    });
+  });
+
+  it("treats a claimed user row as pending", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 3979 });
+      const queued = seedQueuedMessage(harness.deps, {
+        threadId: thread.id,
+        content: textInput("user"),
+      });
+      expect(
+        claimQueuedThreadMessageGroup(harness.db, harness.hub, queued.id, {
+          kind: "explicit-send",
+        }),
+      ).not.toBeNull();
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            input: textInput("review"),
+            mode: "start",
+            experimental_requireIdleUserQueue: true,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: {
+          code: "thread_user_work_pending",
+          details: { reason: "queued" },
+        },
+      });
+      expect(getQueuedThreadMessage(harness.db, queued.id)?.state).toBe(
+        "claimed",
+      );
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toEqual([]);
+    });
+  });
+
+  it("refuses a plugin wait while an ordinary send queues", async () => {
+    await withTestHarness(async (harness) => {
+      setPluginHookProvider({
+        listHooks: () => [
+          {
+            pluginId: "drafts",
+            handler: () => ({ action: "wait", reason: "Draft" }),
+          },
+        ],
+        invokeHook: (_pluginId, _label, run) => invokePluginInline(run),
+        decisionTimeoutMs: 10_000,
+      });
+      const { thread } = seedProviderThreadFixture({ harness, value: 3978 });
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            input: textInput("review"),
+            mode: "start",
+            experimental_requireIdleUserQueue: true,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: {
+          code: "thread_send_not_ready",
+          details: { waitingOn: { kind: "plugin", pluginId: "drafts" } },
+        },
+      });
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: { input: textInput("ordinary"), mode: "start" },
+        }),
+      ).resolves.toMatchObject({ delivery: "queued" });
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toHaveLength(1);
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toEqual([]);
+    });
+  });
+
+  it("does not enqueue on an operational wait", async () => {
+    await withTestHarness(async (harness) => {
+      const { environment, thread } = seedProviderThreadFixture({
+        harness,
+        value: 3982,
+      });
+      updateHost(harness.db, harness.hub, environment.hostId, {
+        phase: "suspended",
+        suspendedAt: Date.now(),
+      });
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            input: textInput("review"),
+            mode: "start",
+            experimental_requireIdleUserQueue: true,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: {
+          code: "thread_send_not_ready",
+          details: { waitingOn: { kind: "host-offline" } },
+        },
+      });
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toEqual([]);
+    });
+  });
+
+  it("does not overtake a ready user queue row", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedProviderThreadFixture({ harness, value: 3986 });
+      const queued = seedQueuedMessage(harness.deps, {
+        threadId: thread.id,
+        content: textInput("user follow-up"),
+      });
+      const eventsBefore = listEvents(harness.db, { threadId: thread.id });
+      const conditional = { experimental_requireIdleUserQueue: true } as const;
+
+      await expect(
+        acceptThreadSendRequest(harness.deps, {
+          thread,
+          payload: {
+            ...conditional,
+            input: textInput("review"),
+            mode: "start",
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: {
+          code: "thread_user_work_pending",
+          details: { reason: "queued" },
+        },
+      });
+      expect(listEvents(harness.db, { threadId: thread.id })).toEqual(
+        eventsBefore,
+      );
+      expect(getThread(harness.db, thread.id)?.status).toBe("idle");
+      expect(listQueuedThreadMessages(harness.db, thread.id)).toMatchObject([
+        { id: queued.id },
+      ]);
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toEqual([]);
+      expect(
+        listQueuedThreadCommands(harness, "thread.start", thread.id),
+      ).toEqual([]);
     });
   });
 });
