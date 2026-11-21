@@ -236,12 +236,11 @@ const worktreeCreateResultSchema = z.discriminatedUnion("status", [
     status: z.literal("created"),
     path: z.string().min(1),
     ownsPath: z.boolean().default(false),
-    mergeBaseBranch: z.string().min(1).optional(),
+    mergeBaseBranch: z.string().min(1).nullish(),
     resource: z.unknown().optional(),
   }),
   z.object({
     status: z.literal("failed"),
-    failure: z.enum(["terminal", "transient"]),
     message: z.string().min(1),
   }),
 ]);
@@ -276,34 +275,54 @@ async function createWorktreeResource(
   const invocation = await invokeEnvironmentProvider(
     args.record,
     "environment create",
-    () =>
-      args.record.provider.create({
-        thread: toThreadResponseFromThread(deps, { thread }),
+    () => {
+      const provider = args.record.provider;
+      const ownsPath = projectSourceOwnsPath(
+        deps.db,
+        args.thread.projectId,
+        host.id,
+        args.sourcePath,
+      );
+      const suggestedBranchName = buildSuggestedBranchName({
+        branchPrefix: getAppSettings(deps.db).managedBranchPrefix,
+        title: args.thread.title ?? args.thread.titleFallback,
+        id: args.thread.id,
+      });
+      const common = {
         project: requirePublicProject(deps.db, args.thread.projectId),
         host,
-        projectCheckout: {
-          path: args.sourcePath,
-          experimental_ownsPath: projectSourceOwnsPath(
-            deps.db,
-            args.thread.projectId,
-            host.id,
-            args.sourcePath,
-          ),
-        },
         gitRemote: null,
         inputs: args.inputs,
-        suggestedBranchName: buildSuggestedBranchName({
-          branchPrefix: getAppSettings(deps.db).managedBranchPrefix,
-          title: args.thread.title ?? args.thread.titleFallback,
-          threadId: args.thread.id,
-        }),
         pathKey: args.instanceKey,
         attempt: 0,
-        ...{ rebuild: false, previous: null },
-        experimental_claimPath: async () => true,
         report: { step: () => undefined, log: () => undefined },
         signal: controller.signal,
-      }),
+      };
+      if (provider.apiVersion === 2) {
+        return provider.create({
+          ...common,
+          projectCheckout: { path: args.sourcePath, ownsPath },
+          environment: {
+            id: args.instanceKey,
+            name: null,
+            projectId: args.thread.projectId,
+          },
+          branchName: async () => suggestedBranchName,
+          setup: async () => {},
+        });
+      }
+      return provider.create({
+        ...common,
+        thread: toThreadResponseFromThread(deps, { thread }),
+        projectCheckout: {
+          path: args.sourcePath,
+          experimental_ownsPath: ownsPath,
+        },
+        suggestedBranchName,
+        ...{ rebuild: false, previous: null },
+        experimental_claimPath: async () => true,
+      });
+    },
   );
   if (!invocation.ok) {
     return toolCallFailure(
@@ -323,7 +342,7 @@ async function createWorktreeResource(
   }
   return {
     path: result.path.replace(/\/+$/u, "") || "/",
-    ...(result.mergeBaseBranch === undefined
+    ...(result.mergeBaseBranch == null
       ? {}
       : { mergeBaseBranch: result.mergeBaseBranch }),
   };
@@ -357,6 +376,7 @@ async function persistWorktreeEnvironment(
     return toolCallFailure(`Could not create an isolated worktree: ${refusal}`);
   }
   const environment = createEnvironment(deps.db, deps.hub, {
+    id: args.instanceKey,
     projectId: args.thread.projectId,
     hostId: args.currentEnvironment.hostId,
     path: args.created.path,

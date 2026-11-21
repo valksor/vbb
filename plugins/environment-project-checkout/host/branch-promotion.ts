@@ -193,7 +193,7 @@ async function refusal(
     return "Cannot promote a branch with uncommitted changes";
   const repo = await readGitRepo(intent.path);
   if (repo === null) return "Workspace is not a Git repository";
-  const exists = (await locateBranch(repo, intent.target.name)) === "local";
+  const exists = (await locateBranch(repo, intent.target.name)).kind === "local";
   if (intent.target.kind === "new" && exists)
     return "Target branch already exists";
   if (intent.target.kind === "existing" && !exists)

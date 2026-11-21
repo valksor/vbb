@@ -1,6 +1,14 @@
 import { z } from "zod";
 import { gitBranchNameSchema } from "./git-branch-name.js";
 
+export const branchPromotionAuthoritySchema = z.object({
+  threadId: z.string(),
+  claimPath: z.custom<(path: string) => Promise<boolean>>(
+    (value) => typeof value === "function",
+  ),
+});
+export type BranchPromotionAuthority = z.infer<typeof branchPromotionAuthoritySchema>;
+
 export const branchPromotionIntentSchema = z
   .object({
     operationId: z.string().min(1),

@@ -38,7 +38,7 @@ import {
   createPluginService,
   type PluginService,
 } from "../../../src/services/plugins/plugin-service.js";
-import { pluginSecretsDir } from "../../../src/services/plugins/plugin-settings.js";
+import { pluginDirectory } from "../../../src/services/plugins/plugin-directory.js";
 import { createNoopTelemetryService } from "../../../src/services/system/telemetry.js";
 import { testLogger } from "../../helpers/test-app.js";
 
@@ -188,7 +188,7 @@ export default function plugin(bb: any) { bb.background.schedule("nightly", "0 0
       cron: "0 0 * * *",
       nextRunAt: Date.now() + 60_000,
     });
-    const secrets = pluginSecretsDir(dataDir, "alpha");
+    const secrets = pluginDirectory(dataDir, "alpha", "secrets");
     await mkdir(secrets, { recursive: true });
     await writeFile(join(secrets, "api-key"), "saved-secret");
     const second = await commitCollection({ alpha: { version: "2.0.0" } });

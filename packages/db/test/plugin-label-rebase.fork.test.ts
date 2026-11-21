@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createConnection, migrate } from "../src/index.js";
+import { createConnection, createThread, migrate, noopNotifier } from "../src/index.js";
+import { PERSONAL_PROJECT_ID } from "@bb/domain";
 import { applyPublicHistory, createForkHistory } from "./fixtures/fork-history.fork.js";
 
 describe("plugin label migration after fork history", () => {
@@ -84,4 +85,36 @@ describe("plugin label migration after fork history", () => {
       db.$client.close();
     }
   });
+  it("upgrades the 0171 fork database and preserves its thread and ledger", () => {
+    const db = createConnection(":memory:");
+    try {
+      createForkHistory(db, 0, 0);
+      applyPublicHistory(db, 0, 172);
+      const thread = createThread(db, noopNotifier, {
+        projectId: PERSONAL_PROJECT_ID,
+        providerId: "test-provider",
+        status: "idle",
+      });
+      const before = db.$client.prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY id").all();
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        migrate(db);
+        const after = db.$client.prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY id").all();
+        expect(after.slice(0, before.length)).toEqual(before);
+        expect(db.$client.prepare("SELECT id FROM threads WHERE id = ?").get(thread.id)).toEqual({ id: thread.id });
+        for (const timestamp of [1795126597394, 1795210022396, 1795216115362, 1795217414987, 1795218889901]) {
+          expect(db.$client.prepare("SELECT COUNT(*) AS count FROM __drizzle_migrations WHERE created_at = ?").get(timestamp)).toEqual({ count: 1 });
+        }
+        expect(db.$client.pragma("table_info(environments)")).toEqual(expect.arrayContaining([
+          expect.objectContaining({ name: "held_by" }),
+          expect.objectContaining({ name: "create_pending" }),
+        ]));
+        expect(db.$client.pragma("table_info(queued_thread_messages)")).toEqual(expect.arrayContaining([
+          expect.objectContaining({ name: "recheck_at" }),
+        ]));
+      }
+    } finally {
+      db.$client.close();
+    }
+  });
+
 });

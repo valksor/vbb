@@ -191,7 +191,7 @@ const FAILURES: FailureCase[] = [
         .listInstructionContributions()
         .find((entry) => entry.pluginId === pluginId);
       expect(
-        contribution?.provider({ threadId: "thr_one", projectId: "proj_one" }),
+        contribution?.provider({ threadId: "thr_one", projectId: "proj_one", experimental_spaceId: null }),
       ).toBeNull();
     },
     expected: {

@@ -21,7 +21,7 @@ import type { PluginEnvironmentProviderDeclaration } from "@get-bb/plugin-sdk";
 import { validatePluginEnvironmentProviderDeclaration } from "@get-bb/plugin-sdk/internal/host-policy";
 import {
   markProviderEnvironmentAttached,
-  type ProviderOperationContext,
+  type ThreadProviderOperationContext,
 } from "../../../src/services/environments/environment-engine.js";
 import { setPluginEnvironmentProviderBridge } from "../../../src/services/plugins/plugin-environment-provider-registry.js";
 import { toThreadResponseFromThread } from "../../../src/services/threads/thread-runtime-display.js";
@@ -63,6 +63,7 @@ function setup(
       }),
       remove: async () => ({ status: "removed" }),
       ...overrides,
+      apiVersion: 2,
     }),
   };
   setPluginEnvironmentProviderBridge({
@@ -75,7 +76,7 @@ function setup(
     }),
     decisionTimeoutMs: 10_000,
   });
-  const context: ProviderOperationContext = {
+  const context: ThreadProviderOperationContext = {
     thread: toThreadResponseFromThread(harness.deps, { thread }),
     project,
     host: makeHost({ id: host.id, name: host.name }),
@@ -83,8 +84,8 @@ function setup(
     projectCheckout: null,
     gitRemote: null,
     inputs: null,
-    suggestedBranchName: "bb/test",
-    environment: null,
+    branchName: async () => "bb/test",
+    previous: null,
   };
   let lastEnvironmentId: string | null = null;
   const row = () => {
@@ -205,6 +206,7 @@ it.each(["ready", "provisioning"] as const)(
     await withTestHarness(async (harness) => {
       const remove = vi.fn(async () => ({ status: "removed" as const }));
       const fixture = setup(harness, {
+        locate: () => ({ path: "/tmp/adopted-unshared", reuse: true }),
         create: async () => ({
           status: "created",
           path: "/tmp/adopted-unshared",
@@ -245,6 +247,7 @@ it.each(["ready", "provisioning"] as const)(
 it("clears the adopted marker once the environment attaches", async () => {
   await withTestHarness(async (harness) => {
     const fixture = setup(harness, {
+      locate: () => ({ path: "/tmp/adopted-attach", reuse: true }),
       create: async () => ({
         status: "created",
         path: "/tmp/adopted-attach",
@@ -278,6 +281,7 @@ describe("existing-path provider selection", () => {
   it("keeps an adopted environment when provisioning is asked again", async () =>
     withTestHarness(async (harness) => {
       const fixture = setup(harness, {
+        locate: () => ({ path: "/tmp/existing", reuse: true }),
         create: async () => ({
           status: "created",
           path: "/tmp/existing",

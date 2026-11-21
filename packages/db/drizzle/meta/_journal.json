@@ -1205,6 +1205,41 @@
       "when": 1795123635524,
       "tag": "0171_plugin_marketplace_enabled",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "6",
+      "when": 1795126597394,
+      "tag": "0172_environment_holds_and_create_pending",
+      "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "6",
+      "when": 1795210022396,
+      "tag": "0173_queued_message_recheck_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "6",
+      "when": 1795216115362,
+      "tag": "0174_fork_history_copy_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "6",
+      "when": 1795217414987,
+      "tag": "0175_thread_search_order_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "6",
+      "when": 1795218889901,
+      "tag": "0176_environment_path_index",
+      "breakpoints": true
     }
   ]
 }

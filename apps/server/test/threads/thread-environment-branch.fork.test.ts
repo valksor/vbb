@@ -3,6 +3,7 @@ import { environments, getHost, updateHost } from "@bb/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
+  branchPromotionAuthoritySchema,
   branchPromotionRequestSchema,
   type BranchPromotionRequest,
   type BranchPromotionSnapshot,
@@ -69,6 +70,7 @@ function setup(harness: TestAppHarness, loseResponse = false) {
       result: {
         checkout: { kind: "branch", branchName, headSha: "a".repeat(40) },
         defaultBranch: "main",
+        defaultWorktreeBaseBranch: "main",
         defaultBranchRelation: null,
         originDefaultBranch: null,
         isWorktree: false,
@@ -221,6 +223,7 @@ describe("checkout branch promotion", () => {
                 headSha: "a".repeat(40),
               },
               defaultBranch: "main",
+              defaultWorktreeBaseBranch: "main",
               defaultBranchRelation: null,
               originDefaultBranch: null,
               isWorktree: false,
@@ -272,6 +275,7 @@ describe("checkout branch promotion", () => {
                           headSha: "a".repeat(40),
                         },
               defaultBranch: "main",
+              defaultWorktreeBaseBranch: "main",
               defaultBranchRelation: null,
               originDefaultBranch: null,
               isWorktree: kind === "worktree",
@@ -322,6 +326,58 @@ describe("checkout branch promotion", () => {
           input: {},
         }),
       ).toMatchObject({ success: false });
+    });
+  });
+
+  it("passes the reservation authority to a version-2 provider", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread, environment, enter } = setup(harness);
+      const create = vi.fn(async (context: import("@get-bb/plugin-sdk/environment-provider").PluginEnvironmentProviderCreateContext) => {
+        const authority = branchPromotionAuthoritySchema.parse(
+          "forkBranchPromotion" in context ? context.forkBranchPromotion : undefined,
+        );
+        expect(authority.threadId).toBe(thread.id);
+        expect(await authority.claimPath(environment.path!)).toBe(true);
+        expect(await authority.claimPath("/tmp/other")).toBe(false);
+        expect(context.environment.id).toBe(environment.id);
+        const request = z.object({ promotion: branchPromotionRequestSchema }).parse(context.inputs).promotion;
+        return {
+          status: "created" as const,
+          path: environment.path!,
+          ownsPath: false,
+          resource: {
+            operationId: request.intent.operationId,
+            phase: "completed" as const,
+            branchName: request.intent.target.name,
+            headSha: "a".repeat(40),
+            observation: "observed",
+            commandTerminated: true,
+            resolution: null,
+            message: null,
+            replayed: false,
+          },
+        };
+      });
+      const provider = validatePluginEnvironmentProviderDeclaration({
+        apiVersion: 2,
+        id: "project-checkout",
+        displayName: "Checkout",
+        description: "Checkout",
+        icon: "Folder",
+        inputs: z.object({ promotion: branchPromotionRequestSchema }),
+        create,
+        remove: async () => ({ status: "removed" }),
+      });
+      const record = { pluginId: "environment-project-checkout", provider };
+      setPluginEnvironmentProviderBridge({
+        listEnvironmentProviders: () => [record],
+        getEnvironmentProvider: () => record,
+        invokeProvider: (_pluginId, _label, run) => invokePluginInline(run),
+        decisionTimeoutMs: 1000,
+      });
+      const result = await enter({ branch: "main" });
+      expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+      expect(create).toHaveBeenCalledTimes(1);
     });
   });
 

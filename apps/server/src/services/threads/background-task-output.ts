@@ -168,7 +168,7 @@ function resolveOutputTarget(
 }
 
 function decodeTail(chunk: FileChunk, truncated: boolean): { text: string } {
-  let bytes = Buffer.from(chunk.content, "base64");
+  let bytes = Buffer.from(chunk.content);
   if (truncated) {
     const startsOnLine = bytes[0] === NEWLINE_BYTE;
     bytes = bytes.subarray(1);

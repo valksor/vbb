@@ -316,12 +316,12 @@ async function installUnix(context: CliCommandContext): Promise<void> {
   }
   if (shadow?.source === "npm") {
     throw blocked(
-      `bb is already on your PATH at ${shadow.path}, installed by npm.`,
+      `${BRAND_CLI} is already on your PATH at ${shadow.path}, installed by npm.`,
     );
   }
   if (shadow !== null) {
     throw blocked(
-      `Another bb at ${shadow.path} comes first on your PATH. Remove it, or run bb's command directly at ${context.launcherPath}.`,
+      `Another ${BRAND_CLI} at ${shadow.path} comes first on your PATH. Remove it, or run the ${BRAND_CLI} command directly at ${context.launcherPath}.`,
     );
   }
   const onPath = newTerminalPathEntries(context.env);

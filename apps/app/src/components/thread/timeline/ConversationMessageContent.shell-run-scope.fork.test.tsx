@@ -179,7 +179,7 @@ const DIRECTIVE_REGISTRY = buildMessageDirectiveRegistry([
     generation: 1,
     component: DirectiveProbe,
   },
-]);
+], { unclaimed: "literal" });
 
 function threadPage(runner: () => void, children: ReactElement) {
   return (

@@ -165,4 +165,3 @@ export async function restoreHistory(service: TestService, threadId: string) {
     ? service.waitForHistory(threadId)
     : state;
 }
-

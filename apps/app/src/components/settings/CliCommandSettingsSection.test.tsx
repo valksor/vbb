@@ -112,7 +112,7 @@ describe("CliCommandSettingsSectionContent", () => {
       shadowedBy: { path: "/home/me/.local/bin/bb", source: "machine" },
     });
 
-    fireEvent.click(button("Install bb CLI"));
+    fireEvent.click(button("Install vbb CLI"));
 
     expect(changes).toEqual(["install"]);
   });

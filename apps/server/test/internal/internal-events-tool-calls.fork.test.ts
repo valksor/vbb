@@ -15,6 +15,9 @@ import {
   type GitSourceInspection,
 } from "@bb/domain";
 import { describe, expect, it } from "vitest";
+import { validatePluginEnvironmentProviderDeclaration } from "@get-bb/plugin-sdk/internal/host-policy";
+import { setPluginEnvironmentProviderBridge } from "../../src/services/plugins/plugin-environment-provider-registry.js";
+import { invokePluginInline } from "../../src/services/plugins/plugin-hook-registry.js";
 import {
   internalAuthHeaders,
   registerTestHostRpcCapture,
@@ -303,6 +306,47 @@ describe("internal event and tool-call routes", () => {
     });
     return { currentEnvironment, host, project, session, thread };
   }
+
+  it("creates and attaches a version-2 managed worktree", async () => {
+    await withTestHarness(async (harness) => {
+      const path = "/tmp/bb-host-data/host-enter-worktree/plugins/environment-git-worktree/host-data/worktrees/lazy-promotion/repo";
+      const { currentEnvironment, session, thread } = seedPromotableThread(harness, { hostId: "host-enter-worktree" });
+      let createdId = "";
+      const provider = validatePluginEnvironmentProviderDeclaration({
+        apiVersion: 2,
+        id: "git-worktree",
+        displayName: "Worktree",
+        description: "Worktree",
+        icon: "Folder",
+        create: async (context) => {
+          createdId = context.environment.id;
+          expect(context.projectCheckout?.path).toBe("/tmp/explicit-alternate-checkout");
+          await context.setup(path);
+          return { status: "created", path, ownsPath: true, mergeBaseBranch: null };
+        },
+        remove: async () => ({ status: "removed" }),
+      });
+      const record = { pluginId: "environment-git-worktree", provider };
+      setPluginEnvironmentProviderBridge({
+        listEnvironmentProviders: () => [record],
+        getEnvironmentProvider: () => record,
+        invokeProvider: (_id, _label, run) => invokePluginInline(run),
+        decisionTimeoutMs: 1000,
+      });
+      try {
+        const setupPaths: string[] = [];
+        registerGitSourceInspection(harness, { hostId: "host-enter-worktree", sessionId: session.id, path: currentEnvironment.path ?? "", setupPaths });
+        const responsePromise = postToolCall({ harness, sessionId: session.id, threadId: thread.id, turnId: "turn-enter-worktree", tool: "bb_enter_worktree", arguments: {} });
+        await reportNextEnvironmentAttachSuccess(harness, null, { path, isWorktree: true, branchName: "bb/lazy-worktree-promotion" });
+        expect(await readJson(await responsePromise)).toMatchObject({ success: true });
+        expect(setupPaths).toEqual([path]);
+        expect(getEnvironment(harness.db, createdId)).toMatchObject({ id: createdId, path, status: "ready" });
+        expect(getThread(harness.db, thread.id)?.environmentId).toBe(createdId);
+      } finally {
+        setPluginEnvironmentProviderBridge(undefined);
+      }
+    });
+  });
 
   it("creates a managed worktree from the exact checkout and queues continuation", async () => {
     await withTestHarness(async (harness) => {

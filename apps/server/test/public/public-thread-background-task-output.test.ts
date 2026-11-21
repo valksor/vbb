@@ -116,7 +116,7 @@ function fakeFile(content: Buffer): {
         mimeType: null,
         revision: REVISION,
         offset: request.offset,
-        content: slice.toString("base64"),
+        content: new Uint8Array(slice),
       };
     },
   };

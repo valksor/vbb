@@ -86,13 +86,13 @@ async function validateWith(args: {
   const provider = harness.registrations.environmentProviders.get(
     PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
   );
-  if (provider === undefined || provider.validate === null) {
+  if (provider === undefined || provider.apiVersion !== 2 || provider.validate === null) {
     throw new Error("the checkout provider registered no validate");
   }
   return provider.validate({
     project: PROJECT,
     host: HOST,
-    projectCheckout: { experimental_ownsPath: false, path: CHECKOUT_PATH },
+    projectCheckout: { ownsPath: false, path: CHECKOUT_PATH },
     gitRemote: null,
     inputs: args.inputs,
   });
@@ -127,6 +127,7 @@ it.each([
   "uncertain",
   "failed",
   "claim-refused",
+  "authority-missing",
   "transport",
   "live-enter",
   "live-inspect",
@@ -181,11 +182,11 @@ it.each([
       const provider = harness.registrations.environmentProviders.get(
         PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
       );
-      if (!provider) throw new Error("Missing provider");
-      const result = await provider.create({
+      if (!provider || provider.apiVersion !== 2) throw new Error("Missing provider");
+      const context = {
         project: PROJECT,
         host: HOST,
-        projectCheckout: { path: CHECKOUT_PATH, experimental_ownsPath: true },
+        projectCheckout: { path: CHECKOUT_PATH, ownsPath: true },
         gitRemote: null,
         inputs: {
           promotion: {
@@ -193,16 +194,18 @@ it.each([
             intent,
           },
         },
-        thread: makeThreadResponse(),
-        suggestedBranchName: "ignored",
+        environment: { id: "env_1", name: null, projectId: PROJECT.id },
+        branchName: async () => "ignored",
+        setup: async () => {},
         attempt: 1,
         pathKey: "promotion",
-        experimental_claimPath: claim,
+        ...(mode === "authority-missing" ? {} : { forkBranchPromotion: { threadId: makeThreadResponse().id, claimPath: claim } }),
         report: { step() {}, log() {} },
         signal: new AbortController().signal,
-      });
-      if (mode === "claim-refused") {
-        expect(result.status).toBe("failed");
+      };
+      const result = await provider.create(context);
+      if (mode === "claim-refused" || mode === "authority-missing") {
+        expect(result).toMatchObject({ status: "failed", message: "Branch promotion reservation is no longer held" });
         expect(hostCall).not.toHaveBeenCalled();
       } else if (mode === "transport")
         expect(result).toMatchObject({ status: "failed", message: "offline" });

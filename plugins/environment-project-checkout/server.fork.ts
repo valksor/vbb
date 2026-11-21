@@ -1,3 +1,4 @@
+import { branchPromotionAuthoritySchema } from "bb-checkout-contract/branch-promotion";
 import type {
   BranchPromotionRequest,
   BranchPromotionSnapshot,
@@ -56,7 +57,10 @@ export async function createPromotion(args: {
       message: "Promotion cannot be combined with checkout inputs",
     };
   }
-  if (!(await context.experimental_claimPath(promotion.intent.path))) {
+  const authority = branchPromotionAuthoritySchema.safeParse(
+    "forkBranchPromotion" in context ? context.forkBranchPromotion : undefined,
+  );
+  if (!authority.success || !(await authority.data.claimPath(promotion.intent.path))) {
     return {
       status: "failed",
       message: "Branch promotion reservation is no longer held",
@@ -67,7 +71,7 @@ export async function createPromotion(args: {
     (await args.otherLiveThreadUsesPath({
       hostId,
       path: promotion.intent.path,
-      threadId: context.thread.id,
+      threadId: authority.data.threadId,
     }));
   const operationId = promotion.intent.operationId;
   reports.set(operationId, context.report);

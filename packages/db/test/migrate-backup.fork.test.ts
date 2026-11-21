@@ -68,6 +68,11 @@ const UPSTREAM_TAGS_AFTER_FORK_ONLY = [
   "0169_resume_threads_general_setting",
   "0170_machine_teardown_recovery",
   "0171_plugin_marketplace_enabled",
+  "0172_environment_holds_and_create_pending",
+  "0173_queued_message_recheck_at",
+  "0174_fork_history_copy_index",
+  "0175_thread_search_order_index",
+  "0176_environment_path_index",
 ];
 
 const tempDirs: string[] = [];

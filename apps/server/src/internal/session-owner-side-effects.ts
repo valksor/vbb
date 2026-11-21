@@ -2,6 +2,7 @@ import {
   closeSession,
   getSessionById,
   listActiveHostThreads,
+  listRuntimeHostThreadIds,
   listHostThreadIdsWithInterruptiblePendingInteractions,
   type HostDaemonSessionRow,
 } from "@bb/db";
@@ -366,7 +367,7 @@ function releaseMcpHostWork(
   deps: LoggedPendingInteractionWorkSessionDeps & McpHostCleanupDeps,
   hostId: string,
 ): void {
-  for (const threadId of listHostThreadIds(deps.db, { hostId })) {
+  for (const threadId of listRuntimeHostThreadIds(deps.db, { hostId })) {
     deps.mcpTools.cancelThread(threadId);
     void (async () => {
       try {

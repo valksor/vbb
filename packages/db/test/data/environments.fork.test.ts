@@ -56,7 +56,7 @@ describe("bindEnvironmentPath", () => {
       providerOwnsPath: false,
       environmentProviderId: "project-checkout",
       environmentProviderPluginId: "environment-project-checkout",
-      environmentProviderInstanceKey: `${thread.id}-1`,
+      environmentProviderInstanceKey: () => `${thread.id}-1`,
       environmentProviderSelection: {
         machine: { type: "existing", hostId: host.id },
         inputs: {},
@@ -72,6 +72,7 @@ describe("bindEnvironmentPath", () => {
       fixture.db,
       fixture.reserved,
       "/tmp/adopted",
+      fixture.existing.id,
     );
 
     expect(adopted.id).toBe(fixture.existing.id);
@@ -86,7 +87,7 @@ describe("bindEnvironmentPath", () => {
 
   it("clears the adopted marker when a removed reservation is reused", () => {
     const fixture = adoptionFixture();
-    bindEnvironmentPath(fixture.db, fixture.reserved, "/tmp/adopted");
+    bindEnvironmentPath(fixture.db, fixture.reserved, "/tmp/adopted", fixture.existing.id);
     fixture.db
       .update(environments)
       .set({ teardownStatus: "removed" })
@@ -102,7 +103,7 @@ describe("bindEnvironmentPath", () => {
       providerOwnsPath: false,
       environmentProviderId: "project-checkout",
       environmentProviderPluginId: "environment-project-checkout",
-      environmentProviderInstanceKey: `${fixture.thread.id}-2`,
+      environmentProviderInstanceKey: () => `${fixture.thread.id}-2`,
       environmentProviderSelection: {
         machine: { type: "existing", hostId: fixture.host.id },
         inputs: {},

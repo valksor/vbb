@@ -79,6 +79,7 @@ export default async function checkoutPlugin(bb: BbPluginApi): Promise<void> {
   async function liveThreadUsesPath(args: {
     hostId: string;
     path: string;
+    threadId?: string | null;
   }): Promise<boolean> {
     for (const row of await listEnvironmentsAtPath(args)) {
       for (let offset = 0; ; offset += LIST_PAGE_SIZE) {
@@ -88,7 +89,7 @@ export default async function checkoutPlugin(bb: BbPluginApi): Promise<void> {
           limit: LIST_PAGE_SIZE,
           offset,
         });
-        if (threads.some((thread) => LIVE_THREAD_STATUSES.has(thread.status))) {
+        if (threads.some((thread) => thread.id !== args.threadId && LIVE_THREAD_STATUSES.has(thread.status))) {
           return true;
         }
         if (threads.length < LIST_PAGE_SIZE) break;
@@ -245,7 +246,7 @@ export default async function checkoutPlugin(bb: BbPluginApi): Promise<void> {
           promotion: context.inputs.promotion,
           reports,
           host,
-          otherLiveThreadUsesPath,
+          otherLiveThreadUsesPath: liveThreadUsesPath,
           liveThreadMessage: LIVE_THREAD_MESSAGE,
           timeoutMs: ATTACH_TIMEOUT_MS,
         });

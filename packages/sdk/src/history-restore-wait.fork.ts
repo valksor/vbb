@@ -1,6 +1,6 @@
 import { toRecord } from "@bb/core-ui";
 import type { ThreadHistoryRestoreResponse } from "@bb/server-contract";
-import { BbHttpError } from "./response.js";
+import { BbHttpError } from "./http-error.js";
 
 export const HISTORY_RESTORE_POLL_MS = 1_000;
 export const HISTORY_RESTORE_WAIT_TIMEOUT_MS = 5 * 60_000;

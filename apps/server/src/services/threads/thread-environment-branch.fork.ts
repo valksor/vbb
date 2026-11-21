@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   branchPromotionSnapshotSchema,
   gitBranchNameSchema,
+  type BranchPromotionAuthority,
   type BranchPromotionRequest,
   type DynamicTool,
   type Thread,
@@ -113,43 +114,68 @@ async function invokeBranchOperation(
     const record = getEnvironmentProvider("project-checkout");
     if (!host || !record)
       throw new Error("Project checkout provider or host is unavailable.");
+    const environment = getEnvironment(deps.db, operation.environmentId);
+    if (!environment) throw new Error("Branch promotion environment is unavailable.");
     if (request.action === "enter")
       markBranchPromotionRunning(deps.db, operation.id);
     const invocation = await invokeEnvironmentProvider(
       record,
       "branch promotion",
-      () =>
-        record.provider.create({
-          thread: toThreadResponseFromThread(deps, { thread }),
+      () => {
+        const provider = record.provider;
+        const claimPath = async (path: string) =>
+          path === operation.path &&
+          ownsBranchPromotionClaim(deps.db, operation);
+        const common = {
           project: requirePublicProject(deps.db, thread.projectId),
           host,
-          projectCheckout: {
-            path: operation.path,
-            experimental_ownsPath: false,
-          },
           gitRemote: null,
           inputs: { promotion: request },
-          suggestedBranchName: operation.intent.target.name,
           attempt: 0,
           pathKey: operation.id,
-          ...{ rebuild: false, previous: null },
-          experimental_claimPath: async (path) =>
-            path === operation.path &&
-            ownsBranchPromotionClaim(deps.db, operation),
           report: {
-            step: (step) =>
+            step: (step: string) =>
               deps.logger.debug(
                 { operationId: operation.id, step },
                 "Branch promotion progress",
               ),
-            log: (log) =>
+            log: (log: string) =>
               deps.logger.debug(
                 { operationId: operation.id, log },
                 "Branch promotion output",
               ),
           },
           signal,
-        }),
+        };
+        if (provider.apiVersion === 2) {
+          const context: Parameters<typeof provider.create>[0] & {
+            forkBranchPromotion: BranchPromotionAuthority;
+          } = {
+            ...common,
+            projectCheckout: { path: operation.path, ownsPath: false },
+            environment: {
+              id: environment.id,
+              name: environment.name,
+              projectId: environment.projectId,
+            },
+            branchName: async () => operation.intent.target.name,
+            setup: async () => {},
+            forkBranchPromotion: { threadId: thread.id, claimPath },
+          };
+          return provider.create(context);
+        }
+        return provider.create({
+          ...common,
+          thread: toThreadResponseFromThread(deps, { thread }),
+          projectCheckout: {
+            path: operation.path,
+            experimental_ownsPath: false,
+          },
+          suggestedBranchName: operation.intent.target.name,
+          ...{ rebuild: false, previous: null },
+          experimental_claimPath: claimPath,
+        });
+      },
     );
     if (!invocation.ok) throw new Error(invocation.error);
     const result = providerResultSchema.parse(invocation.value);
@@ -328,7 +354,7 @@ export async function handleEnterBranchToolCall(
                 name: buildSuggestedBranchName({
                   branchPrefix: getAppSettings(deps.db).managedBranchPrefix,
                   title: thread.title ?? thread.titleFallback,
-                  threadId: thread.id,
+                  id: thread.id,
                 }),
               }
             : { kind: "existing", name: parsed.data.branch },
