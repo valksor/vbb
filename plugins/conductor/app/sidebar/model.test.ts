@@ -42,6 +42,7 @@ function thread(
   return {
     id,
     projectId: options.projectId ?? "p1",
+    experimental_spaceId: null,
     title: id,
     titleFallback: null,
     displayTitle: id,
@@ -57,6 +58,7 @@ function thread(
     runtimeStatus: "idle",
     queuedWork: "none",
     hasPendingInteraction: false,
+    pendingInteractionKind: null,
     activity: {
       workflows: 0,
       backgroundAgents: 0,

@@ -11,6 +11,7 @@ export default async function spaceWorkspacePlugin(
   });
 
   bb.experimental_environments.register({
+    apiVersion: 2,
     id: SPACE_WORKSPACE_ENVIRONMENT_PROVIDER_ID,
     displayName: "Space directory",
     description:

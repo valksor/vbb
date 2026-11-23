@@ -31,8 +31,13 @@ import {
 import { createLifecycleDedupers } from "../../../apps/server/src/lifecycle-dedupers.js";
 import { createApp } from "../../../apps/server/src/server.js";
 import { createAiServiceRegistry } from "../../../apps/server/src/services/ai/ai-service-registry.js";
+import { createColdStorageService } from "../../../apps/server/src/services/threads/cold-storage.js";
 import { PendingInteractionLifecycle } from "../../../apps/server/src/services/interactions/pending-interactions.js";
 import { createMachineAuthService } from "../../../apps/server/src/services/machine-auth.js";
+import { McpSessionService } from "../../../apps/server/src/services/mcp/sessions.js";
+import { McpToolService } from "../../../apps/server/src/services/mcp/tools.js";
+import { McpContextService } from "../../../apps/server/src/services/mcp/context.js";
+import { McpAuthorizationService } from "../../../apps/server/src/services/mcp/authorization.js";
 import {
   createProviderRegistryService,
   type ProviderRegistryService,
@@ -245,6 +250,19 @@ async function startIntegrationServer(
     logger: testLogger,
   });
   await machineAuth.ensureReady();
+  const coldStorage = createColdStorageService({
+    dataDir: serverDataDir,
+    databasePath: ":memory:",
+    db,
+    logger: testLogger,
+    notifyHistoryRewritten: (threadId) => {
+      hub.notifyThread(threadId, ["history-rewritten"]);
+    },
+  });
+  const mcpSessions = new McpSessionService();
+  const mcpTools = new McpToolService(mcpSessions);
+  const mcpContext = new McpContextService(mcpSessions);
+  const mcpAuthorization = new McpAuthorizationService(mcpSessions);
   const lifecycleDedupers = createLifecycleDedupers();
   const bbAppManagedConfig = await createBbAppManagedConfigReloader({
     config,
@@ -260,12 +278,16 @@ async function startIntegrationServer(
   await recordFirstPartyProviderBridgeArtifacts(pluginHostArtifacts);
   const aiServices = createAiServiceRegistry();
   const pendingInteractions = new PendingInteractionLifecycle({
+    coldStorage,
     config,
     db,
     hub,
     lifecycleDedupers,
     logger: testLogger,
     machineAuth,
+    mcpAuthorization,
+    mcpSessions,
+    mcpTools,
     providerRegistry,
     pluginHostArtifacts,
     aiServices,
@@ -300,12 +322,16 @@ async function startIntegrationServer(
         getAppSettings(db).resumeThreadsAfterRestart,
       sendHold: createAppUpdateSendHold({
         aiServices,
+        coldStorage,
         config,
         db,
         hub,
         lifecycleDedupers,
         logger: testLogger,
         machineAuth,
+        mcpAuthorization,
+        mcpSessions,
+        mcpTools,
         pendingInteractions,
         pluginHostArtifacts,
         providerRegistry,
@@ -345,12 +371,17 @@ async function startIntegrationServer(
     providerLiveCommands: createProviderLiveCommandsCache(),
     pluginHostArtifacts,
     aiServices,
+    coldStorage,
     config,
     db,
     hub,
     lifecycleDedupers,
     logger: testLogger,
     machineAuth,
+    mcpAuthorization,
+    mcpContext,
+    mcpSessions,
+    mcpTools,
     pendingInteractions,
     sharedPorts,
     skillTreeRegistry,

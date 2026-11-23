@@ -56,14 +56,17 @@ async function setup() {
     step: (text) => steps.push(text),
     log: () => undefined,
   };
-  const context: PluginEnvironmentProviderCreateContext = {
-    thread: makeThreadResponse({ id: "thr_1", projectId: "personal" }),
+  const context = {
+    environment: { id: "env_1", name: "Test space", projectId: "personal" },
     project: PERSONAL_PROJECT,
     host: makeHostResponse({ id: HOST_ID, name: "Fake machine" }),
+    thread: makeThreadResponse({ id: "thr_1", projectId: "personal" }),
     projectCheckout: null,
     gitRemote: null,
     inputs: { spaceId: SPACE_ID },
     suggestedBranchName: "bb/test",
+    branchName: async () => "bb/test",
+    setup: async () => undefined,
     attempt: 1,
     pathKey: "thr_1",
     experimental_claimPath: async () => true,

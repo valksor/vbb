@@ -38,6 +38,7 @@ export async function hasRunningChild(
     const children = await bb.sdk.threads.list({
       parentThreadId: threadId,
       archived: false,
+      limit: 200,
     });
     return children.some(
       (child) =>

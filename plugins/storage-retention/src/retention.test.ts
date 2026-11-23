@@ -178,7 +178,7 @@ describe("retention plugin", () => {
             offset = 0,
             limit = 500,
             threadIds,
-          }: ListArgs = {}) =>
+          }: ListArgs = { limit: 500 }) =>
             threadIds === undefined
               ? rows.slice(offset, offset + limit)
               : rows.filter((row) => threadIds.includes(row.id)),
@@ -356,7 +356,7 @@ function scenarioHost(scenario: Scenario) {
     pluginId: "storage-retention",
     sdk: {
       threads: {
-        list: async (args: ListArgs = {}) => {
+        list: async (args: ListArgs = { limit: 500 }) => {
           if (args.threadIds === undefined) {
             const offset = args.offset ?? 0;
             if (offset === 0) calls.fullReads++;
