@@ -130,6 +130,19 @@ export function buildMacGhosttyRunCommandOpenArgs(args: {
   return ["-na", "Ghostty.app", "--args", "-e", "/bin/sh", "-lc", args.wrapper];
 }
 
+export function buildMacTabbyRunCommandOpenArgs(args: {
+  wrapperPath: string;
+}): string[] {
+  return ["-n", "-b", "org.tabby", "--args", "run", args.wrapperPath];
+}
+
+const TABBY_LOGIN_PATH_BOOTSTRAP =
+  'login_path=$("${SHELL:-/bin/sh}" -lc \'printf "BB_LOGIN_PATH=%s\\n" "$PATH"\' 2>/dev/null | sed -n \'s/^BB_LOGIN_PATH=//p\' | tail -n 1); if [ -n "$login_path" ]; then PATH="$login_path"; export PATH; fi';
+
+function buildMacTabbyRunCommandWrapper(wrapper: string): string {
+  return `${TABBY_LOGIN_PATH_BOOTSTRAP}; ${wrapper}`;
+}
+
 function buildLinuxTerminalRunCommandInvocation(
   executable: string,
   wrapper: string,
@@ -208,6 +221,19 @@ async function resolveMacRunCommandOpenInvocation(
         file: "open",
         args: buildMacGhosttyRunCommandOpenArgs({ wrapper: script.wrapper }),
       };
+    case "tabby": {
+      const wrapperPath = path.join(script.scriptDir, "wrapper.sh");
+      await fs.writeFile(
+        wrapperPath,
+        `#!/bin/sh\nrm -f "$0"\n${buildMacTabbyRunCommandWrapper(script.wrapper)}\n`,
+        { mode: 0o700 },
+      );
+      return {
+        env: runtime.env,
+        file: "open",
+        args: buildMacTabbyRunCommandOpenArgs({ wrapperPath }),
+      };
+    }
     default:
       throw new WorkspaceOpenTargetError({
         code: "target_unavailable",
@@ -260,11 +286,10 @@ async function resolveRunCommandOpenInvocation(
 }
 
 async function removeTerminalRunCommandScript(
-  script: TerminalRunCommandScriptPaths,
+  scriptDir: string,
 ): Promise<void> {
   try {
-    await fs.rm(script.scriptPath, { force: true });
-    await fs.rmdir(script.scriptDir);
+    await fs.rm(scriptDir, { force: true, recursive: true });
   } catch {}
 }
 
@@ -323,7 +348,7 @@ export async function tryRunCommandInTargetWithRuntime(
       runtime,
     );
   } catch (error) {
-    await removeTerminalRunCommandScript({ scriptDir, scriptPath });
+    await removeTerminalRunCommandScript(scriptDir);
     throw error;
   }
   return true;

@@ -1,4 +1,7 @@
+import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -46,6 +49,7 @@ interface ExecFileCall {
 
 const MAC_BUNDLE_APP_PATHS: ReadonlyArray<readonly [string, string]> = [
   ["com.mitchellh.ghostty", "/Applications/Ghostty.app"],
+  ["org.tabby", "/Applications/Tabby.app"],
 ];
 
 function createExecFile(args: {
@@ -332,6 +336,7 @@ describe("terminal run-command capability matrix", () => {
     expect(capabilitiesById.get("terminal")?.runCommand).toBe(true);
     expect(capabilitiesById.get("iterm2")?.runCommand).toBe(true);
     expect(capabilitiesById.get("ghostty")?.runCommand).toBe(true);
+    expect(capabilitiesById.get("tabby")?.runCommand).toBe(true);
     expect(capabilitiesById.get("warp")?.runCommand).toBeUndefined();
     expect(capabilitiesById.get("vscode")?.runCommand).toBeUndefined();
     expect(capabilitiesById.get("zed")?.runCommand).toBeUndefined();
@@ -473,6 +478,86 @@ describe("terminal run-command launches", () => {
     }
   });
 
+  it("launches Tabby commands through a self-deleting wrapper with the login PATH", async () => {
+    const calls: ExecFileCall[] = [];
+    const before = new Set(await readdir(tmpdir()));
+    const workspacePath = mkdtempSync(path.join(tmpdir(), WORKSPACE_PREFIX));
+
+    try {
+      await openPathInTargetWithRuntime(
+        runCommandArgs({ path: workspacePath, targetId: "tabby" }),
+        createRuntime({ execFile: createExecFile({ calls }) }),
+      );
+
+      const runDir = await findCreatedRunDir(before);
+      const wrapperPath = path.join(runDir, "wrapper.sh");
+      const wrapper = readFileSync(wrapperPath, "utf8");
+
+      expect(statSync(wrapperPath).mode & 0o777).toBe(0o700);
+      expect(wrapper.startsWith('#!/bin/sh\nrm -f "$0"\n')).toBe(true);
+      expect(wrapper).toContain(
+        'login_path=$("${SHELL:-/bin/sh}" -lc \'printf "BB_LOGIN_PATH=%s\\n" "$PATH"\'',
+      );
+      expect(wrapper).toContain('PATH="$login_path"; export PATH');
+      expect(wrapper).toContain(`cd '${workspacePath}'`);
+      expect(wrapper).toContain(`rm -f '${path.join(runDir, "command.sh")}'`);
+      expect(wrapper).toContain(SHELL_TAIL);
+
+      const openCall = calls.find((call) => call.file === "open");
+      expect(openCall?.args).toEqual([
+        "-n",
+        "-b",
+        "org.tabby",
+        "--args",
+        "run",
+        wrapperPath,
+      ]);
+      rmSync(runDir, { recursive: true, force: true });
+    } finally {
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
+  it("takes only the marked login PATH when the login shell prints extra output", async () => {
+    const calls: ExecFileCall[] = [];
+    const before = new Set(await readdir(tmpdir()));
+    const workspacePath = mkdtempSync(path.join(tmpdir(), WORKSPACE_PREFIX));
+    const fakeShellPath = path.join(workspacePath, "fake-login-shell");
+
+    try {
+      writeFileSync(
+        fakeShellPath,
+        '#!/bin/sh\nprintf "login noise before\\n"\nprintf "BB_LOGIN_PATH=/fake/bin:/usr/bin:/bin\\n"\nprintf "login noise after\\n"\n',
+      );
+      chmodSync(fakeShellPath, 0o700);
+
+      await openPathInTargetWithRuntime(
+        runCommandArgs({
+          command: 'printf "PATH=%s\\n" "$PATH"',
+          path: workspacePath,
+          targetId: "tabby",
+        }),
+        createRuntime({ execFile: createExecFile({ calls }) }),
+      );
+
+      const runDir = await findCreatedRunDir(before);
+      const result = spawnSync(path.join(runDir, "wrapper.sh"), {
+        encoding: "utf8",
+        env: {
+          HOME: workspacePath,
+          PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+          SHELL: fakeShellPath,
+        },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("PATH=/fake/bin:/usr/bin:/bin");
+      expect(existsSync(runDir)).toBe(false);
+    } finally {
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
   it("falls back to /bin/sh with a notice at launch when the interpreter is absent", async () => {
     const calls: ExecFileCall[] = [];
     const workspacePath = mkdtempSync(path.join(tmpdir(), WORKSPACE_PREFIX));
@@ -589,6 +674,29 @@ describe("terminal run-command launches", () => {
           }),
         ),
       ).rejects.toThrow("Launch failed: osascript");
+
+      const remaining = (await readdir(tmpdir())).filter(
+        (name) =>
+          name.startsWith(TERMINAL_RUN_COMMAND_TEMP_DIR_PREFIX) &&
+          !before.has(name),
+      );
+      expect(remaining).toEqual([]);
+    } finally {
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
+  it("removes the Tabby wrapper dir when the launch fails", async () => {
+    const before = new Set(await readdir(tmpdir()));
+    const workspacePath = mkdtempSync(path.join(tmpdir(), WORKSPACE_PREFIX));
+
+    try {
+      await expect(
+        openPathInTargetWithRuntime(
+          runCommandArgs({ path: workspacePath, targetId: "tabby" }),
+          createRuntime({ execFile: createExecFile({ failFiles: ["open"] }) }),
+        ),
+      ).rejects.toThrow("Launch failed: open");
 
       const remaining = (await readdir(tmpdir())).filter(
         (name) =>

@@ -8,10 +8,14 @@ import {
   LINE_ONLY_FILE_OPEN_CAPABILITIES,
   TERMINAL_OPEN_CAPABILITIES,
 } from "./capabilities.js";
-import { TERMINAL_RUN_COMMAND_CAPABILITIES } from "./terminal-run-command-capabilities.fork.js";
+import {
+  TERMINAL_BASIC_RUN_COMMAND_CAPABILITIES,
+  TERMINAL_RUN_COMMAND_CAPABILITIES,
+} from "./terminal-run-command-capabilities.fork.js";
 import {
   buildMacGhosttyLocalOpenArgs,
   buildMacGhosttyRemoteSshOpenArgs,
+  buildMacTabbyLocalOpenArgs,
   buildMacTerminalAppLocalOpenArgs,
   buildMacTerminalLocalOpenArgs,
   buildMacTerminalRemoteSshOpenArgs,
@@ -636,6 +640,24 @@ export const LAUNCH_ADAPTERS: LaunchAdapter[] = [
             path: args.path,
             sshAuthority: args.sshAuthority,
           }),
+      },
+    },
+  },
+  {
+    capabilities: TERMINAL_BASIC_RUN_COMMAND_CAPABILITIES,
+    icon: { kind: "symbol", name: "terminal" },
+    id: "tabby",
+    kind: "terminal",
+    label: "Tabby",
+    fileOpenBehavior: "containing-directory",
+    macos: {
+      openMode: "application",
+      appName: "Tabby",
+      bundleIds: ["org.tabby"],
+      builtIn: false,
+      localTerminalOpenCommand: {
+        executable: "open",
+        toArgs: (args) => buildMacTabbyLocalOpenArgs(args),
       },
     },
   },

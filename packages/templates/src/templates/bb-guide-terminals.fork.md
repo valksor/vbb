@@ -16,14 +16,19 @@ completion. The command runs on this machine
 through the local bb host daemon: `BB_HOST_DAEMON_PORT` is used when set,
 otherwise the CLI discovers the local daemon ports from the bb server and
 probes them in order. On macOS the run-capable targets are Terminal.app, iTerm2,
-and Ghostty; Linux terminals are supported through their platform terminal
-target.
+Ghostty, and Tabby; Linux terminals are supported through their platform
+terminal target. Tabby shows its own `Run "<path>"?` confirmation before every
+command. Because this command reports success before Tabby's prompt, cancelling
+that prompt means the command never runs and a terminal handoff stays pending
+until you report an outcome.
 
 Safety: the command executes in the user's terminal application with that
 terminal's own system permissions (macOS TCC grants), not inside any bb
-sandbox. Shell history records the wrapper command, which contains the working
-directory and a temporary script path; the command text itself does not enter
-shell history. Prefer this command only for text the user has seen.
+sandbox. For targets that type the command into a shell, shell history records
+the wrapper command, which contains the working directory and a temporary
+script path; the command text itself does not enter shell history. Tabby runs
+the script directly, so it adds nothing to shell history. Prefer this command
+only for text the user has seen.
 
 Failures exit non-zero with a reason: the local daemon is unreachable, the
 daemon's `runCommandEnabled` gate is off (`npx bb-app client run-command on`

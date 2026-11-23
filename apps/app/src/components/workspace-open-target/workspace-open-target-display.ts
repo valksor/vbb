@@ -25,6 +25,7 @@ const WORKSPACE_OPEN_TARGET_FALLBACK_LABELS: Record<
   rider: "Rider",
   rustrover: "RustRover",
   "sublime-text": "Sublime Text",
+  tabby: "Tabby",
   terminal: "Terminal",
   textmate: "TextMate",
   "vscode-insiders": "VS Code Insiders",
@@ -53,6 +54,7 @@ export function getWorkspaceOpenTargetFallbackIcon(
     case "terminal":
     case "iterm2":
     case "ghostty":
+    case "tabby":
     case "warp":
       return { kind: "symbol", name: "terminal" };
     default:

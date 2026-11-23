@@ -1209,6 +1209,36 @@ describe("workspace open targets", () => {
     }
   });
 
+  it("discovers Tabby with its bundle id and run-command capability", async () => {
+    const targets = await listWorkspaceOpenTargetsWithRuntime(
+      createRuntime({
+        execFile: createAvailableExecFile({
+          availableBundleIdSubstrings: ["org.tabby"],
+        }),
+      }),
+    );
+
+    expect(targets.find((target) => target.id === "tabby")).toMatchObject({
+      capabilities: {
+        openDirectory: true,
+        openFile: true,
+        openFileAtColumn: false,
+        openFileAtLine: false,
+        runCommand: true,
+      },
+      kind: "terminal",
+      label: "Tabby",
+    });
+  });
+
+  it("omits Tabby when it is not installed", async () => {
+    const targets = await listWorkspaceOpenTargetsWithRuntime(
+      createRuntime({ execFile: createAvailableExecFile({}) }),
+    );
+
+    expect(targets.map((target) => target.id)).not.toContain("tabby");
+  });
+
   it("discovers Antigravity with the current bundle id", async () => {
     const execFile = createAvailableExecFile({
       availableBundleIdSubstrings: ["com.google.antigravity"],
@@ -2175,6 +2205,32 @@ describe("workspace open targets", () => {
       expected: ({ workspacePath }) => ({
         file: "open",
         args: ["-a", "Ghostty", workspacePath],
+      }),
+    },
+    {
+      name: "a directory in Tabby",
+      targetId: "tabby",
+      file: null,
+      location: null,
+      bundleIds: ["org.tabby"],
+      executables: [],
+      warpInstalled: false,
+      expected: ({ workspacePath }) => ({
+        file: "open",
+        args: ["-n", "-b", "org.tabby", "--args", "open", workspacePath],
+      }),
+    },
+    {
+      name: "a file in Tabby at the containing directory",
+      targetId: "tabby",
+      file: "README.md",
+      location: { lineNumber: 22, columnNumber: 4 },
+      bundleIds: ["org.tabby"],
+      executables: [],
+      warpInstalled: false,
+      expected: ({ workspacePath }) => ({
+        file: "open",
+        args: ["-n", "-b", "org.tabby", "--args", "open", workspacePath],
       }),
     },
   ] satisfies TerminalOpenCase[])("opens $name", async (testCase) => {

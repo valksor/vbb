@@ -222,6 +222,19 @@ export function buildMacTerminalAppLocalOpenArgs(
   ];
 }
 
+export function buildMacTabbyLocalOpenArgs(
+  args: BuildMacLocalTerminalOpenArgs,
+): string[] {
+  return [
+    "-n",
+    "-b",
+    "org.tabby",
+    "--args",
+    "open",
+    args.pathType === "directory" ? args.path : path.dirname(args.path),
+  ];
+}
+
 export function buildMacTerminalRemoteSshOpenArgs(
   args: BuildMacRemoteSshOpenArgs & { appName: "Terminal" | "iTerm" },
 ): string[] {
