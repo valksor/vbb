@@ -784,13 +784,18 @@ exec '${process.execPath}' "$@"
       mkdirSync(dirname(path), { recursive: true });
       writeExecutable(path, `#!/bin/sh\necho ${output}\n`);
     };
-    writeCli(join(fixture.dataDir, "npm", "bin", "bb"), "enrollment-package");
-    const launcher = join(fixture.dataDir, "bin", "bb");
+    writeCli(
+      join(fixture.dataDir, "npm", "bin", "vbb"),
+      "enrollment-package",
+    );
+    const launcher = join(fixture.dataDir, "bin", "vbb");
     writeCli(launcher, "updated-launcher");
     const otherDir = join(fixture.homeDir, ".bb-machines", "other");
-    writeCli(join(otherDir, "npm", "bin", "bb"), "other-package");
-    writeCli(join(otherDir, "bin", "bb"), "other-launcher");
-    const shim = join(fixture.homeDir, ".local", "bin", "bb");
+    mkdirSync(otherDir, { recursive: true });
+    writeFileSync(join(otherDir, "vbb-machine"), "");
+    writeCli(join(otherDir, "npm", "bin", "vbb"), "other-package");
+    writeCli(join(otherDir, "bin", "vbb"), "other-launcher");
+    const shim = join(fixture.homeDir, ".local", "bin", "vbb");
     const env = createScriptEnv(fixture, {});
     delete env.BB_DATA_DIR;
     const runShim = (extraEnv: NodeJS.ProcessEnv) => {
@@ -818,8 +823,8 @@ exec '${process.execPath}' "$@"
       });
       expect(result.status, result.stderr).toBe(0);
     };
-    const launcher = join(fixture.dataDir, "bin", "bb");
-    const shim = join(fixture.homeDir, ".local", "bin", "bb");
+    const launcher = join(fixture.dataDir, "bin", "vbb");
+    const shim = join(fixture.homeDir, ".local", "bin", "vbb");
     const runShim = () => {
       const result = spawnSync(shim, ["--version"], {
         env: createScriptEnv(fixture, {}),
@@ -831,7 +836,7 @@ exec '${process.execPath}' "$@"
 
     install();
     writeExecutable(
-      join(fixture.dataDir, "npm", "bin", "bb"),
+      join(fixture.dataDir, "npm", "bin", "vbb"),
       "#!/bin/sh\necho machine-package\n",
     );
     expect(readFileSync(launcher, "utf8")).toContain(CLI_LAUNCHER_MARKER);
