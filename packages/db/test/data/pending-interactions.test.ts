@@ -323,6 +323,7 @@ describe("pending interactions", () => {
       hostId: host.id,
     });
     const interrupted = interruptPendingInteractionsForThreadIds(db, {
+      terminalHandoffs: "preserve",
       statusReason: "Host daemon disconnected",
       threadIds: [
         providerPending,

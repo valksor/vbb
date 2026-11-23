@@ -17,6 +17,8 @@ const FAILURE_SHAPED_ROUTES = {
     "a diagnostic probe whose answer is the probed service's result; bb settings ai-services test exits non-zero when it failed",
   "post /system/cli-skills/install":
     "a batch over machines that reports each machine's result; bb skill install-cli-skills exits non-zero when any failed",
+  "post /threads/:id/mcp/auth/finish":
+    "returns the authorization outcome; the browser auth flow reports cancelled when the user abandons it",
 } as const;
 
 type RouteLeaves<Value> = Value extends RouteDefinition

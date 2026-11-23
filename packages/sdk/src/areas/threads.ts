@@ -675,7 +675,7 @@ export interface ThreadMcpArea {
       sessionId: string;
       serverName: string;
       signal?: AbortSignal;
-    }): Promise<{ ok: true }>;
+    }): Promise<{ state: "disconnected" }>;
   };
   resources: {
     list(args: {

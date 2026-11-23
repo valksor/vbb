@@ -139,7 +139,7 @@ export function registerThreadMcpRoutes(app: Hono, deps: AppDeps): void {
       context.req.raw.signal,
     );
     deps.hub.notifyThread(thread.id, ["interactions-changed"]);
-    return context.json({ ok: true });
+    return context.json({ state: "disconnected" as const });
   });
 
   get(routes.mcpResourcesList, async (context) => {

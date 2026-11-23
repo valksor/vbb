@@ -452,6 +452,7 @@ import {
   threadMcpPromptsResolveRequestSchema,
   threadMcpResourcesReadRequestSchema,
   type ThreadMcpAuthDisconnectRequest,
+  type ThreadMcpAuthDisconnectResponse,
   type ThreadMcpAuthFinishRequest,
   type ThreadMcpAuthFinishResponse,
   type ThreadMcpAuthStartRequest,
@@ -1901,7 +1902,7 @@ export const publicApiRoutes = {
       request: jsonRequest<PathId, ThreadMcpAuthDisconnectRequest>(
         threadMcpAuthDisconnectRequestSchema,
       ),
-      response: jsonResponse<{ ok: true }>(),
+      response: jsonResponse<ThreadMcpAuthDisconnectResponse>(),
     }),
     mcpResourcesList: defineRoute({
       path: "/threads/:id/mcp/resources",

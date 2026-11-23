@@ -216,7 +216,8 @@ describe("createAgentRuntime tool calls", () => {
 
     try {
       handleRuntimeProviderRequest({
-        toolCalls: new RuntimeToolCalls(),
+        toolCalls: new RuntimeProviderRequests(),
+        interactiveRequests: new RuntimeProviderRequests(),
         getActiveTurnId: () => "turn-1",
         getThreadExecutionOptions: () => undefined,
         onInteractiveRequest: async () => ({ decision: "deny" }),

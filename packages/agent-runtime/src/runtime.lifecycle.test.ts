@@ -833,7 +833,7 @@ describe("createAgentRuntime lifecycle", () => {
       await runtime.shutdown();
     });
 
-    it("preserves active turn state when the stop request fails", async () => {
+    it("shuts the provider down when the stop request fails on its only thread", async () => {
       const events: ThreadEvent[] = [];
       const record = createScriptedEchoRequestRecord();
       const runtime = createScriptedEchoRuntime({
@@ -864,6 +864,60 @@ describe("createAgentRuntime lifecycle", () => {
         input: [promptTextInput({ text: "delay:500" })],
         options: fullRuntimeOptions,
       });
+      await waitForThreadTurnStarted({
+        events,
+        providerId: "fake",
+        runtime,
+        threadId: "t1",
+      });
+
+      await expect(runtime.stopThread({ threadId: "t1" })).resolves.toEqual({
+        providerCheckpointId: null,
+      });
+      expect(runtime.hasThread("t1")).toBe(false);
+      expect(runtime.getActiveTurnId("t1")).toBeNull();
+
+      await runtime.shutdown();
+    });
+
+    it("preserves active turn state when the stop request fails on a provider hosting other threads", async () => {
+      const events: ThreadEvent[] = [];
+      const record = createScriptedEchoRequestRecord();
+      const runtime = createScriptedEchoRuntime({
+        runtime: {
+          workspacePath: tmpDir,
+          env: record.env,
+          onEvent: (event) => events.push(event),
+        },
+        launch: {
+          scripted: {
+            failMethods: [
+              { method: "thread/stop", message: "stop command failed" },
+            ],
+          },
+        },
+      });
+
+      await runtime.startThread({
+        environmentId: "env-1",
+        threadId: "t1",
+        projectId: "p1",
+        providerId: "fake",
+        options: fullRuntimeOptions,
+      });
+      await runtime.startThread({
+        environmentId: "env-1",
+        threadId: "t2",
+        projectId: "p1",
+        providerId: "fake",
+        options: fullRuntimeOptions,
+      });
+      await runtime.runTurn({
+        clientRequestId: "creq_222222223q",
+        threadId: "t1",
+        input: [promptTextInput({ text: "delay:500" })],
+        options: fullRuntimeOptions,
+      });
       const { turnId } = await waitForThreadTurnStarted({
         events,
         providerId: "fake",
@@ -875,6 +929,7 @@ describe("createAgentRuntime lifecycle", () => {
         /stop command failed/,
       );
       expect(runtime.getActiveTurnId("t1")).toBe(turnId);
+      expect(runtime.hasThread("t1")).toBe(true);
 
       await expect(
         runtime.steerTurn({

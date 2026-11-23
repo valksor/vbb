@@ -167,6 +167,13 @@ export type ThreadMcpAuthDisconnectRequest = z.infer<
   typeof threadMcpAuthDisconnectRequestSchema
 >;
 
+export const threadMcpAuthDisconnectResponseSchema = z
+  .object({ state: z.literal("disconnected") })
+  .strict();
+export type ThreadMcpAuthDisconnectResponse = z.infer<
+  typeof threadMcpAuthDisconnectResponseSchema
+>;
+
 export const threadMcpResourcesReadRequestSchema = z.union([
   z
     .object({

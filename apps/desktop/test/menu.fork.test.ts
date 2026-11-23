@@ -19,9 +19,11 @@ function menuArgs(): InstallApplicationMenuArgs {
     accelerators: {
       closeWindowOrSideTab: undefined,
       createNewWindow: undefined,
+      forceReloadWindow: undefined,
       openNewTab: undefined,
       openNewThread: undefined,
       openSettings: undefined,
+      reloadWindow: undefined,
       reopenClosedTab: undefined,
     },
     addServer: () => {},
