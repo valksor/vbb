@@ -83,6 +83,7 @@ function createThreadStartCommand(): ThreadStartCommand {
       permissionEscalation: null,
     },
     instructions: "Be a helpful coding agent.",
+    additionalWorkspaceFolders: [],
     dynamicTools: [],
     contributedEnv: [],
     injectedSkillSources: [],

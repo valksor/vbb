@@ -352,6 +352,7 @@ export async function buildThreadStartCommand(
       threadId: args.thread.id,
     }),
     instructions: runtimeContext.instructions,
+    additionalWorkspaceFolders: runtimeContext.additionalWorkspaceFolders,
     dynamicTools: runtimeContext.dynamicTools,
     mcpSession: runtimeContext.mcpSession,
     contributedEnv: runtimeContext.contributedEnv,
@@ -395,6 +396,8 @@ function buildPreparedTurnSubmitCommandPayload(
       bridgeLaunch,
       providerThreadId: args.providerThreadId,
       instructions: args.runtimeContext.instructions,
+      additionalWorkspaceFolders:
+        args.runtimeContext.additionalWorkspaceFolders,
       dynamicTools: args.runtimeContext.dynamicTools,
       mcpSession: args.runtimeContext.mcpSession,
       contributedEnv: args.runtimeContext.contributedEnv,

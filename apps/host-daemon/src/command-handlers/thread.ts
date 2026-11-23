@@ -224,8 +224,15 @@ async function resumeThreadRuntimeIfMissing(
     entry,
     threadId: command.threadId,
   });
+  const additionalWorkspaceWriteRoots =
+    await options.runtimeManager.resolveThreadWorkspaceWriteRoots({
+      additionalWorkspaceFolders: resumeContext.additionalWorkspaceFolders,
+      entry,
+      threadId: command.threadId,
+    });
   try {
     const result = await entry.runtime.resumeThread({
+      additionalWorkspaceWriteRoots,
       bridgeLaunch,
       skillRoots: entry.skillRoots,
       environmentId: command.environmentId,
@@ -280,8 +287,15 @@ export async function startThread(
       entry,
       threadId: command.threadId,
     });
+    const additionalWorkspaceWriteRoots =
+      await options.runtimeManager.resolveThreadWorkspaceWriteRoots({
+        additionalWorkspaceFolders: command.additionalWorkspaceFolders,
+        entry,
+        threadId: command.threadId,
+      });
     try {
       const result = await entry.runtime.startThread({
+        additionalWorkspaceWriteRoots,
         bridgeLaunch,
         skillRoots: entry.skillRoots,
         environmentId: command.environmentId,
@@ -328,8 +342,15 @@ export async function prepareThreadRewind(
     entry,
     threadId: command.threadId,
   });
+  const additionalWorkspaceWriteRoots =
+    await options.runtimeManager.resolveThreadWorkspaceWriteRoots({
+      additionalWorkspaceFolders: command.additionalWorkspaceFolders,
+      entry,
+      threadId: command.threadId,
+    });
   try {
     const result = await entry.runtime.prepareThreadRewind({
+      additionalWorkspaceWriteRoots,
       bridgeLaunch,
       skillRoots: entry.skillRoots,
       environmentId: command.environmentId,
