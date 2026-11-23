@@ -736,23 +736,27 @@ async function runCreate(
     if (result.status === "created") {
       const created = result;
       const producedPath = canonicalizeHostPath(result.path);
-      if (record.provider.apiVersion === 1 && target.row === null) {
+      if (target.row === null) {
         const existing = findProjectEnvironmentByHostPath(
           deps.db,
           context.project.id,
           context.host.id,
           producedPath,
         );
-        if (
+        const foreignProvider =
           existing !== null &&
           existing.environmentProviderId !== null &&
           (existing.environmentProviderId !== record.provider.id ||
-            existing.environmentProviderPluginId !== record.pluginId)
-        )
+            existing.environmentProviderPluginId !== record.pluginId);
+        if (foreignProvider && record.provider.apiVersion === 1)
           throw new Error(
             `Workspace ${producedPath} is owned by the "${existing.environmentProviderId}" environment provider (plugin "${existing.environmentProviderPluginId ?? "unknown"}").`,
           );
-        if (existing !== null && existing.id !== provisioning.id)
+        if (
+          !foreignProvider &&
+          existing !== null &&
+          existing.id !== provisioning.id
+        )
           target.row = existing;
       }
       if (setupPath !== null) {
