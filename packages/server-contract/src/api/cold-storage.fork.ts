@@ -42,6 +42,12 @@ export interface ColdStorageLastFailure {
   threadId: string;
 }
 
+export interface ColdStorageObsoleteFailure {
+  attempts: number;
+  nextAttemptAt: number;
+  relativePath: string;
+}
+
 export interface ColdStorageStatusResponse extends ColdStorageSettingsResponse {
   autoVacuumMode: "none" | "full" | "incremental";
   coldThreadCount: number;
@@ -49,6 +55,7 @@ export interface ColdStorageStatusResponse extends ColdStorageSettingsResponse {
   lastFailure: ColdStorageLastFailure | null;
   movedBytes: number;
   nextRetryAt: number | null;
+  obsoleteFailure: ColdStorageObsoleteFailure | null;
   pendingMoveCount: number;
   restoredBytes: number;
   returnedBytes: number;

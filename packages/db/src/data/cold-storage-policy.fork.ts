@@ -4,7 +4,7 @@ import {
 } from "@bb/domain";
 import { eq, sql } from "drizzle-orm";
 import type { DbQueryConnection } from "../connection.js";
-import { appSettingsValues } from "../schema.js";
+import { appSettingsValues, coldArchiveObsoleteFiles } from "../schema.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const POLICY_KEY = "coldStoragePolicy";
@@ -239,4 +239,25 @@ export function clearColdMoveFailure(
           AND (last_failure IS NOT NULL OR move_attempts <> 0
             OR next_retry_at IS NOT NULL)`,
   );
+}
+
+export function getLatestColdArchiveObsoleteFailure(
+  db: DbQueryConnection,
+): { attempts: number; nextAttemptAt: number; relativePath: string } | null {
+  const row = db
+    .select({
+      attempts: coldArchiveObsoleteFiles.deleteAttempts,
+      nextAttemptAt: coldArchiveObsoleteFiles.nextAttemptAt,
+      relativePath: coldArchiveObsoleteFiles.relativePath,
+    })
+    .from(coldArchiveObsoleteFiles)
+    .where(sql`${coldArchiveObsoleteFiles.deleteAttempts} > 0`)
+    .orderBy(
+      sql`${coldArchiveObsoleteFiles.deleteAttempts} DESC`,
+      sql`${coldArchiveObsoleteFiles.nextAttemptAt} DESC`,
+      sql`${coldArchiveObsoleteFiles.relativePath} ASC`,
+    )
+    .limit(1)
+    .get();
+  return row ?? null;
 }

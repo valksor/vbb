@@ -1,13 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import {
+  coldArchiveObsoleteFiles,
+  coldThreadArchives,
   createHostId,
   environments,
+  events,
   getEnvironment,
   getHost,
   getQueuedThreadMessage,
   hosts,
   listSweepItemFailures,
+  projectAttachmentBackfills,
+  setColdStoragePolicy,
+  threads,
 } from "@bb/db";
 import { createMigratedConnection } from "@bb/db/testing";
 import type { PluginHookName } from "@get-bb/plugin-sdk";
@@ -25,6 +33,8 @@ import {
 } from "../../src/services/plugins/plugin-hook-registry.js";
 import { setPluginMachineProviderBridge } from "../../src/services/plugins/plugin-machine-provider-registry.js";
 import { defineItemSweep } from "../../src/services/system/item-sweep.js";
+import { createColdStorageService } from "../../src/services/threads/cold-storage.js";
+import { runColdStorageMoveSweep } from "../../src/services/threads/cold-storage-moves.fork.js";
 import { runQueuedMessageDispatch } from "../../src/services/threads/queued-message-dispatch.js";
 import { toThreadQueuedMessage } from "../../src/services/threads/thread-queued-messages.js";
 import { readJson } from "../helpers/json.js";
@@ -43,6 +53,9 @@ const SCHEDULE_COLUMN = /(^|_)(retry|retire|next_attempt)_at$/u;
 const MAX_ROUNDS = 40;
 const LONG_AFTER_MS = 30 * 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const MOVE_RETRY_CEILING_MS = 24 * 60 * 60_000;
+const OBSOLETE_FILE_RETRY_CEILING_MS = 60 * 60_000;
 
 interface RetryScenario {
   schedule(): number | null;
@@ -82,6 +95,16 @@ const PERSISTED_RETRY_SCHEDULES: Record<string, PersistedRetrySchedule> = {
     attemptColumn: "failure_count",
     exhausted: { kind: "stops" },
     arrange: arrangeQueuedMessage,
+  },
+  "cold_thread_archives.next_retry_at": {
+    attemptColumn: "move_attempts",
+    exhausted: { kind: "slow-retry", everyMs: MOVE_RETRY_CEILING_MS },
+    arrange: arrangeColdThreadMoveRetry,
+  },
+  "cold_archive_obsolete_files.next_attempt_at": {
+    attemptColumn: "delete_attempts",
+    exhausted: { kind: "slow-retry", everyMs: OBSOLETE_FILE_RETRY_CEILING_MS },
+    arrange: arrangeColdArchiveObsoleteFileRetry,
   },
 };
 
@@ -340,6 +363,157 @@ async function arrangeQueuedMessage(
       runQueuedMessageDispatch(harness.deps, { kind: "failed-retry", now }),
     needsRecoveryShown: async () =>
       toThreadQueuedMessage(row()).state === "failed_exhausted",
+  };
+}
+
+async function arrangeColdThreadMoveRetry(
+  harness: TestAppHarness,
+): Promise<RetryScenario> {
+  const { host } = seedHostSession(harness.deps, { name: "Cold move guard" });
+  const { project } = seedProjectWithSource(harness.deps, { hostId: host.id });
+  harness.db
+    .insert(projectAttachmentBackfills)
+    .values({
+      attemptedAt: 0,
+      inputCursor: 0,
+      inputId: "",
+      inputSequence: 0,
+      phase: "done",
+      projectId: project.id,
+      threadCursor: "",
+    })
+    .run();
+  const thread = seedThread(harness.deps, { projectId: project.id });
+  const archivedAt = 1_000_000 - 30 * DAY_MS;
+  harness.db
+    .update(threads)
+    .set({ archivedAt })
+    .where(eq(threads.id, thread.id))
+    .run();
+  harness.db
+    .insert(events)
+    .values({
+      createdAt: 1,
+      data: JSON.stringify({ message: "history" }),
+      environmentId: null,
+      id: `${thread.id}-1`,
+      itemId: null,
+      itemKind: null,
+      parentToolCallId: null,
+      providerThreadId: null,
+      scopeKind: "thread",
+      sequence: 1,
+      threadId: thread.id,
+      turnId: null,
+      type: "system/error",
+    })
+    .run();
+  harness.db
+    .insert(coldThreadArchives)
+    .values({
+      createdAt: archivedAt,
+      dataVersion: 0,
+      digest: "",
+      firstSequence: 0,
+      formatVersion: 0,
+      lastHistoryAccessAt: archivedAt,
+      lastSequence: 0,
+      moveAttempts: 0,
+      nextRetryAt: null,
+      rowCount: 0,
+      state: "hot",
+      threadId: thread.id,
+      uncompressedBytes: 0,
+      updatedAt: archivedAt,
+    })
+    .run();
+  setColdStoragePolicy(harness.db, { enabled: true, moveAfterDays: 7 }, 1);
+  await writeFile(join(harness.config.dataDir, "cold-history"), "blocked");
+  let calls = 0;
+  const row = () =>
+    harness.db
+      .select()
+      .from(coldThreadArchives)
+      .where(eq(coldThreadArchives.threadId, thread.id))
+      .get();
+  return {
+    schedule: () => row()?.nextRetryAt ?? null,
+    attempts: () => row()?.moveAttempts ?? 0,
+    operationCalls: () => calls,
+    runOwner: async (now) => {
+      const result = await runColdStorageMoveSweep(
+        { ...harness.deps, reclaim: async () => {} },
+        now,
+      );
+      calls += result.failed;
+    },
+    needsRecoveryShown: async () => {
+      const response = await harness.app.request(
+        "/api/v1/cold-storage/status",
+      );
+      const body = z
+        .object({ lastFailure: z.object({ attempts: z.number() }).nullable() })
+        .parse(await readJson(response));
+      return body.lastFailure !== null && body.lastFailure.attempts >= 10;
+    },
+  };
+}
+
+async function arrangeColdArchiveObsoleteFileRetry(
+  harness: TestAppHarness,
+): Promise<RetryScenario> {
+  const { host } = seedHostSession(harness.deps, { name: "Cold delete guard" });
+  const { project } = seedProjectWithSource(harness.deps, { hostId: host.id });
+  const thread = seedThread(harness.deps, { projectId: project.id });
+  const relativePath = "cold-history/obsolete-batch";
+  const absolutePath = join(harness.config.dataDir, relativePath);
+  await mkdir(absolutePath, { recursive: true });
+  await writeFile(join(absolutePath, "kept.bin"), "kept");
+  harness.db
+    .insert(coldArchiveObsoleteFiles)
+    .values({
+      deleteAttempts: 0,
+      nextAttemptAt: 1_000_000,
+      obsoletedAt: 1,
+      relativePath,
+      threadId: thread.id,
+    })
+    .run();
+  const coldStorage = createColdStorageService({
+    dataDir: harness.config.dataDir,
+    databasePath: join(harness.config.dataDir, "bb.db"),
+    db: harness.db,
+    logger: harness.deps.logger,
+    notifyHistoryRewritten: () => {},
+    now: () => Date.now(),
+  });
+  let calls = 0;
+  const row = () =>
+    harness.db
+      .select()
+      .from(coldArchiveObsoleteFiles)
+      .where(eq(coldArchiveObsoleteFiles.relativePath, relativePath))
+      .get();
+  return {
+    schedule: () => row()?.nextAttemptAt ?? null,
+    attempts: () => row()?.deleteAttempts ?? 0,
+    operationCalls: () => calls,
+    runOwner: async () => {
+      calls += coldStorage.reclaimObsoleteFiles().failed;
+    },
+    needsRecoveryShown: async () => {
+      const response = await harness.app.request(
+        "/api/v1/cold-storage/status",
+      );
+      const body = z
+        .object({
+          obsoleteFailure: z.object({ attempts: z.number() }).nullable(),
+        })
+        .parse(await readJson(response));
+      return (
+        body.obsoleteFailure !== null && body.obsoleteFailure.attempts >= 7
+      );
+    },
   };
 }
 

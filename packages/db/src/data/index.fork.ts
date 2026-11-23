@@ -45,6 +45,7 @@ export {
   countColdMoveCandidates,
   getColdStoragePolicy,
   getColdStorageReturnedBytes,
+  getLatestColdArchiveObsoleteFailure,
   isColdMoveCandidate,
   listColdMoveCandidateThreadIds,
   recordColdHistoryAccess,
