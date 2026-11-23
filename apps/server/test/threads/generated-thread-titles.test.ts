@@ -721,6 +721,14 @@ describe("generated thread titles", () => {
         },
         { hostId: host.id },
       );
+      const stop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      await reportQueuedCommandSuccess(harness, stop, {
+        providerCheckpointId: null,
+      });
       expect(getThread(harness.db, thread.id)?.status).toBe("error");
 
       resolveMetadata({ title: "Errored Late Title" });
