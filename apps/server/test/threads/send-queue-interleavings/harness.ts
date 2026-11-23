@@ -301,6 +301,27 @@ class FakeDaemon {
           },
         });
         return;
+      case "mcp.session.prepare":
+        this.respond(message, this.sessionId, {
+          ok: true,
+          result: {
+            session: {
+              binding: {
+                sessionId: command.preparationId,
+                snapshotHash: command.snapshotHash,
+              },
+              catalogs: [],
+            },
+            status: "ready",
+          },
+        });
+        return;
+      case "mcp.session.dispose":
+        this.respond(message, this.sessionId, {
+          ok: true,
+          result: { disposed: true },
+        });
+        return;
       default:
         this.violations.push(`unexpected daemon RPC ${command.type}`);
         this.respond(message, this.sessionId, {

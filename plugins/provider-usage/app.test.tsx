@@ -23,6 +23,7 @@ function threadOnMachine(
   return {
     id: "thread-active",
     projectId: "project-one",
+    experimental_spaceId: null,
     title: "Active thread",
     titleFallback: null,
     displayTitle: "Active thread",

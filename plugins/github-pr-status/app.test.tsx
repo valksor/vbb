@@ -17,6 +17,7 @@ function thread(
   return {
     id,
     projectId: "proj_row",
+    experimental_spaceId: null,
     title: "Row",
     titleFallback: null,
     displayTitle: "Row",

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { collectPluginAppRegistrations } from "./plugin-app-collector.js";
 
 const Row = () => null;
@@ -11,14 +11,12 @@ describe("experimental_threadContextCardSection registration", () => {
       setup(app) {
         app.slots.experimental_threadContextCardSection({
           id: "both",
-          title: "Both",
           group: "related",
           component: Row,
           experimental_newThreadComponent: OtherRow,
         });
         app.slots.experimental_threadContextCardSection({
           id: "thread",
-          title: "Thread",
           group: "related",
           component: Row,
         });
@@ -27,13 +25,45 @@ describe("experimental_threadContextCardSection registration", () => {
     expect(captured.threadContextCardSections).toEqual([
       {
         id: "both",
-        title: "Both",
         group: "related",
         component: Row,
+        legacyTitle: null,
         experimental_newThreadComponent: OtherRow,
       },
-      { id: "thread", title: "Thread", group: "related", component: Row },
+      { id: "thread", group: "related", component: Row, legacyTitle: null },
     ]);
+  });
+
+  it("captures a retired title with a warning", () => {
+    const onWarning = vi.fn();
+    const captured = collectPluginAppRegistrations(
+      {
+        __bbPluginApp: true,
+        setup(app) {
+          app.slots.experimental_threadContextCardSection({
+            id: "legacy",
+            group: "related",
+            component: Row,
+            // @ts-expect-error Exercise the JavaScript registration boundary;
+            // the interface no longer declares the retired field the
+            // collector still reads.
+            title: "Legacy",
+          });
+        },
+      },
+      onWarning,
+    );
+    expect(captured.threadContextCardSections).toEqual([
+      {
+        id: "legacy",
+        group: "related",
+        component: Row,
+        legacyTitle: "Legacy",
+      },
+    ]);
+    expect(onWarning).toHaveBeenCalledWith(
+      expect.stringMatching(/"title" is retired/),
+    );
   });
 
   it("rejects an invalid New Thread component", () => {
@@ -43,7 +73,6 @@ describe("experimental_threadContextCardSection registration", () => {
         setup(app) {
           app.slots.experimental_threadContextCardSection({
             id: "bad",
-            title: "Bad",
             group: "related",
             component: Row,
             // @ts-expect-error Exercise the JavaScript registration boundary.

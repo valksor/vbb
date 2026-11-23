@@ -40,6 +40,7 @@ function asideThread(
   threadSequence += 1;
   return {
     projectId: "project-one",
+    experimental_spaceId: null,
     title: overrides.id,
     titleFallback: null,
     displayTitle: overrides.id,
