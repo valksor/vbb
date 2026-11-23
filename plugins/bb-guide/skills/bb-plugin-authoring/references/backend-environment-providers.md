@@ -14,6 +14,7 @@ operation types.
 
 ```ts
 bb.experimental_environments.register({
+  apiVersion: 2,
   id: "personal-workspace",
   displayName: "Personal workspace",
   description: "Create a personal directory without a project.",

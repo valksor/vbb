@@ -115,7 +115,8 @@ async function invokeBranchOperation(
     if (!host || !record)
       throw new Error("Project checkout provider or host is unavailable.");
     const environment = getEnvironment(deps.db, operation.environmentId);
-    if (!environment) throw new Error("Branch promotion environment is unavailable.");
+    if (!environment)
+      throw new Error("Branch promotion environment is unavailable.");
     if (request.action === "enter")
       markBranchPromotionRunning(deps.db, operation.id);
     const invocation = await invokeEnvironmentProvider(
@@ -160,6 +161,11 @@ async function invokeBranchOperation(
             },
             branchName: async () => operation.intent.target.name,
             setup: async () => {},
+            adopt: async () => {
+              throw new Error(
+                "Branch promotion cannot adopt a held environment.",
+              );
+            },
             forkBranchPromotion: { threadId: thread.id, claimPath },
           };
           return provider.create(context);

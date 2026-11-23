@@ -65,6 +65,7 @@ import {
   type ComposerSource,
 } from "@/lib/plugin-composer-handle";
 import { useProviderDirectory } from "@/hooks/queries/system-queries";
+import { useThread } from "@/hooks/queries/thread-queries";
 import { useSystemEnvironmentProviders } from "@/hooks/queries/environment-provider-queries";
 import { requestComposerFocus } from "@/lib/composer-focus-requests";
 import { setComposerTextEffect } from "@/lib/composer-text-effects";
@@ -549,6 +550,27 @@ function useComposerDraftSource(
   );
 }
 
+function useFallbackComposerScope(
+  hostScope: PluginComposerScope | undefined,
+  fallbackProjectId: string | null,
+): PluginComposerScope {
+  const { projectId, threadId } = useRouteState();
+  const { data: routeThread } = useThread(threadId ?? "", {
+    enabled: hostScope === undefined,
+  });
+  const environmentId = routeThread?.environmentId ?? null;
+  return useMemo(() => {
+    if (hostScope !== undefined) return hostScope;
+    if (threadId === undefined || projectId === undefined) {
+      return {
+        kind: "new-thread",
+        projectId: projectId ?? fallbackProjectId,
+      };
+    }
+    return { kind: "thread", threadId, projectId, environmentId };
+  }, [environmentId, fallbackProjectId, hostScope, projectId, threadId]);
+}
+
 export function useComposerView(): ComposerView {
   const providedView = useOptionalPluginComposerView();
   const composerHost = usePluginComposerHost();
@@ -566,16 +588,13 @@ export function useComposerView(): ComposerView {
   const draft = usePromptDraftSnapshot(
     providedView === undefined ? draftSource : NO_COMPOSER_DRAFT_SOURCE,
   );
+  const scope = useFallbackComposerScope(
+    providedView?.scope ?? composerHost?.scope,
+    rootComposeProjectId,
+  );
   const fallback = useMemo<ComposerView>(
     () => ({
-      scope:
-        composerHost?.scope ??
-        (threadId !== undefined
-          ? { kind: "thread", threadId }
-          : {
-              kind: "new-thread",
-              projectId: projectId ?? rootComposeProjectId,
-            }),
+      scope,
       layout: "expanded",
       draft: {
         text: draft.text,
@@ -584,7 +603,7 @@ export function useComposerView(): ComposerView {
       },
       run: { isRunning: false, isSubmitting: false },
     }),
-    [composerHost?.scope, draft, projectId, rootComposeProjectId, threadId],
+    [draft, scope],
   );
   return providedView ?? fallback;
 }
@@ -639,17 +658,9 @@ export function useComposer(): PluginComposerApi {
   const textEffectKey = composerHost?.textEffectKey ?? routeDraft.storageKey;
   useComposerEditorBridge(textEffectKey);
 
-  const composerScope = composerHost?.scope;
-  const scope: PluginComposerScope = useMemo(
-    () =>
-      composerScope ??
-      (threadId !== undefined
-        ? { kind: "thread", threadId }
-        : {
-            kind: "new-thread",
-            projectId: projectId ?? rootComposeProjectId,
-          }),
-    [composerScope, projectId, rootComposeProjectId, threadId],
+  const scope = useFallbackComposerScope(
+    composerHost?.scope,
+    rootComposeProjectId,
   );
   const scopeOwnershipKey = [
     pluginId,

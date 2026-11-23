@@ -51,7 +51,7 @@ describe("resolveRootComposeEffectiveEnvironmentValue", () => {
   it("retains branch promotion when normalizing a saved selection", () => {
     expect(
       resolveRootComposeEffectiveEnvironmentValue({
-        seededReuseEnvironment: null,
+        selectedReuseEnvironment: null,
         knownHostIds: new Set(["host_1"]),
         environmentSelectionValue: "project-default:branch",
         environmentProviders: [checkoutProvider, worktreeProvider],
@@ -67,7 +67,7 @@ describe("resolveRootComposeEffectiveEnvironmentValue", () => {
   it("keeps a stored explicit checkout selection", () => {
     expect(
       resolveRootComposeEffectiveEnvironmentValue({
-        seededReuseEnvironment: null,
+        selectedReuseEnvironment: null,
         knownHostIds: new Set(["host_1"]),
         environmentSelectionValue: "provider:project-checkout",
         environmentProviders: [checkoutProvider, worktreeProvider],
@@ -83,7 +83,7 @@ describe("resolveRootComposeEffectiveEnvironmentValue", () => {
   it("keeps a stored project-default selection only while the fallback preconditions hold", () => {
     expect(
       resolveRootComposeEffectiveEnvironmentValue({
-        seededReuseEnvironment: null,
+        selectedReuseEnvironment: null,
         knownHostIds: new Set(["host_1"]),
         environmentSelectionValue: "project-default",
         environmentProviders: [checkoutProvider, worktreeProvider],
@@ -97,7 +97,7 @@ describe("resolveRootComposeEffectiveEnvironmentValue", () => {
 
     expect(
       resolveRootComposeEffectiveEnvironmentValue({
-        seededReuseEnvironment: null,
+        selectedReuseEnvironment: null,
         knownHostIds: new Set(["host_1", "host_2"]),
         environmentSelectionValue: "project-default",
         environmentProviders: [checkoutProvider],

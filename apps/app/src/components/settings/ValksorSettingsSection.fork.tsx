@@ -6,7 +6,6 @@ import {
   SettingsWithControl,
 } from "@/components/ui/settings-section";
 import type { LocalHostDaemonAccessState } from "@/lib/local-host-daemon-access";
-import { getPluginConfigurationRoutePath } from "@/lib/route-paths";
 import {
   CLAUDE_CODE_PLUGIN_ID,
   useClaudeCodePluginEnabled,
@@ -14,7 +13,7 @@ import {
 import { ColdStorageSettings } from "./ColdStorageSettings.fork";
 import { McpSettings } from "./McpSettings.fork";
 import { QuickRepliesSetting } from "./QuickRepliesSetting";
-import { getSettingsSectionRoutePath } from "./settings-sections";
+import { getSettingsTargetPath } from "./settings-sections";
 import { SpacesSettings } from "./SpacesSettings.fork";
 
 interface ValksorSettingsSectionProps {
@@ -43,7 +42,7 @@ function TerminalGroup({
             <>
               Local editor integration is not connected. See{" "}
               <Link
-                to={getSettingsSectionRoutePath("files")}
+                to={getSettingsTargetPath({ section: "files" })}
                 className={LINK_CLASS}
               >
                 Settings → Files
@@ -70,7 +69,7 @@ function ClaudeCodeGroup() {
       >
         <Button asChild variant="outline" size="sm">
           <Link
-            to={getPluginConfigurationRoutePath({
+            to={getSettingsTargetPath({
               pluginId: CLAUDE_CODE_PLUGIN_ID,
             })}
           >

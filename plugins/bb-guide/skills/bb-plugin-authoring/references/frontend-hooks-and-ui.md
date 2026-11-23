@@ -52,10 +52,10 @@ registerChoiceHandler, registerActionHandler }` inside a `pendingInteraction`
   fire from text fields inside an element marked `data-question-form`. The
   registry's `question-form` item uses it. Empty outside a pending interaction
   and in `renderSlot`.
-- `useBbNavigate()` → `{ toThread(id), toProject(id), toPluginPanel(path,
-{ subPath?, replace? }?), toCompose({ initialPrompt?, focusPrompt? }?),
-openUrl(url), experimental_openFilePreview(options),
-experimental_openFileExternally(options), experimental_openTerminal({ terminalId }) }`.
+- `useBbNavigate()` → `{ toThread(id, options?), toProject(id), toPluginPanel(path, { subPath?, replace? }?),
+toCompose({ initialPrompt?, focusPrompt? }?), openUrl(url), experimental_openFilePreview(options),
+experimental_openFileExternally(options), experimental_openTerminal({ terminalId }), experimental_toSettings(target?),
+experimental_threadHref(id, options?), experimental_settingsHref(target?) }`; see [frontend-navigation.md](frontend-navigation.md).
   `toCompose` opens the root compose screen; pass `initialPrompt` to seed the
   composer draft and `focusPrompt: true` to focus it. Open side-panel tabs
   with the [panel controller](#panel-controller).
@@ -79,7 +79,7 @@ experimental_openFileExternally(options), experimental_openTerminal({ terminalId
   when they change; depend on those fields, not on the handle, in memo
   dependency lists.
   - State: `scope` (`thread`, `queued-message`, or `new-thread`, with that
-    surface's identifiers), `key` (stable identity for the composer's draft:
+    surface's ids and project; thread scopes add `environmentId`), `key` (stable identity for the composer's draft:
     the same across remounts and reloads, per editing session for queued and
     sent-message editors), `layout`
     (`"expanded" | "compact"`), `isRunning`, `isSubmitting`,

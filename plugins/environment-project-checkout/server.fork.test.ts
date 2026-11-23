@@ -86,7 +86,11 @@ async function validateWith(args: {
   const provider = harness.registrations.environmentProviders.get(
     PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
   );
-  if (provider === undefined || provider.apiVersion !== 2 || provider.validate === null) {
+  if (
+    provider === undefined ||
+    provider.apiVersion !== 2 ||
+    provider.validate === null
+  ) {
     throw new Error("the checkout provider registered no validate");
   }
   return provider.validate({
@@ -182,7 +186,8 @@ it.each([
       const provider = harness.registrations.environmentProviders.get(
         PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
       );
-      if (!provider || provider.apiVersion !== 2) throw new Error("Missing provider");
+      if (!provider || provider.apiVersion !== 2)
+        throw new Error("Missing provider");
       const context = {
         project: PROJECT,
         host: HOST,
@@ -197,15 +202,26 @@ it.each([
         environment: { id: "env_1", name: null, projectId: PROJECT.id },
         branchName: async () => "ignored",
         setup: async () => {},
+        adopt: async () => {},
         attempt: 1,
         pathKey: "promotion",
-        ...(mode === "authority-missing" ? {} : { forkBranchPromotion: { threadId: makeThreadResponse().id, claimPath: claim } }),
+        ...(mode === "authority-missing"
+          ? {}
+          : {
+              forkBranchPromotion: {
+                threadId: makeThreadResponse().id,
+                claimPath: claim,
+              },
+            }),
         report: { step() {}, log() {} },
         signal: new AbortController().signal,
       };
       const result = await provider.create(context);
       if (mode === "claim-refused" || mode === "authority-missing") {
-        expect(result).toMatchObject({ status: "failed", message: "Branch promotion reservation is no longer held" });
+        expect(result).toMatchObject({
+          status: "failed",
+          message: "Branch promotion reservation is no longer held",
+        });
         expect(hostCall).not.toHaveBeenCalled();
       } else if (mode === "transport")
         expect(result).toMatchObject({ status: "failed", message: "offline" });

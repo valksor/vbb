@@ -38,6 +38,11 @@ import { DelegationOutputMessageContent } from "./DelegationOutputMessageContent
 import { GeneratedConversationMessage } from "./GeneratedConversationMessage";
 import { ThreadTimelineNavigationProvider } from "./ThreadTimelineNavigationContext";
 
+const SETTLED_BOOT = {
+  bbPluginIds: new Set<string>(),
+  settledOnce: true,
+};
+
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     threads: { get: vi.fn() },
@@ -142,44 +147,63 @@ function DirectiveProbe(_props: PluginMessageDirectiveProps) {
   return <PluginMarkdownProbe />;
 }
 
-const CODE_FENCE_REGISTRY = buildCodeFenceRendererRegistry([
-  {
-    id: "probe-fence",
-    pluginId: "demo",
-    generation: 1,
-    languages: ["probefence"],
-    component: CodeFenceProbe,
-  },
-]);
+const CODE_FENCE_REGISTRY = buildCodeFenceRendererRegistry(
+  [
+    {
+      id: "probe-fence",
+      pluginId: "demo",
+      generation: 1,
+      languages: ["probefence"],
+      component: CodeFenceProbe,
+    },
+  ],
+  {},
+  SETTLED_BOOT,
+);
 
-const ORIGINAL_FENCE_REGISTRY = buildCodeFenceRendererRegistry([
-  {
-    id: "original-fence",
-    pluginId: "demo",
-    generation: 1,
-    languages: ["bash"],
-    component: OriginalFenceProbe,
-  },
-]);
+const ORIGINAL_FENCE_REGISTRY = buildCodeFenceRendererRegistry(
+  [
+    {
+      id: "original-fence",
+      pluginId: "demo",
+      generation: 1,
+      languages: ["bash"],
+      component: OriginalFenceProbe,
+    },
+  ],
+  {},
+  SETTLED_BOOT,
+);
 
-const ORIGINAL_AND_SDK_FENCE_REGISTRY = buildCodeFenceRendererRegistry([
-  {
-    id: "original-and-sdk-fence",
-    pluginId: "demo",
-    generation: 1,
-    languages: ["bash"],
-    component: OriginalAndSdkMarkdownProbe,
-  },
-]);
+const ORIGINAL_AND_SDK_FENCE_REGISTRY = buildCodeFenceRendererRegistry(
+  [
+    {
+      id: "original-and-sdk-fence",
+      pluginId: "demo",
+      generation: 1,
+      languages: ["bash"],
+      component: OriginalAndSdkMarkdownProbe,
+    },
+  ],
+  {},
+  SETTLED_BOOT,
+);
 
-const DIRECTIVE_REGISTRY = buildMessageDirectiveRegistry([
+const DIRECTIVE_REGISTRY = buildMessageDirectiveRegistry(
+  [
+    {
+      id: "probe-directive",
+      pluginId: "demo",
+      generation: 1,
+      component: DirectiveProbe,
+    },
+  ],
   {
-    id: "probe-directive",
-    pluginId: "demo",
-    generation: 1,
-    component: DirectiveProbe,
+    unclaimed: "literal",
+    picks: {},
+    boot: SETTLED_BOOT,
   },
-], { unclaimed: "literal" });
+);
 
 function threadPage(runner: () => void, children: ReactElement) {
   return (

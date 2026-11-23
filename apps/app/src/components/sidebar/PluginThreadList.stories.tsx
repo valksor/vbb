@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { PERSONAL_PROJECT_ID } from "@bb/domain";
 import type { SidebarBootstrapResponse } from "@bb/server-contract";
 import { installTestPluginRuntime } from "@get-bb/plugin-sdk/testing/app";
-import { SidebarContent, SidebarProvider } from "@/components/ui/sidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import {
   hostsQueryKey,
   sidebarNavigationQueryKey,
@@ -24,7 +24,7 @@ import {
   makeThreadListEntry,
 } from "../../../.ladle/story-fixtures";
 import { StoryThreadActionsProvider } from "../../../.ladle/story-thread-actions.fork";
-import { PluginThreadList } from "./PluginThreadList";
+import { SidebarThreadListContent } from "./PluginThreadList";
 import { useThreadListReplacement } from "./threadListProvider";
 import { makeSystemConfig } from "@/test/fixtures/system-config";
 
@@ -195,9 +195,10 @@ function ThreadListSidebar() {
   return (
     <SidebarProvider defaultOpen className="min-h-0 w-auto">
       <div className="flex h-[560px] w-72 shrink-0 flex-col overflow-hidden rounded-lg border border-sidebar-border bg-sidebar text-sidebar-foreground">
-        <SidebarContent>
-          <PluginThreadList replacement={replacement} onNavigate={() => {}} />
-        </SidebarContent>
+        <SidebarThreadListContent
+          replacement={replacement}
+          onNavigate={() => {}}
+        />
       </div>
     </SidebarProvider>
   );
@@ -285,9 +286,7 @@ export function InboxReadStatus() {
   if (!rpcReady) return null;
   return (
     <QueryClientProvider client={queryClient}>
-      <StoryThreadActionsProvider
-        navigation={sidebarNavigation(INBOX_THREADS)}
-      >
+      <StoryThreadActionsProvider navigation={sidebarNavigation(INBOX_THREADS)}>
         <main className="flex gap-6 p-6">
           <ThreadListSidebar />
           <OpenThreadControls />
@@ -331,9 +330,10 @@ function ActionSidebar() {
         className="bg-sidebar text-sidebar-foreground"
         style={{ width: 288 }}
       >
-        <SidebarContent>
-          <PluginThreadList replacement={replacement} onNavigate={() => {}} />
-        </SidebarContent>
+        <SidebarThreadListContent
+          replacement={replacement}
+          onNavigate={() => {}}
+        />
       </main>
     </SidebarProvider>
   );

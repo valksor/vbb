@@ -37,6 +37,7 @@ const PROSE_WORDS = new Set([
   "restarted",
   "saves",
   "sent",
+  "stops",
 ]);
 
 function guideText(chapter: string | undefined): string {

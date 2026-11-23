@@ -35,6 +35,7 @@ function makeThread(
     deletedAt: null,
     lastReadAt: null,
     latestAttentionAt: 1,
+    statusChangedAt: 1,
     createdAt: 1,
     updatedAt: NOW,
     activity: {

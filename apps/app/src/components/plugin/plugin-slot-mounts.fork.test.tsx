@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import { MemoryRouter } from "react-router-dom";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "@/test/render-with-query-client";
 import { PERSONAL_PROJECT_ID } from "@bb/domain";
 import { resetPluginSlotStoreForTest } from "@/lib/plugin-slots";
 import { resetPluginFrontendBootStateForTest } from "@/lib/plugin-frontend-boot-state";

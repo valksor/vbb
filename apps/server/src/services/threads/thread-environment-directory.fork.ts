@@ -309,6 +309,11 @@ async function createWorktreeResource(
           },
           branchName: async () => suggestedBranchName,
           setup: async () => {},
+          adopt: async () => {
+            throw new Error(
+              "An isolated worktree create cannot adopt a held environment.",
+            );
+          },
         });
       }
       return provider.create({
@@ -407,16 +412,17 @@ async function persistWorktreeEnvironment(
       hostId: args.currentEnvironment.hostId,
       command,
       timeoutMs: ENTER_WORKTREE_TIMEOUT_MS,
-      beforeAttach: (signal) => runEnvironmentHook(deps, {
-        id: `environment:${environment.id}:${args.instanceKey}:setup`,
-        projectId: environment.projectId,
-        hostId: environment.hostId,
-        path: args.created.path,
-        kind: "setup",
-        resumeOnly: false,
-        onProgress: () => {},
-        signal,
-      }),
+      beforeAttach: (signal) =>
+        runEnvironmentHook(deps, {
+          id: `environment:${environment.id}:${args.instanceKey}:setup`,
+          projectId: environment.projectId,
+          hostId: environment.hostId,
+          path: args.created.path,
+          kind: "setup",
+          resumeOnly: false,
+          onProgress: () => {},
+          signal,
+        }),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

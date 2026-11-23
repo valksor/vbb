@@ -1485,6 +1485,7 @@ export async function scaffoldPlugin(args: ScaffoldPluginArgs): Promise<void> {
         },
         devDependencies: {
           "@get-bb/plugin-sdk": PLUGIN_SDK_VERSION,
+          "@modelcontextprotocol/sdk": "^1.32.2",
           "@types/better-sqlite3": "^7.6.12",
           "@types/node": "^22.0.0",
           "@types/react": "^19.0.0",

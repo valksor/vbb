@@ -79,6 +79,7 @@ function asideThread(
     updatedAt: threadSequence,
     lastReadAt: threadSequence,
     latestAttentionAt: threadSequence,
+    experimental_statusChangedAt: threadSequence,
     ...overrides,
   };
 }

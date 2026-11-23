@@ -41,11 +41,11 @@ import { selectHosts, useHosts } from "@/hooks/queries/host-queries";
 import { useSidebarNavigation } from "@/hooks/queries/sidebar-navigation-query";
 import { useQuickCreateProject } from "@/hooks/useQuickCreateProject";
 import { pluralize } from "@/lib/pluralize";
-import { getSettingsProjectRoutePath } from "@/lib/route-paths";
 import {
   SortableSettingsRowList,
   useSortableSettingsRow,
 } from "./sortable-settings-rows";
+import { getSettingsTargetPath } from "@/components/settings/settings-sections";
 
 const PROJECTS_SECTION_DESCRIPTION = `Repositories ${BRAND_PRODUCT} can work in. Drag to change the order projects appear in the sidebar.`;
 
@@ -137,7 +137,7 @@ function SortableProjectRow({
     label: project.name,
   });
   const navigate = useNavigate();
-  const detailPath = getSettingsProjectRoutePath(project.id);
+  const detailPath = getSettingsTargetPath({ projectId: project.id });
   const remoteLabel =
     project.gitRemoteUrl === null
       ? null

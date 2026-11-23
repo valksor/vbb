@@ -67,6 +67,7 @@ describe("server-contract canonical schemas", () => {
           deletedAt: null,
           lastReadAt: null,
           latestAttentionAt: 2,
+          statusChangedAt: 1,
           createdAt: 1,
           updatedAt: 2,
           runtime: {

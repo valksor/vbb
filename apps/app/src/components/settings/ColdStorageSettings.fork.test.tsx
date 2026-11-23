@@ -15,7 +15,7 @@ import { makeThread } from "@bb/test-helpers/domain-fixtures";
 import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
 import type { ColdStorageStatusResponse } from "@bb/server-contract";
 import { threadQueryKey } from "@/hooks/queries/query-keys";
-import { getThreadRoutePath } from "@/lib/route-paths";
+import { getThreadLocationPath } from "@/lib/route-paths";
 import { LocationProbe } from "@/test/location-probe";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { ColdStorageSettings } from "./ColdStorageSettings.fork";
@@ -569,7 +569,7 @@ describe("ColdStorageSettings", () => {
 
       await waitFor(() =>
         expect(screen.getByTestId("location").textContent).toBe(
-          getThreadRoutePath({
+          getThreadLocationPath({
             projectId: "prj_owner",
             threadId: "thr_failed",
           }),

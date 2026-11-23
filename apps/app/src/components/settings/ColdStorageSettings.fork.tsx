@@ -22,7 +22,7 @@ import {
 import { useColdStorageStatus } from "@/hooks/queries/cold-storage-status.fork";
 import { resolveThread } from "@/lib/cached-thread";
 import { pluralize } from "@/lib/pluralize";
-import { getThreadRoutePath } from "@/lib/route-paths";
+import { getThreadLocationPath } from "@/lib/route-paths";
 
 const SWITCH_LABEL = "Move archived history to cold storage";
 const RETENTION_LABEL = "Move archived history after";
@@ -94,7 +94,7 @@ export function ColdStorageSettings() {
   const openFailedThread = (threadId: string) => {
     void resolveThread(queryClient, threadId).then(
       (thread) =>
-        navigate(getThreadRoutePath({ projectId: thread.projectId, threadId })),
+        navigate(getThreadLocationPath({ projectId: thread.projectId, threadId })),
       () => navigate(`/threads/${threadId}`),
     );
   };

@@ -67,6 +67,7 @@ async function setup() {
     suggestedBranchName: "bb/test",
     branchName: async () => "bb/test",
     setup: async () => undefined,
+    adopt: async () => undefined,
     attempt: 1,
     pathKey: "thr_1",
     experimental_claimPath: async () => true,

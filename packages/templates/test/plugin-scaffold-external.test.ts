@@ -50,6 +50,7 @@ const dependencyRequire = createRequire(join(pluginSdkRoot, "package.json"));
 const EXTERNAL_DEPENDENCIES = [
   "@hugeicons/core-free-icons",
   "@hugeicons/react",
+  "@modelcontextprotocol/sdk",
   "@radix-ui/react-checkbox",
   "@radix-ui/react-dialog",
   "@radix-ui/react-slot",

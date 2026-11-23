@@ -37,6 +37,7 @@ flowchart LR
     pending -->|"run.preparing ⟨notArchived, notDeleted⟩"| starting
     idle -->|"run.preparing ⟨notArchived, notDeleted⟩"| starting
     idle -->|"run.started ⟨notArchived, notDeleted⟩"| active
+    idle -->|"stop.requested"| stopping
     starting -->|"run.started ⟨notArchived, notDeleted⟩"| active
     starting -->|"run.succeeded"| idle
     starting -->|"run.failed ⟨notDeleted⟩"| error

@@ -671,6 +671,7 @@ like the matching thread menu item.
 | Window    | New window                                   | `Mod+Shift+N`               | Desktop                  |
 | Window    | Find in window                               | `Mod+F`                     | Desktop                  |
 | Window    | Settings                                     | `Mod+,`                     | All clients              |
+| Window    | Search settings                              | `/`                         | Settings page            |
 | Window    | Open data directory                          | Unassigned                  | Desktop                  |
 | Window    | Open local logs                              | Unassigned                  | Desktop                  |
 | Window    | Show all notifications                       | Unassigned                  | All clients              |
@@ -697,6 +698,11 @@ skip text fields outside the card, so the composer keeps its own keys;
 `Mod+Enter` and `Mod+.` also work from the card's own answer field, where
 `Enter` goes to the next question or submits and `Shift+Enter` adds a line.
 Previous / next need focus in the card, outside its answer field.
+
+`settings.search` (`/`) focuses the Settings search field. Like a plugin's
+page command, it works only on its own page and never while focus is in a
+field, an editor or a menu, so it can be rebound to another bare key. Page
+commands on different pages never conflict with each other.
 
 Cycle shortcuts act only from the active composer or an open picker; other
 editable controls keep their Option-composed input. Reasoning cycles through
@@ -1011,7 +1017,7 @@ setup commands, and terminals.
 
 ## Sidebar preferences
 
-Core sidebar and Info panel layout preferences live in a server-side keyed registry shared by every
+Core sidebar, Info panel and plugin choice preferences live in a server-side keyed registry shared by every
 window, device, and the CLI. Each key has a typed schema, a default, and a
 revision; a write that names a stale revision gets `409
 ui_preference_conflict`. Read and write them with `bb settings ui
@@ -1022,6 +1028,13 @@ list|get|set|reset` or `sdk.system.uiPreferences` (see
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sidebar.threadListProvider`          | Plugin key or `__automatic__` (default): the first installed thread list plugin other than the bundled `thread-list/thread-list`, else the bundled one                                                        |
 | `sidebar.navigationProvider`          | Plugin key or `__automatic__` (default): the first navigation from a plugin other than the bundled Navigation plugin, else its `navigation/rail`                                                              |
+| `composer.provider`                   | Plugin key or `__automatic__` (default): the composer that draws the input box                                                                                                                                |
+| `diff.provider`                       | Plugin key, `__builtin__` (bb's diff), or `__automatic__` (default)                                                                                                                                           |
+| `sourceCode.provider`                 | Plugin key, `__builtin__` (bb's source viewer), or `__automatic__` (default)                                                                                                                                  |
+| `threadHeader.titleProvider`          | Plugin key, `__builtin__` (bb's thread title), or `__automatic__` (default)                                                                                                                                   |
+| `fileOpener.byExtension`              | JSON map of extension to plugin key or `__builtin__` (bb's preview), such as `{"md":"simple-notes/docs"}`; a missing extension is Automatic                                                                   |
+| `codeFence.byLanguage`                | JSON map of code fence language to plugin key or `__builtin__` (bb's code block); a missing language is Automatic                                                                                             |
+| `messageDirective.byName`             | JSON map of directive name to plugin key or `__builtin__` (show as text); a name several plugins claim shows a plugin picker in the message until it is listed                                                  |
 | `sidebar.pluginPanelOrder`            | Navigation destination order                                                                                                                                                                                  |
 | `sidebar.visiblePluginPanels`         | Navigation destinations shown, or `null` for every destination                                                                                                                                                |
 | `sidebar.footerOrder`                 | Footer action order                                                                                                                                                                                           |
@@ -1036,8 +1049,20 @@ For fork UI preferences, including composer selection and quick replies, see
 [fork additions](./configuration.fork.md#ui-preferences).
 
 A legacy `__builtin__` thread list selection resolves to the bundled plugin.
-A provider key whose plugin is disabled or uninstalled behaves as
-`__automatic__` until the plugin returns.
+
+The provider keys above pick which plugin draws a surface only one plugin can
+draw, with one rule for every slot and every map key, bb's bundled plugins
+included. A plugin key (`<pluginId>/<registrationId>`) wins while its plugin is
+installed and enabled; otherwise the pick behaves as `__automatic__` until the
+plugin returns. Automatic picks the first plugin you installed (by plugin id),
+then bb's own (bundled or from bb's official marketplace), then bb's built-in view. A message directive claimed by
+several plugins has no automatic winner. Each device remembers its last value
+of these keys so the first paint already uses your pick, and picks this device
+made before they were synced (diff and source renderers, file openers) move to
+the server once, if the server is still at the default. Change them in
+Settings → Appearance (Markdown for code blocks and directives), Settings
+→ Files → File openers, or with `bb settings ui set`,
+for example `bb settings ui set messageDirective.byName '{"task":"tasks/task"}'`.
 Footer IDs are `builtin:settings` (top list layout only), `builtin:mobile`,
 `builtin:report-bug`, and
 `plugin:<encoded pluginId>/<encoded registrationId>`; unknown and
@@ -1397,6 +1422,15 @@ unlimited by default; each host defaults to Auto (one thread per available
 processor), a blank host field restores Auto, and `0` pauses new work for that
 scope. Configure it on its autosaving plugin page or with
 `bb concurrency-limit status|global|host`; see the `concurrency-limit` skill.
+
+### Worktree warm pools
+
+The builtin Worktree plugin can keep warm worktrees for a project so new
+worktree threads on the default base skip `git worktree add` and the setup
+script. It is off for every project; set a project's size from 0 to 4 on the
+plugin's settings page or with `bb worktree pool set <project-id> <size>`, and
+list them with `bb worktree pool status`. See
+[Warm worktrees](worktrees.md#warm-worktrees) and the `worktree` skill.
 
 ### GitHub Star
 

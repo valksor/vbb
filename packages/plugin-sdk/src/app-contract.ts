@@ -564,6 +564,15 @@ export interface PluginThreadListProps {
    */
   onNavigate: () => void;
   /**
+   * The sidebar element that scrolls this list. Window rows against it, use
+   * it as an `IntersectionObserver` root, and scroll it for drag autoscroll
+   * instead of walking up the DOM. The host mounts the list only after this
+   * element exists, so it is set on the first render, and it changes only
+   * when the list itself remounts.
+   * Experimental: see docs/api_to_audit.md.
+   */
+  experimental_scrollElement: HTMLElement;
+  /**
    * @internal Retired: the sidebar search field was removed and the quick
    * palette owns thread search. The host still passes "" so lists built
    * against older SDKs keep rendering.
@@ -1287,8 +1296,9 @@ export interface PluginPendingInteractionRegistration {
  */
 export interface PluginSidebarFooterActionContext extends ExperimentalPluginActionContext {
   /**
-   * Navigate to this plugin's detail page in Tools, where declarative settings
-   * and `settingsSection` slots render.
+   * Open this plugin's settings page, where declarative settings and
+   * `settingsSection` slots render; the same as
+   * `navigate.experimental_toSettings()`.
    */
   openSettings(): void;
 }
@@ -1318,7 +1328,7 @@ export interface PluginSidebarFooterActionRegistration {
  * `panel` act on the focused surface, as for commands.
  */
 export interface ExperimentalSidebarFooterActionContext extends ExperimentalPluginActionContext {
-  /** Navigate to this plugin's detail page in Tools. */
+  /** Open this plugin's settings page; the same as `navigate.experimental_toSettings()`. */
   openPluginDetails(): void;
 }
 
@@ -1562,6 +1572,13 @@ export interface PluginSidebarThread {
   updatedAt: number;
   lastReadAt: number | null;
   latestAttentionAt: number;
+  /**
+   * Epoch ms of the last durable status transition, or creation for a new
+   * thread (0 for legacy rows). Unlike updatedAt, reading or renaming a
+   * thread does not change it. Independent of unread attention: successful
+   * child completion advances this even when latestAttentionAt stays put.
+   */
+  experimental_statusChangedAt: number;
 }
 
 /** One project in the sidebar's live view. */
@@ -1752,7 +1769,10 @@ export type PluginBoundThreadsArea = Omit<
  * the app origin, so every call runs with the user's own authority; there
  * is no narrower plugin scope.
  */
-export type PluginBrowserBbSdk = Omit<BbSdkAreas, "threads" | "terminalHandoffs"> & {
+export type PluginBrowserBbSdk = Omit<
+  BbSdkAreas,
+  "threads" | "terminalHandoffs"
+> & {
   threads: PluginBoundThreadsArea;
 };
 
@@ -1929,7 +1949,8 @@ export interface PluginSidebarThreadActions {
    * the composer's selection, so the thread is created where you asked.
    * `sectionId` files the new thread under that section, and
    * `environmentId` reuses that environment (the "New thread in
-   * environment" affordance), both exactly as bb's own list does.
+   * environment" affordance), both exactly as bb's own list does. A missing
+   * or destroyed environment falls back to the composer's default.
    * `experimental_placement` explicitly selects the section and pin state,
    * overriding `sectionId`. Omitting placement starts unpinned, outside sections
    * unless `sectionId` is supplied; previous composer placement is cleared.
@@ -2222,8 +2243,10 @@ export type ExperimentalThreadHeaderTitleProps =
  * right-panel toggle and the window drag region. While the user renames the
  * thread, bb shows its rename field instead. Double-click does not start a
  * rename on a plugin title, and dragging a split pane starts only from parts
- * that are not links, buttons or inputs. When several plugins register one,
- * the first in plugin order wins. A crash shows bb's title for that thread.
+ * that are not links, buttons or inputs. Exclusive (see "Exclusive slots" in
+ * the Plugin Guide); the user's pick is `threadHeader.titleProvider`, which can
+ * also choose bb's title (`__builtin__`). A crash shows bb's title for that
+ * thread.
  * The window title stays the thread title.
  */
 export interface ExperimentalThreadHeaderTitleRegistration {
@@ -2796,15 +2819,11 @@ export interface PluginSidebarThreadSplit {
 /**
  * Replace the sidebar's thread list with a plugin component.
  *
- * Unlike every other slot, this one is EXCLUSIVE: two lists cannot share one
- * scroll area. bb ships its own list as the bundled Thread list plugin
- * (`thread-list/thread-list`). Registering activates the replacement while the
- * plugin is enabled: by default the first registered list other than the
- * bundled one, in deterministic slot order, is active, falling back to the
- * bundled list; removing it reveals the next. The user can pin a specific
- * provider, including the bundled one, under Settings → Appearance → Sidebar.
- * A missing pinned provider or a crashing list shows a placeholder rather than
- * leaving the user with no sidebar.
+ * Exclusive (see "Exclusive slots" in the Plugin Guide): two lists cannot
+ * share one scroll area. bb ships its own list as the bundled Thread list
+ * plugin (`thread-list/thread-list`), an ordinary claimant. The user's pick is
+ * `sidebar.threadListProvider`. While another plugin's list is crashed, bb
+ * shows the bundled list and offers a Reload.
  *
  * The plugin gets the scrolling list and nothing else. The New-thread button,
  * the search action, the plugin nav rows, and the footer stay host-rendered in
@@ -2824,13 +2843,11 @@ export interface PluginThreadListRegistration {
 /**
  * Draw the sidebar's navigation: New thread, Plugins, Skills, Automations,
  * plugin panels, and More, plus optional controls in the sidebar header.
- * Exclusive: bb's bundled Navigation plugin registers Rail
- * (`navigation/rail`, the default) and Top list (`navigation/top-list`)
- * through this slot. By default the first provider from another plugin is
- * active, falling back to Rail; the user can pin one provider under Settings →
- * Appearance → Navigation. A pinned provider that is disabled or removed falls
- * back the same way, and a crashing provider is replaced by the Navigation
- * plugin's provider for the same placement.
+ * Exclusive (see "Exclusive slots" in the Plugin Guide): bb's bundled
+ * Navigation plugin registers Rail (`navigation/rail`, the default) and Top
+ * list (`navigation/top-list`) through this slot as ordinary claimants. The
+ * user's pick is `sidebar.navigationProvider`. A crashing provider is replaced
+ * by the Navigation plugin's provider for the same placement.
  *
  * `placement` decides the layout around the component, so bb can lay out the
  * sidebar before the plugin loads:
@@ -2867,10 +2884,10 @@ export interface ExperimentalSidebarNavigationRegistration {
 }
 
 /**
- * Register this plugin as a viewer/editor for file extensions. By default,
- * matching files render the first applicable opener in deterministic slot
- * order. The user can pin BB's preview or a specific opener per extension
- * under Settings → Files. The file tab's "Open with" menu can override that
+ * Register this plugin as a viewer/editor for file extensions. Exclusive per
+ * extension (see "Exclusive slots" in the Plugin Guide); the user's picks are
+ * `fileOpener.byExtension`, which can also choose BB's preview
+ * (`__builtin__`). The file tab's "Open with" menu can override that
  * choice for one open, and so can the plugin by passing the opener's id as
  * `experimental_openFilePreview`'s `opener`. A plugin can also use its own
  * setting and render `Original` conditionally. Applies to working-tree, host,
@@ -2895,11 +2912,9 @@ export interface PluginFileOpenerRegistration {
 /**
  * Replace BB's source-code renderer everywhere it renders supplied source
  * text — the native file preview and every plugin that calls
- * `experimental_SourceCode`. Like `experimental_threadList` this slot is
- * **exclusive**: one renderer at a time. Registering activates it while the
- * plugin is enabled; if several are registered, one from a plugin the user
- * installed wins over one bundled with bb, then the first in deterministic
- * slot order. A missing, disabled, or crashing replacement falls back to BB's
+ * `experimental_SourceCode`. Exclusive (see "Exclusive slots" in the Plugin
+ * Guide); the user's pick is `sourceCode.provider`, which can also choose BB's
+ * renderer (`__builtin__`). A crashing replacement falls back to BB's
  * renderer, and a replacement can render `Original` to delegate
  * per call (behind its own setting, by language, by size — whatever it needs).
  */
@@ -2916,9 +2931,10 @@ export interface PluginSourceCodeRendererRegistration {
 /**
  * Replace BB's diff renderer everywhere it renders supplied diff content — the
  * timeline file diffs, the environment diff panel's text bodies, and every
- * plugin that calls `experimental_Diff`. Exclusive, with the same activation,
- * fallback, and `Original` delegation rules as
- * {@link PluginSourceCodeRendererRegistration}.
+ * plugin that calls `experimental_Diff`. Exclusive, with the same fallback
+ * and `Original` delegation rules as
+ * {@link PluginSourceCodeRendererRegistration}; the user's pick is
+ * `diff.provider`.
  */
 export interface PluginDiffRendererRegistration {
   /** Unique within the plugin; letters, digits, `-`, `_`. */
@@ -2944,11 +2960,11 @@ export interface ExperimentalComposerProps {}
  * composer, the New thread screen, queued and sent message editors). The
  * banners, approval cards and queued messages above the box stay bb's.
  *
- * Exclusive, like `experimental_threadList`: a composer from a plugin the
- * user installed wins over the bundled one, then the first in slot order.
- * Users choose under Settings → Appearance → Composer (`composer.provider`).
- * bb ships its own composer as the bundled Composer plugin; with no composer
- * plugin enabled, no composer is shown.
+ * Exclusive (see "Exclusive slots" in the Plugin Guide); the user's pick is
+ * `composer.provider`. bb ships its own composer as the bundled Composer
+ * plugin, an ordinary claimant; with no composer plugin enabled, no composer
+ * is shown. While another plugin's composer is crashed, bb shows the bundled
+ * one with the same draft and offers a Reload.
  *
  * The host keeps the draft, uploads, history, pickers and submission; the
  * component draws over them with `experimental_useComposerRenderer()`.
@@ -3593,6 +3609,11 @@ export interface ExperimentalThreadTitleTextProps {
  * Register a leaf message directive rendered inside assistant (and nested
  * agent) message Markdown. `id` is the directive name: `inline-vis` matches
  * `::inline-vis{file="demo.html"}`.
+ *
+ * Exclusive per directive name (see "Exclusive slots" in the Plugin Guide),
+ * with no automatic winner: a name several plugins claim shows a plugin picker
+ * with its source text until the user picks one, which sets
+ * `messageDirective.byName`.
  */
 export interface PluginMessageDirectiveRegistration {
   /**
@@ -3608,8 +3629,9 @@ export interface PluginMessageDirectiveRegistration {
  * include `"ui"`. Fences elsewhere (user messages, file previews, plugin
  * Markdown) keep BB's code block.
  *
- * BB's code block also renders when two plugins claim the same language (BB
- * logs a warning naming them), when the plugin is disabled, and for a fence
+ * Exclusive per language (see "Exclusive slots" in the Plugin Guide); the
+ * user's picks are `codeFence.byLanguage`. BB's code block renders when the
+ * user picks it (`__builtin__`), when the plugin is disabled, and for a fence
  * whose component throws. A throw affects that fence only, and BB tries the
  * component again when the fence's `code` or `status` changes.
  *
@@ -3653,6 +3675,12 @@ export type ExperimentalMessageMetadataContext = Pick<
   ThreadChatMessageReference,
   "id" | "threadId"
 > & {
+  /**
+   * The message's link sequence, the same value as
+   * `ThreadChatMessageReference.experimental_messageSeq`; pass it to
+   * `navigate.toThread` or `navigate.experimental_threadHref`.
+   */
+  messageSeq: number;
   /** Unix time in milliseconds, supplied by BB's timeline. */
   createdAt: number;
   /** The containing turn, or null for a message outside a turn. */
@@ -3841,8 +3869,22 @@ export interface ExperimentalShortcutKeyEvent {
  * `run`, and the host owns matching, ordering, and recency.
  */
 export interface PluginCommandRegistration {
-  /** Initial keyboard binding. Users can rebind every command, including ones without a default. Conflicting defaults remain unbound. */
+  /**
+   * Initial keyboard binding. Users can rebind every command, including ones without a default. Conflicting defaults remain unbound.
+   * It needs Command, Control or Alt, or a function key; with `experimental_keyScope: "pluginPage"` it may be a bare key such as `{ key: "c" }`.
+   */
   defaultShortcut?: PluginCommandShortcut;
+  /**
+   * Where the keyboard binding works. Omitted, it works app-wide outside
+   * modals. `"pluginPage"` limits it to while one of this plugin's nav panel
+   * pages is the focused surface, and never while focus is in a field, an
+   * editor or a menu, or a modal is open; only this scope accepts a bare-key
+   * default. Another plugin's page-scoped binding never conflicts with it,
+   * since the two pages are never focused together.
+   * The palette still lists the command everywhere `isAvailable` allows.
+   * Experimental: see docs/api_to_audit.md.
+   */
+  experimental_keyScope?: "pluginPage";
   /** Unique within the plugin; letters, digits, `-`, `_`. */
   id: string;
   /** The row's label, e.g. "Linear: open issue for this thread". */
@@ -4453,11 +4495,22 @@ export type PluginRealtimeConnectionState =
 
 /** Where `useComposer()` writes. */
 export type PluginComposerScope =
-  | { kind: "thread"; threadId: string }
+  | {
+      kind: "thread";
+      threadId: string;
+      /** The thread's project. */
+      projectId: string;
+      /** The thread's environment; null while the thread has none. */
+      environmentId: string | null;
+    }
   | {
       kind: "queued-message";
       threadId: string;
       queuedMessageId: string;
+      /** The queued message's thread's project. */
+      projectId: string;
+      /** The queued message's thread's environment; null while it has none. */
+      environmentId: string | null;
     }
   | {
       kind: "new-thread";
@@ -4933,7 +4986,8 @@ export interface PluginComposerApi {
    * has, so a missing key means "no such picker here" and a value that
    * differs from the one passed was reconciled (a reasoning level the model
    * does not support, a service tier the model does not offer, a permission
-   * mode above the machine's ceiling, a model the provider does not list). A provider the composer does not list is
+   * mode above the machine's ceiling, a model the provider does not list, a
+   * `reuse` of a missing or destroyed environment). A provider the composer does not list is
    * ignored together with the model and reasoning level meant for it, so the
    * stored provider preference never names something the picker could not
    * have chosen. `environment` is absent while the composer
@@ -5337,8 +5391,8 @@ export interface NewThreadComposerProps {
    * - A `host` environment whose host no longer exists (or whose project has
    *   no source on it) falls back to the composer's default host, exactly as
    *   the primary compose surface would.
-   * - A `reuse` environment whose worktree no longer has unarchived threads
-   *   falls back the same way.
+   * - A `reuse` environment is looked up directly, even without unarchived
+   *   threads. A missing or destroyed environment falls back the same way.
    * - An `unmanaged` workspace's `path` has no composer control; the seeded
    *   selection submits `path: null` (the host's configured checkout). The
    *   composer itself never produces a non-null `path`, so real round trips
@@ -5452,7 +5506,7 @@ export interface ExperimentalFilePreviewOptions extends ExperimentalFileOpenOpti
   /**
    * Id of one of the calling plugin's `fileOpener` registrations to show the
    * file with for this open, as the file tab's "Open with" menu does. Omit it
-   * to use the opener the user's Settings → Files choice selects. An opener
+   * to use the opener the user's `fileOpener.byExtension` pick selects. An opener
    * that is not registered falls back to BB's preview.
    */
   opener?: string;
@@ -5616,14 +5670,47 @@ export interface BbContext {
   experimental_pluginPanel: ExperimentalPluginPanelPage | null;
 }
 
+/** A bb settings section, as `/settings/<section>` names it. */
+export type ExperimentalSettingsSection =
+  | "general"
+  | "valksor"
+  | "providers"
+  | "ai-services"
+  | "appearance"
+  | "keyboard"
+  | "browser"
+  | "files"
+  | "projects"
+  | "machines"
+  | "mobile"
+  | "environment-variables"
+  | "updates"
+  | "plugins"
+  | "marketplaces"
+  | "experiments"
+  | "community"
+  | "archived";
+
+/** A bb settings page; omit it to mean the calling plugin's own settings page. */
+export interface ExperimentalSettingsTarget {
+  section: ExperimentalSettingsSection;
+}
+
 export interface BbNavigate {
   /**
    * Open a thread. `split: true` applies bb's split placement rules (a right
    * split by default, focus when already open, replace at the pane cap) and
    * falls back to plain navigation where splits are off. Opening also expands
    * the thread's conversation if the side panel had collapsed it.
+   * `messageSeq` opens the thread at that message, as a message
+   * link does: bb loads older history as needed, scrolls to the message and
+   * highlights it, or shows a "Message not found" toast. Repeating the call
+   * reveals the message again.
    */
-  toThread(threadId: string, options?: { split?: boolean }): void;
+  toThread(
+    threadId: string,
+    options?: { split?: boolean; messageSeq?: number },
+  ): void;
   toProject(projectId: string): void;
   /**
    * Navigate to one of this plugin's own nav panels by its `path`.
@@ -5646,7 +5733,8 @@ export interface BbNavigate {
    * selection; `placement` files the new thread in a section and pin state.
    * Without `placement`, the screen keeps the placement it already shows,
    * unless `environmentId` or `hostId` is set, which resets it to unpinned
-   * and outside sections. `environmentId` reuses that environment and
+   * and outside sections. `environmentId` reuses that environment (falling
+   * back to the composer's default when it is missing or destroyed) and
    * `hostId` picks a machine for a new one (`environmentId` wins when both
    * are set).
    * `placement.experimental_spaceId` preselects a Space in
@@ -5692,6 +5780,31 @@ export interface BbNavigate {
    * docs/api_to_audit.md.
    */
   experimental_openTerminal(options: { terminalId: string }): Promise<boolean>;
+  /**
+   * Open bb settings: this plugin's own settings page, or `target.section`.
+   * Settings replaces the whole window, including any split panes; Back
+   * returns to them. Experimental: see docs/api_to_audit.md.
+   */
+  experimental_toSettings(target?: ExperimentalSettingsTarget): void;
+  /**
+   * The app-relative href of the location `toThread(threadId, options)`
+   * opens: the thread, or its message at `messageSeq`. When bb
+   * has not loaded the thread's project, the href is `/threads/<id>`, which bb
+   * redirects to the project route, keeping the message. Use it on an `<a>`:
+   * bb routes a plain click in place, Cmd/Ctrl-click opens a split, and
+   * middle-click a new tab. For a URL to copy, use
+   * `new URL(href, location.origin)`, as bb's Copy link does. Experimental:
+   * see docs/api_to_audit.md.
+   */
+  experimental_threadHref(
+    threadId: string,
+    options?: { messageSeq?: number },
+  ): string;
+  /**
+   * The app-relative href of the settings page `experimental_toSettings(target)`
+   * opens. Experimental: see docs/api_to_audit.md.
+   */
+  experimental_settingsHref(target?: ExperimentalSettingsTarget): string;
 }
 
 // ---------------------------------------------------------------------------
@@ -6055,8 +6168,9 @@ export interface PluginSdkApp {
    * objects keep their identity across updates while the underlying entry is
    * unchanged, so a memoized row re-renders only when its own thread changed;
    * the array itself is new on every update. Window your rows (render only
-   * what is on screen) as the built-in sidebar does — a list that mounts one
-   * row per thread is slow on phones with many threads.
+   * what is on screen) against `PluginThreadListProps.experimental_scrollElement`,
+   * as the built-in sidebar does — a list that mounts one row per thread is
+   * slow on phones with many threads.
    * Experimental: see docs/api_to_audit.md.
    */
   experimental_useSidebarThreads(options?: {
@@ -6531,6 +6645,18 @@ export interface PluginSdkApp {
   experimental_VoiceRecordingBar: ComponentType<ExperimentalVoiceRecordingBarProps>;
   experimental_FailedVoiceRecordings: ComponentType<ExperimentalFailedVoiceRecordingsProps>;
   experimental_ShortcutHint: ComponentType<ExperimentalShortcutHintProps>;
+  /**
+   * The shortcut currently bound to this plugin's command `commandId` (the
+   * `id` given to `app.commands.register`), formatted for this platform and
+   * following the user's rebinds: the label bb's own buttons and tooltips
+   * show. Null when the command is unbound, including a default left unbound
+   * by a conflict, or when this plugin registered no such command. Throws for
+   * an id that is not letters, digits, `-` and `_`.
+   * Experimental: see docs/api_to_audit.md.
+   */
+  experimental_useCommandShortcut(
+    commandId: string,
+  ): ExperimentalShortcutPresentation | null;
   /**
    * Whether `event` presses `key` (a `PluginCommandShortcut` key such as
    * `"k"`, `"["` or `"Enter"`), compared the way bb compares keys for its own

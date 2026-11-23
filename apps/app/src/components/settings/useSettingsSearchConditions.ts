@@ -6,19 +6,15 @@ import {
 import { useLocalHostDaemonAccess } from "@/hooks/useHostDaemon";
 import { isDesktopBrowserAvailable } from "@/lib/bb-desktop";
 import { localhostLinkRewriteDescription } from "@/lib/localhost-link-rewrite-description";
-import { usePluginSlotKind } from "@/lib/plugin-slots";
 import { useClaudeCodePluginEnabled } from "./claude-code-plugin.fork";
+import { hasKeyedChoices, usePluginChoices } from "./PluginChoiceSettings";
 import type { SettingsSearchCondition } from "./settings-search";
 
 export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchCondition> {
-  const composers = usePluginSlotKind("composers");
-  const diffRenderers = usePluginSlotKind("diffRenderers");
-  const experimentalSidebarNavigations = usePluginSlotKind(
-    "experimentalSidebarNavigations",
+  const pluginChoices = usePluginChoices();
+  const choiceLabels = new Set(
+    pluginChoices.slots.map((choice) => choice.label),
   );
-  const fileOpeners = usePluginSlotKind("fileOpeners");
-  const sourceCodeRenderers = usePluginSlotKind("sourceCodeRenderers");
-  const threadLists = usePluginSlotKind("threadLists");
   const { accessState } = useLocalHostDaemonAccess();
   const cliCommandSupported = useCliCommandStatus().data?.supported ?? false;
   const systemConfig = useSystemConfig().data;
@@ -34,20 +30,23 @@ export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchConditi
         typeof window === "undefined" ? undefined : window.location.hostname,
       ) !== null,
   );
-  const hasFileOpeners = fileOpeners.some(
-    (opener) => opener.extensions.length > 0,
-  );
-  const hasComposers = composers.length > 0;
-  const hasDiffRenderers = diffRenderers.length > 0;
-  const hasSourceCodeRenderers = sourceCodeRenderers.length > 0;
-  const hasThreadLists = threadLists.length > 0;
-  const hasSidebarNavigations = experimentalSidebarNavigations.length > 0;
+  const hasFileOpeners = hasKeyedChoices(pluginChoices.fileOpeners);
+  const hasMarkdownRendererChoices =
+    hasKeyedChoices(pluginChoices.codeFences) ||
+    hasKeyedChoices(pluginChoices.directives);
+  const hasComposers = choiceLabels.has("Composer");
+  const hasDiffRenderers = choiceLabels.has("Diffs");
+  const hasSourceCodeRenderers = choiceLabels.has("Source code");
+  const hasThreadLists = choiceLabels.has("Sidebar thread list");
+  const hasSidebarNavigations = choiceLabels.has("Navigation");
+  const hasThreadHeaderTitles = choiceLabels.has("Thread header title");
   const hasFilePreferences = accessState !== "unavailable";
   const hasClaudeCodeProfiles = useClaudeCodePluginEnabled();
 
   return useMemo(() => {
     const conditions: [SettingsSearchCondition, boolean][] = [
       ["claudeCodeProfiles", hasClaudeCodeProfiles],
+      ["markdownRendererChoices", hasMarkdownRendererChoices],
       ["cliCommand", cliCommandSupported],
       ["composers", hasComposers],
       ["desktopBrowser", desktopBrowserAvailable],
@@ -60,6 +59,7 @@ export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchConditi
       ["sidebarNavigations", hasSidebarNavigations],
       ["sourceCodeRenderers", hasSourceCodeRenderers],
       ["telemetry", telemetryAvailable],
+      ["threadHeaderTitles", hasThreadHeaderTitles],
       ["threadLists", hasThreadLists],
     ];
     return new Set(
@@ -68,13 +68,15 @@ export function useSettingsSearchConditions(): ReadonlySet<SettingsSearchConditi
   }, [
     hasClaudeCodeProfiles,
     cliCommandSupported,
+    hasMarkdownRendererChoices,
+    hasFileOpeners,
     desktopBrowserAvailable,
     hasComposers,
     hasDiffRenderers,
-    hasFileOpeners,
     hasFilePreferences,
     hasSidebarNavigations,
     hasSourceCodeRenderers,
+    hasThreadHeaderTitles,
     hasThreadLists,
     performanceDiagnosticsAvailable,
     pluginUpdatesEnabled,
