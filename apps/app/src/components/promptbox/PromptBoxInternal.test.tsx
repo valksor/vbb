@@ -6124,24 +6124,26 @@ describe("ComposerBox prompt actions", () => {
   it("runs an MCP command callback without creating a command pill", async () => {
     const onSelect = vi.fn();
     const { changes, onCommandQueryChange, onSubmit, promptBoxRef } =
-      renderPromptBox(
-        "before /mcp/files/review after",
-        {
-          commandSuggestions: [
-            {
-              kind: "command",
-              name: "mcp/files/review",
-              source: "command",
-              origin: "builtin",
-              description: "Review",
-              argumentHint: null,
-              experimental_onSelect: onSelect,
-            },
-          ],
-        },
-      );
+      renderPromptBox("before /mcp/files/review after", {
+        commandSuggestions: [
+          {
+            kind: "command",
+            name: "mcp/files/review",
+            source: "command",
+            origin: "builtin",
+            description: "Review",
+            argumentHint: null,
+            experimental_onSelect: onSelect,
+          },
+        ],
+      });
 
     await focusPromptEnd(promptBoxRef);
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      });
+    });
     const editor = (getPromptEditorElement() as TiptapEditorHTMLElement).editor;
     if (!editor) throw new Error("Editor was not mounted");
     act(() => {

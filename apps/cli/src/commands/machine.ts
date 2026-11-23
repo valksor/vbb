@@ -510,7 +510,7 @@ export function registerMachineCommands(
         });
         reportOperation(opts, result, {
           complete: `Machine ${hostId} removed`,
-          inProgress: `Machine ${hostId} is still being removed; check progress with bb machine show ${hostId}`,
+          inProgress: `Machine ${hostId} is still being removed; check progress with ${BRAND_CLI} machine show ${hostId}`,
         });
       }),
     );
@@ -617,7 +617,7 @@ export function registerMachineCommands(
         const result = await sdk.hosts.experimental_retryCleanup({ hostId });
         reportOperation(opts, result, {
           complete: `Machine ${hostId} removed`,
-          inProgress: `Machine ${hostId} is still being removed; check progress with bb machine show ${hostId}`,
+          inProgress: `Machine ${hostId} is still being removed; check progress with ${BRAND_CLI} machine show ${hostId}`,
         });
       }),
     );

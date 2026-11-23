@@ -13,6 +13,7 @@ import {
   useMenuItemHover,
 } from "@bb/shared-ui/menu-item-hover";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 import { MODEL_PICKER_MENU_WIDTH_CLASS_NAME } from "./model-picker-menu";
 import { MenuSectionLabel } from "./ModelReasoningMenu";
 
@@ -144,7 +145,7 @@ export function CollapsedSelectSection({
             hoverProps.onKeyDown(event);
 
             if (
-              event.key === "Enter" ||
+              isNonImeKey(event, "Enter") ||
               event.key === " " ||
               event.key === "Spacebar" ||
               event.key === "ArrowRight"
@@ -156,7 +157,7 @@ export function CollapsedSelectSection({
               return;
             }
 
-            if (event.key === "Escape" || event.key === "ArrowLeft") {
+            if (isNonImeKey(event, "Escape") || event.key === "ArrowLeft") {
               event.preventDefault();
               onOpenChange(false);
               triggerRef.current?.focus();
@@ -194,7 +195,7 @@ export function CollapsedSelectSection({
             event.stopPropagation();
             return;
           }
-          if (event.key === "Escape" || event.key === "ArrowLeft") {
+          if (isNonImeKey(event, "Escape") || event.key === "ArrowLeft") {
             event.preventDefault();
             onOpenChange(false);
             triggerRef.current?.focus();

@@ -1,7 +1,8 @@
-import { useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { isBackgroundAgentTaskType } from "@bb/domain";
 import type { TimelineWorkflowWorkRow } from "@bb/server-contract";
-import { useResizeObserver } from "usehooks-ts";
+import { observeSharedResize } from "@bb/shared-ui/lib/shared-resize-observer";
+import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 import { BackgroundCommandOutputPanel } from "@/components/promptbox/banner/BackgroundCommandOutputPanel";
 import {
   PROMPT_STACK_CARD_HEADER_BUTTON_CLASS,
@@ -248,7 +249,7 @@ function ExpandedActivityRow({
         aria-controls={detailPanelId(row.itemId)}
         onClick={onToggleDetail}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && showPanel) {
+          if (isNonImeKey(event, "Escape") && showPanel) {
             event.stopPropagation();
             onToggleDetail();
           }
@@ -288,17 +289,21 @@ function ExpandedActivityRow({
 function useCompactCard(cardRef: RefObject<HTMLElement>): boolean {
   const isCompactViewport = useIsCompactViewport();
   const [isCompactCard, setIsCompactCard] = useState<boolean | null>(null);
-  useResizeObserver({
-    ref: cardRef,
-    box: "border-box",
-    onResize: ({ width }) => {
-      if (width === undefined) return;
-      const nextIsCompact = isCompactPromptShellWidth(width);
-      setIsCompactCard((previous) =>
-        previous === nextIsCompact ? previous : nextIsCompact,
-      );
-    },
-  });
+  useEffect(() => {
+    const element = cardRef.current;
+    if (element === null) return;
+    return observeSharedResize(element, {
+      read: (entry) =>
+        entry?.borderBoxSize?.[0]?.inlineSize ?? entry?.contentRect.width,
+      write: (width) => {
+        if (width === undefined) return;
+        const nextIsCompact = isCompactPromptShellWidth(width);
+        setIsCompactCard((previous) =>
+          previous === nextIsCompact ? previous : nextIsCompact,
+        );
+      },
+    });
+  }, [cardRef]);
   return isCompactCard ?? isCompactViewport;
 }
 
@@ -398,7 +403,7 @@ function SingleCommandCard({
           }
           onClick={() => toggleDetail(row.itemId)}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && isOpen) {
+            if (isNonImeKey(event, "Escape") && isOpen) {
               event.stopPropagation();
               toggleDetail(row.itemId);
             }

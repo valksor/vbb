@@ -322,6 +322,7 @@ describe("user Git settings on machine reads", () => {
       );
       for (const [key, value] of [
         ["gpg.format", "ssh"],
+        ["gpg.ssh.program", "ssh-keygen"],
         ["user.signingKey", `${keyPath}.pub`],
         ["gpg.ssh.allowedSignersFile", allowedSigners],
         ["log.showSignature", "true"],

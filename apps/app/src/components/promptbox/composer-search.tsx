@@ -63,11 +63,12 @@ export const ComposerSearchProvider = memo(function ComposerSearchProvider({
     activeTrigger: commandQuery?.trigger ?? null,
     query: commandQuery?.text ?? null,
   });
+  const onOpenMcpPrompts = typeahead.command.source.onOpenMcpPrompts;
   useEffect(() => {
     if (commandQuery?.trigger === "/") {
-      typeahead.command.source.onOpenMcpPrompts?.();
+      onOpenMcpPrompts?.();
     }
-  }, [commandQuery?.trigger, typeahead.command.source.onOpenMcpPrompts]);
+  }, [commandQuery?.trigger, onOpenMcpPrompts]);
   const searches: ComposerSearches = {
     mention: {
       status:

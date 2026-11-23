@@ -49,7 +49,6 @@ function stepIndex(found: WorkflowJob, name: string): number {
 describe("get-bb/bb-only workflows", () => {
   const gated: Array<[string, string]> = [
     ["deploy-ai-gateway.yml", "deploy"],
-    ["deploy-connect-next.yml", "deploy"],
     ["deploy-connect.yml", "deploy"],
     ["deploy-demo-server.yml", "deploy"],
     ["deploy-web.yml", "deploy"],
@@ -122,7 +121,9 @@ describe("ci.yml on valksor/vbb", () => {
     expect(tests.needs).toBeUndefined();
     expect(
       tests.steps?.some(
-        (step) => step.run?.startsWith("pnpm exec turbo run //#test:fork-pure") === true,
+        (step) =>
+          step.run?.startsWith("pnpm exec turbo run //#test:fork-pure") ===
+          true,
       ),
     ).toBe(true);
     const install = stepIndex(tests, "Install dependencies");
@@ -136,16 +137,15 @@ describe("ci.yml on valksor/vbb", () => {
       readFileSync(resolve(workflowsDir, "..", "..", "package.json"), "utf8"),
     ) as { scripts: Record<string, string> };
     expect(rootPackage.scripts["test:fork-pure"]).toBe(
-      'node --test "scripts/*.fork.test.mjs"',
+      'node --test --test-concurrency=2 "scripts/*.fork.test.mjs"',
     );
     const scriptsDir = resolve(workflowsDir, "..", "..", "scripts");
     for (const file of readdirSync(scriptsDir).filter((name) =>
       /\.fork\.test\.mjs$/u.test(name),
     )) {
-      expect(
-        readFileSync(resolve(scriptsDir, file), "utf8"),
-        file,
-      ).not.toMatch(/from ["']vitest["']/u);
+      expect(readFileSync(resolve(scriptsDir, file), "utf8"), file).not.toMatch(
+        /from ["']vitest["']/u,
+      );
     }
   });
 

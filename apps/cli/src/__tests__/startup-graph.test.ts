@@ -238,7 +238,7 @@ describe("bb startup module graph", () => {
 
       expect(stdout).toContain("Project: (not set)");
       expect(stderr).toBe(
-        "Error: The bb server at http://127.0.0.1:1 did not answer: fetch failed: bad port\n",
+        "Error: The vbb server at http://127.0.0.1:1 did not answer: fetch failed: bad port\n",
       );
     }, 30_000);
 

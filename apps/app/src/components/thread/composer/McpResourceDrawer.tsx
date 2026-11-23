@@ -28,12 +28,14 @@ export function McpResourceDrawer({
   const [attaching, setAttaching] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const sequence = useRef(0);
-  const catalog = useQuery({
-    queryKey: ["thread", threadId, "mcp-resources"],
-    queryFn: ({ signal }) =>
-      sdk.threads.experimental_mcp.resources.list({ signal, threadId }),
-    enabled: open,
-  });
+  const resetKey = `${threadId}:${open ? "open" : "closed"}`;
+  const [seenResetKey, setSeenResetKey] = useState(resetKey);
+  if (seenResetKey !== resetKey) {
+    setSeenResetKey(resetKey);
+    setSnapshot(null);
+    setError(null);
+    setReading(false);
+  }
   const reset = () => {
     sequence.current += 1;
     controller.current?.abort();
@@ -42,13 +44,19 @@ export function McpResourceDrawer({
     setError(null);
     setReading(false);
   };
-  useEffect(() => reset, []);
+  const catalog = useQuery({
+    queryKey: ["thread", threadId, "mcp-resources"],
+    queryFn: ({ signal }) =>
+      sdk.threads.experimental_mcp.resources.list({ signal, threadId }),
+    enabled: open,
+  });
   useEffect(() => {
-    reset();
-  }, [threadId]);
-  useEffect(() => {
-    if (!open) reset();
-  }, [open]);
+    return () => {
+      sequence.current += 1;
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, [resetKey]);
   const matches = useMemo(() => {
     const includes = (value: string | null) =>
       value?.toLowerCase().includes(search.toLowerCase()) === true;

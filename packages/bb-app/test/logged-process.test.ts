@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   readFileSync,
@@ -11,6 +12,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnLoggedProcess } from "../src/logged-process.js";
+
+const supportsNodeEnvProxy =
+  spawnSync(process.execPath, ["--use-env-proxy", "-e", ""], {
+    stdio: "ignore",
+  }).status === 0;
 
 const scratchDirs: string[] = [];
 
@@ -126,7 +132,7 @@ describe("spawnLoggedProcess", () => {
     },
   );
 
-  it.runIf(process.platform === "darwin")(
+  it.runIf(process.platform === "darwin" && supportsNodeEnvProxy)(
     "keeps the loopback proxy bypass for a proxied child under app scheduling",
     async () => {
       const logDir = scratchDir();

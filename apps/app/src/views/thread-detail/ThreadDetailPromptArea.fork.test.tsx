@@ -9,11 +9,17 @@ import type {
   ThreadWithRuntime,
 } from "@bb/domain";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import {
-  makeThreadWithRuntime as makeThreadWithRuntimeFixture,
-} from "@bb/test-helpers/domain-fixtures";
+import { makeThreadWithRuntime as makeThreadWithRuntimeFixture } from "@bb/test-helpers/domain-fixtures";
 import type { ComponentProps } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { LazyQueuedMessagesList } from "@/components/promptbox/banner/LazyQueuedMessagesList";
 import {
   readThreadHandoffComposeSeedFromLocationState,
@@ -27,6 +33,7 @@ import { ThreadDetailPromptArea } from "./ThreadDetailPromptArea";
 vi.mock("@/hooks/usePromptDraftStorage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/usePromptDraftStorage")>()),
   usePromptDraftStorage: vi.fn(),
+  usePromptDraftController: () => mocks.promptDraft,
 }));
 
 let testQueryClient: QueryClient;

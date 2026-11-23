@@ -3,7 +3,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Provider } from "jotai";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { defaultAppSettings, PERSONAL_PROJECT_ID } from "@bb/domain";
+import {
+  defaultAppSettings,
+  defaultExperiments,
+  PERSONAL_PROJECT_ID,
+} from "@bb/domain";
 import {
   act,
   cleanup,
@@ -169,6 +173,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
         ...defaultAppSettings,
         defaultProviderId: mocks.defaultProviderId,
       },
+      experiments: defaultExperiments,
       serverAccess: {
         providers: [],
         defaultProviderId: null,
@@ -367,6 +372,15 @@ function latestPromptBoxProps(): Record<string, any> {
   return props as Record<string, any>;
 }
 
+function promptBoxText(): string {
+  return latestPromptBoxProps().draft.getCurrent().text as string;
+}
+
+function typeInPromptBox(text: string): void {
+  const draft = latestPromptBoxProps().draft;
+  draft.setDraft({ ...draft.getCurrent(), text, mentions: [] });
+}
+
 function RootLikeComposer({
   initialProjectId,
   draftStorage,
@@ -508,10 +522,13 @@ describe("PluginNewThreadComposer project draft carry", () => {
       paths: ["uploads/spec.md"],
     });
     expect(latestPromptBoxProps().project.value).toBe("proj_2");
-    expect(latestPromptBoxProps().value).toBe(
-      "Continue from here\n\nproj_2 notes",
-    );
-    expect(latestPromptBoxProps().attachments.items).toHaveLength(1);
+    expect(promptBoxText()).toBe("Continue from here\n\nproj_2 notes");
+    expect(
+      getPromptDraftAccessor({
+        kind: "new-thread",
+        projectId: "proj_2",
+      }).getCurrent().attachments,
+    ).toHaveLength(1);
     expect(
       getPromptDraftAccessor({
         kind: "new-thread",
@@ -687,19 +704,19 @@ describe("NewThreadComposer setSelection", () => {
     projectTwo.setDraft(projectTwoDraft);
 
     render(rootLikeElement("proj_1"));
-    expect(latestPromptBoxProps().value).toBe("project one draft");
+    expect(promptBoxText()).toBe("project one draft");
 
     await act(async () => {
       await latestPromptBoxProps().project.onChange("proj_2");
     });
     await waitFor(() => {
       expect(latestPromptBoxProps().project.value).toBe("proj_2");
-      expect(latestPromptBoxProps().value).toBe("");
+      expect(promptBoxText()).toBe("");
     });
     expect(mocks.copyAttachments).not.toHaveBeenCalled();
 
     act(() => {
-      latestPromptBoxProps().onChange("project two draft", []);
+      typeInPromptBox("project two draft");
     });
     expect(projectTwo.getCurrent()).toEqual({
       ...projectTwoDraft,
@@ -711,7 +728,7 @@ describe("NewThreadComposer setSelection", () => {
     });
     await waitFor(() => {
       expect(latestPromptBoxProps().project.value).toBe("proj_1");
-      expect(latestPromptBoxProps().value).toBe("project one draft");
+      expect(promptBoxText()).toBe("project one draft");
     });
     expect(projectOne.getCurrent()).toEqual(projectOneDraft);
 
@@ -720,7 +737,7 @@ describe("NewThreadComposer setSelection", () => {
     });
     await waitFor(() => {
       expect(latestPromptBoxProps().project.value).toBe("proj_2");
-      expect(latestPromptBoxProps().value).toBe("project two draft");
+      expect(promptBoxText()).toBe("project two draft");
     });
     expect(mocks.copyAttachments).not.toHaveBeenCalled();
   });
@@ -765,7 +782,7 @@ describe("NewThreadComposer setSelection", () => {
       await latestPromptBoxProps().project.onChange("proj_2");
     });
     await waitFor(() => {
-      expect(latestPromptBoxProps().value).toBe("project two draft");
+      expect(promptBoxText()).toBe("project two draft");
     });
     expect(projectTwo.getCurrent()).toEqual(projectTwoDraft);
     expect(mocks.copyAttachments).not.toHaveBeenCalled();
@@ -774,7 +791,7 @@ describe("NewThreadComposer setSelection", () => {
       await latestPromptBoxProps().project.onChange("proj_1");
     });
     await waitFor(() => {
-      expect(latestPromptBoxProps().value).toBe("project one draft");
+      expect(promptBoxText()).toBe("project one draft");
     });
     expect(projectOne.getCurrent().attachments).toEqual([
       {
@@ -789,7 +806,7 @@ describe("NewThreadComposer setSelection", () => {
       await latestPromptBoxProps().project.onChange("proj_2");
     });
     await waitFor(() => {
-      expect(latestPromptBoxProps().value).toBe("project two draft");
+      expect(promptBoxText()).toBe("project two draft");
     });
     expect(projectTwo.getCurrent()).toEqual(projectTwoDraft);
     expect(mocks.copyAttachments).not.toHaveBeenCalled();
@@ -806,14 +823,14 @@ describe("NewThreadComposer setSelection", () => {
       expect(latestPromptBoxProps().project.value).toBe(PERSONAL_PROJECT_ID);
     });
     act(() => {
-      latestPromptBoxProps().onChange("personal fallback draft", []);
+      typeInPromptBox("personal fallback draft");
     });
     expect(personalDraft.getCurrent().text).toBe("personal fallback draft");
 
     first.unmount();
     render(rootLikeElement(PERSONAL_PROJECT_ID));
     await waitFor(() => {
-      expect(latestPromptBoxProps().value).toBe("personal fallback draft");
+      expect(promptBoxText()).toBe("personal fallback draft");
     });
   });
 });

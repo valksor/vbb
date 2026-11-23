@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { sdk } from "@/lib/sdk";
 import { threadMcpHeadStateQueryKey } from "./query-keys";
 
@@ -7,9 +7,11 @@ export { threadMcpHeadStateQueryKey } from "./query-keys";
 
 export function useThreadMcpHeadState(threadId: string, enabled: boolean) {
   const [authorizationPending, setAuthorizationPending] = useState(false);
-  useEffect(() => {
+  const [seenThreadId, setSeenThreadId] = useState(threadId);
+  if (seenThreadId !== threadId) {
+    setSeenThreadId(threadId);
     setAuthorizationPending(false);
-  }, [threadId]);
+  }
   const query = useQuery({
     queryKey: threadMcpHeadStateQueryKey(threadId),
     queryFn: ({ signal }) =>

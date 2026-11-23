@@ -3,7 +3,11 @@ import { action } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
 import { requireTextInput } from "../../text-input.js";
 import { requireThreadIdOrSelf } from "../helpers.js";
-import { outputJson, reportCommandResult } from "../../command-result.js";
+import {
+  outputJson,
+  printJsonResult,
+  reportCommandResult,
+} from "../../command-result.js";
 
 interface ThreadMcpTargetOptions {
   self?: boolean;
@@ -138,11 +142,12 @@ export function registerMcpCommands(
                 },
           );
           reportCommandResult(opts, response, {
-            text: () => console.log(
-              response.state === "cancelled"
-                ? "Sign-in was cancelled."
-                : "MCP authorization completed.",
-            ),
+            text: () =>
+              console.log(
+                response.state === "cancelled"
+                  ? "Sign-in was cancelled."
+                  : "MCP authorization completed.",
+              ),
             failure: null,
           });
         },
@@ -233,7 +238,7 @@ export function registerMcpCommands(
               uri: opts.uri,
             });
             if (outputJson(opts, snapshot)) return;
-            console.log(JSON.stringify(snapshot, null, 2));
+            printJsonResult(snapshot);
             return;
           }
           const uriTemplate = opts.template;
@@ -248,7 +253,7 @@ export function registerMcpCommands(
             variables: parseMcpArguments(opts.arg),
           });
           if (outputJson(opts, snapshot)) return;
-          console.log(JSON.stringify(snapshot, null, 2));
+          printJsonResult(snapshot);
         },
       ),
     );
@@ -297,7 +302,7 @@ export function registerMcpCommands(
             threadId,
           });
           if (outputJson(opts, snapshot)) return;
-          console.log(JSON.stringify(snapshot, null, 2));
+          printJsonResult(snapshot);
         },
       ),
     );

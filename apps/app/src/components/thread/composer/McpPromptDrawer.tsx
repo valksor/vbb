@@ -82,7 +82,7 @@ export function McpPromptDrawer({
     }
     if (sequence.current === id) setResolving(false);
   };
-  const usePrompt = async () => {
+  const applyPrompt = async () => {
     if (preview === null || using) return;
     setError(null);
     setUsing(true);
@@ -108,7 +108,7 @@ export function McpPromptDrawer({
           <>
             <h3 className="font-medium">Preview</h3>
             <PromptPreview snapshot={preview} />
-            <Button disabled={using} onClick={() => void usePrompt()}>
+            <Button disabled={using} onClick={() => void applyPrompt()}>
               Use prompt
             </Button>
             <Button

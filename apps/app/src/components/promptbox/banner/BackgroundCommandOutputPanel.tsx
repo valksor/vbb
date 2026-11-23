@@ -5,6 +5,7 @@ import {
   type TimelineWorkflowWorkRow,
 } from "@bb/server-contract";
 import { collapseCarriageReturns } from "@bb/text-utils";
+import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 import { LazyTerminalOutputBlock } from "@/components/thread/timeline/LazyTerminalOutputBlock";
 import { useThreadBackgroundTaskOutput } from "@/hooks/queries/thread-queries.fork";
 import { useDocumentVisible } from "@/lib/document-visibility";
@@ -100,6 +101,9 @@ function useBackgroundCommandOutput(
 
   const wasRunning = useRef(running);
   const [announcement, setAnnouncement] = useState("");
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   useEffect(() => {
     if (wasRunning.current && !running) {
       setAnnouncement("Command finished");
@@ -109,11 +113,10 @@ function useBackgroundCommandOutput(
 
   useEffect(() => {
     if (!finished) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
     const attempt = async (attemptNumber: number): Promise<void> => {
       const result = await refetch();
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
       if (isFinalResult(result)) {
         setFinalStatus("done");
         return;
@@ -123,14 +126,14 @@ function useBackgroundCommandOutput(
         return;
       }
       setFinalStatus("retrying");
-      timer = setTimeout(() => {
+      pollTimerRef.current = setTimeout(() => {
         void attempt(attemptNumber + 1);
       }, BACKGROUND_COMMAND_OUTPUT_POLL_INTERVAL_MS);
     };
     void attempt(1);
     return () => {
-      cancelled = true;
-      clearTimeout(timer);
+      controller.abort();
+      clearTimeout(pollTimerRef.current);
     };
   }, [finished, refetch, finalRun]);
 
@@ -186,7 +189,7 @@ export function BackgroundCommandOutputPanel({
       aria-labelledby={labelledBy}
       className="flex min-w-0 flex-col gap-1.5 px-3 py-2"
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (isNonImeKey(event, "Escape")) {
           event.stopPropagation();
           onEscape();
         }

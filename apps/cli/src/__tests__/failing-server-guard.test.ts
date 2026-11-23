@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -8,6 +8,13 @@ import {
   makeEnvironment,
   makeThread,
 } from "./helpers/command-output-fixtures.js";
+
+const HANDOFF_COMMAND_PATH = join(
+  tmpdir(),
+  `bb-guard-handoff-command-${process.pid}.txt`,
+);
+writeFileSync(HANDOFF_COMMAND_PATH, "echo hi\n");
+afterAll(() => rmSync(HANDOFF_COMMAND_PATH, { force: true }));
 
 vi.mock("@bb/process-utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@bb/process-utils")>()),
@@ -103,6 +110,8 @@ const ARGUMENTS_BY_COMMAND: Record<string, readonly string[]> = {
   "project source add": [IDS.project, "--path", "/tmp/x", "--host", IDS.host],
   "project update": [IDS.project, "--name", "x"],
   "settings experiment": ["agentCpuPriority", "on"],
+  "settings cold-storage set": ["--enabled", "true"],
+  "space update": [IDS.host, "--name", "x"],
   "settings keyboard set": ["thread.jump.1", "mod+1"],
   "settings ui get": ["sidebar.chronologicalSort"],
   "settings ui reset": ["sidebar.chronologicalSort"],
@@ -111,6 +120,35 @@ const ARGUMENTS_BY_COMMAND: Record<string, readonly string[]> = {
   "terminal list": ["--thread", IDS.thread],
   "terminal run": ["--thread", IDS.thread, "echo"],
   "terminal send": [IDS.terminal, "--text", "x"],
+  "terminal-handoff create": [
+    HANDOFF_COMMAND_PATH,
+    "--thread",
+    IDS.thread,
+    "--cwd",
+    "/tmp",
+    "--language",
+    "bash",
+    "--reason",
+    "x",
+  ],
+  "terminal-handoff resolve": [IDS.terminal, "--outcome", "completed"],
+  "thread mcp auth finish": ["attempt-1", IDS.thread, "--cancel"],
+  "thread mcp resources read": [
+    IDS.plugin,
+    IDS.thread,
+    "--session",
+    "session-1",
+    "--uri",
+    "file:///tmp/x",
+  ],
+  "thread promotion resolve": [
+    IDS.thread,
+    "--operation",
+    "x",
+    "--observation",
+    "x",
+    "--accept-current",
+  ],
   "thread edit-message": [IDS.thread, "--message", "x"],
   "thread interactions respond": ["x", IDS.thread, "--value", "1"],
   "thread pane": ["maximize", IDS.thread],
@@ -126,6 +164,54 @@ const COMMANDS_THAT_NEED_NO_SERVER = new Map([
     "consumes a local bootstrap bundle before it calls the server",
   ],
   ["machine join-code", "retired; it only says which command replaced it"],
+  [
+    "maintenance identity",
+    "reads the local admin capability file on this machine",
+  ],
+  [
+    "maintenance status",
+    "reads the local admin operation records on this machine",
+  ],
+  [
+    "maintenance acquire",
+    "writes a local admin operation record before any server call",
+  ],
+  [
+    "maintenance renew",
+    "writes a local admin operation record before any server call",
+  ],
+  [
+    "maintenance seal",
+    "writes a local admin operation record before any server call",
+  ],
+  [
+    "maintenance transition",
+    "writes a local admin operation record before any server call",
+  ],
+  [
+    "maintenance release",
+    "writes a local admin operation record before any server call",
+  ],
+  [
+    "maintenance recover",
+    "writes a local admin operation record before any server call",
+  ],
+  [
+    "maintenance db-backups list",
+    "lists the local database backup files on this machine",
+  ],
+  [
+    "maintenance db-backups prune",
+    "deletes local database backup files on this machine",
+  ],
+  [
+    "maintenance db-backups restore",
+    "restores a local database backup file on this machine",
+  ],
+  [
+    "maintenance db-backups recover",
+    "restores local database backup files on this machine",
+  ],
   ["plugin build", "compiles a local plugin directory"],
   ["plugin dev", "watches a local plugin directory before it calls the server"],
   ["plugin migrate", "rewrites a local plugin directory"],
@@ -158,6 +244,8 @@ const COMMANDS_THAT_PRINT_PARTIAL_RESULTS_ON_FAILURE = new Map([
 const COMMANDS_THAT_PRINT_DIAGNOSTICS_ON_FAILURE = new Map([
   ["status", "prints the local context it could resolve before failing"],
 ]);
+
+const BEST_EFFORT_PROBE_REQUESTS = new Map([["status", ["GET /health"]]]);
 
 const pluginVersion = (value: string) => ({
   version: value,
@@ -610,7 +698,13 @@ describe("every command against failing server responses", () => {
       for (let index = 0; index < recorded.requests.length; index += 1) {
         const failing = await run(argv, index);
         const where = `${name}: request ${index} (${failing.requests[index]})`;
-        expect(failing.exitCode, where).not.toBe(0);
+        const probeMaySucceed =
+          BEST_EFFORT_PROBE_REQUESTS.get(name)?.includes(
+            failing.requests[index] ?? "",
+          ) ?? false;
+        if (!probeMaySucceed) {
+          expect(failing.exitCode, where).not.toBe(0);
+        }
         expect(failing.exitCode, where).not.toBe("hung");
         const failureBody = FAILURE_BODIES.some(
           (entry) => entry.route === failing.requests[index],

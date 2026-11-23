@@ -531,7 +531,10 @@ async function handleRequest(message) {
       threadCounter += 1;
       const threadId = `codex-fx-${processInstanceId}-${threadCounter}`;
       notify("thread/started", { thread: { id: threadId } });
-      respond(id, { thread: { id: threadId }, ...resolvedSessionSettings(params) });
+      respond(id, {
+        thread: { id: threadId },
+        ...resolvedSessionSettings(params),
+      });
       if (script?.initialGoalStatus) {
         notify("thread/goal/updated", {
           threadId,
@@ -582,14 +585,16 @@ async function handleRequest(message) {
         replayLastTurnUsage(params.threadId);
       }
       respond(id, {
-        modelProvider: script?.resumedModelProvider,
+        ...resolvedSessionSettings(params),
+        ...(script?.resumedModelProvider === undefined
+          ? {}
+          : { modelProvider: script.resumedModelProvider }),
         thread: {
           id: params.threadId,
           ...(script?.resumedDaybreakEnabled === undefined
             ? {}
             : { daybreakEnabled: script.resumedDaybreakEnabled }),
         },
-        ...resolvedSessionSettings(params),
       });
       return;
     }

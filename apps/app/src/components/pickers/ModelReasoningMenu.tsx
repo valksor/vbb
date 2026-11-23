@@ -146,6 +146,8 @@ export function ModelReasoningMenu({
   const [openSelectSectionId, setOpenSelectSectionId] = useState<string | null>(
     null,
   );
+  const visibleSelectSectionId =
+    moreModelsOpenedBy === null ? openSelectSectionId : null;
   const handleSelectSectionOpenChange = useCallback(
     (sectionId: string, next: boolean) => {
       setOpenSelectSectionId(next ? sectionId : null);
@@ -155,11 +157,6 @@ export function ModelReasoningMenu({
     },
     [onMoreModelsOpenedByChange],
   );
-  useEffect(() => {
-    if (moreModelsOpenedBy !== null) {
-      setOpenSelectSectionId(null);
-    }
-  }, [moreModelsOpenedBy]);
 
   return (
     <MenuHoverProvider>
@@ -460,7 +457,7 @@ export function ModelReasoningMenu({
                     section={section}
                     note={note}
                     inline={isCompactViewport}
-                    open={openSelectSectionId === section.id}
+                    open={visibleSelectSectionId === section.id}
                     onOpenChange={(next) =>
                       handleSelectSectionOpenChange(section.id, next)
                     }

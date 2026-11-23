@@ -66,6 +66,14 @@ export const promptAreaMocks = {
     addAttachment: vi.fn(),
     attachments: [] as PromptDraftAttachment[],
     clearIfCurrentMatches: vi.fn(),
+    clear: () => {
+      promptAreaMocks.promptDraft.setDraft({
+        attachments: [],
+        mentions: [],
+        text: "",
+      });
+    },
+    setAttachments: vi.fn(),
     getCurrent: vi.fn(),
     mentions: [] as PromptTextMention[],
     updateAttachments: vi.fn(),
@@ -552,9 +560,12 @@ vi.mock(
   }),
 );
 
-vi.mock("@/components/promptbox/banner/ThreadBackgroundCommandsCard.fork", () => ({
-  ThreadBackgroundCommandsCard: () => null,
-}));
+vi.mock(
+  "@/components/promptbox/banner/ThreadBackgroundCommandsCard.fork",
+  () => ({
+    ThreadBackgroundCommandsCard: () => null,
+  }),
+);
 
 vi.mock("@/components/promptbox/banner/ThreadPromptContextBanner", () => ({
   ThreadPromptContextBanner: ({

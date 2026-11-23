@@ -3057,7 +3057,11 @@ export function PromptBoxInternal({
   const chooseSuggestion = useCallback(
     (item: TypeaheadSuggestion) => {
       applyTrigger(item);
-      if (item.kind === "command" && item.origin === "builtin") {
+      if (
+        item.kind === "command" &&
+        item.origin === "builtin" &&
+        item.experimental_onSelect === undefined
+      ) {
         setPendingCommandSubmit(true);
       }
     },

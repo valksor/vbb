@@ -34,12 +34,17 @@ export function McpAuthorizationBanner({
       mountedRef.current = false;
     };
   }, []);
-  useEffect(() => {
+  const resetKey = `${interaction.id}:${interaction.state}`;
+  const [seenResetKey, setSeenResetKey] = useState(resetKey);
+  if (seenResetKey !== resetKey) {
+    setSeenResetKey(resetKey);
     setAuthorizationUrl(null);
     setAttemptId(null);
     setError(null);
+  }
+  useEffect(() => {
     onPendingChange(false);
-  }, [interaction.id, interaction.state, onPendingChange]);
+  }, [onPendingChange, resetKey]);
   const run = async (
     kind: "start" | "cancel" | "disconnect",
     operation: (isCurrent: () => boolean) => Promise<unknown>,

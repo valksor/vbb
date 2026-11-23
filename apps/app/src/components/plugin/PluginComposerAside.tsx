@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { observeSharedResize } from "@bb/shared-ui/lib/shared-resize-observer";
 import { PAGE_CONTENT_MAX_WIDTH_PX } from "@/components/ui/page-shell";
 import { PluginPerThreadSlotMount } from "./PluginPerThreadSlotMount.fork";
 import { usePluginSlots } from "@/lib/plugin-slots";
@@ -15,33 +16,45 @@ function ComposerAsideRegion({
   children: ReactNode;
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const observedChildRef = useRef<Element | null>(null);
+  const releaseChildResizeRef = useRef<(() => void) | null>(null);
   const [scrollable, setScrollable] = useState(false);
 
   useEffect(() => {
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
-    let observedChild: Element | null = null;
     const syncOverflow = () => {
       setScrollable(wrapper.scrollHeight > wrapper.clientHeight);
     };
-    const resizeObserver = new ResizeObserver(syncOverflow);
+    const observeChild = (child: Element) =>
+      observeSharedResize(child, {
+        read: () => wrapper.scrollHeight > wrapper.clientHeight,
+        write: setScrollable,
+      });
     const syncChildren = () => {
       wrapper.hidden = wrapper.firstElementChild === null;
       const child = wrapper.firstElementChild;
-      if (child !== observedChild) {
-        if (observedChild !== null) resizeObserver.unobserve(observedChild);
-        observedChild = child;
-        if (child !== null) resizeObserver.observe(child);
+      if (child !== observedChildRef.current) {
+        releaseChildResizeRef.current?.();
+        observedChildRef.current = child;
+        releaseChildResizeRef.current =
+          child === null ? null : observeChild(child);
       }
       syncOverflow();
     };
     syncChildren();
-    resizeObserver.observe(wrapper);
+    const releaseWrapperResize = observeSharedResize(wrapper, {
+      read: () => wrapper.scrollHeight > wrapper.clientHeight,
+      write: setScrollable,
+    });
     const observer = new MutationObserver(syncChildren);
     observer.observe(wrapper, { childList: true });
     return () => {
       observer.disconnect();
-      resizeObserver.disconnect();
+      releaseWrapperResize();
+      releaseChildResizeRef.current?.();
+      releaseChildResizeRef.current = null;
+      observedChildRef.current = null;
     };
   }, []);
 

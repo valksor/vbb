@@ -17,7 +17,11 @@
     "@bb/desktop#test:fork-pure": {
       "cache": false,
       "dependsOn": [],
-      "env": ["BB_DESKTOP_LOCAL_BUILD", "BB_DESKTOP_RELEASE_CHANNEL", "VITEST_MAX_WORKERS"],
+      "env": [
+        "BB_DESKTOP_LOCAL_BUILD",
+        "BB_DESKTOP_RELEASE_CHANNEL",
+        "VITEST_MAX_WORKERS"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/vitest*.ts",
@@ -32,6 +36,7 @@
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/LICENSE",
         "$TURBO_ROOT$/plugins/lettland-seed.fork.json",
+        "$TURBO_ROOT$/scripts/build-utils.fork.test.mjs",
         "$TURBO_ROOT$/scripts/check-lettland-seed.fork.mjs",
         "$TURBO_ROOT$/scripts/check-lettland-seed.fork.test.mjs",
         "$TURBO_ROOT$/scripts/fork-copies.json",

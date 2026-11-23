@@ -10,6 +10,7 @@ import {
 } from "@bb/domain";
 import { Button } from "@bb/shared-ui/button";
 import { Icon } from "@bb/shared-ui/icon";
+import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 import { Input } from "@bb/shared-ui/input";
 import { Textarea } from "@bb/shared-ui/textarea";
 import { quickRepliesAtom } from "@/components/promptbox/banner/quick-replies-preference";
@@ -231,7 +232,10 @@ export function QuickRepliesSetting() {
               else reseedIfRemoteChanged();
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              if (
+                isNonImeKey(event, "Enter") &&
+                (event.metaKey || event.ctrlKey)
+              ) {
                 event.preventDefault();
                 if (dirtyRef.current) commitDirtyDraft();
               }

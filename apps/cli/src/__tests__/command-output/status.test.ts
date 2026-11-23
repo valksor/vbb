@@ -111,6 +111,10 @@ describe("vbb status command output", () => {
         }),
       ),
       "v1.spaces.$get": vi.fn(async () => spaces),
+      "v1.threads.:id.head-state.$get": vi.fn(async () => ({
+        pendingTodos: null,
+      })),
+      "v1.threads.$get": vi.fn(async () => []),
     });
 
     await runCommand(["status"], register);
@@ -131,9 +135,15 @@ describe("vbb status command output", () => {
           providerId: "codex",
         }),
       ),
+      "v1.threads.:id.head-state.$get": vi.fn(async () => ({
+        pendingTodos: null,
+      })),
+      "v1.threads.$get": vi.fn(async () => []),
     });
     await runCommand(["status", "--json"], register);
-    expect(JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0]))).toMatchObject({
+    expect(
+      JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])),
+    ).toMatchObject({
       space: null,
     });
   });
@@ -212,13 +222,23 @@ describe("vbb status on a server that is not vbb", () => {
     async (_name, answer) => {
       vi.mocked(fetch).mockImplementation(async () => answer());
 
-      await runCommand(["status"], register);
+      await expect(runCommand(["status"], register)).rejects.toThrow(
+        "process.exit:1",
+      );
 
-      expect(vi.mocked(console.error).mock.calls).toEqual([
-        [
-          "Warning: vbb could not confirm which server answered at http://server.",
-        ],
-      ]);
+      const errors = vi
+        .mocked(console.error)
+        .mock.calls.map(([message]) => String(message));
+      expect(errors[0]).toBe(
+        "Warning: vbb could not confirm which server answered at http://server.",
+      );
+      expect(
+        errors.some((message) =>
+          message.startsWith(
+            "Error: The vbb server at http://server did not answer:",
+          ),
+        ),
+      ).toBe(true);
     },
   );
 
@@ -233,9 +253,18 @@ describe("vbb status on a server that is not vbb", () => {
   it("prints no warning when nothing answers", async () => {
     vi.mocked(fetch).mockRejectedValue(new Error("ECONNREFUSED"));
 
-    await runCommand(["status"], register);
+    await expect(runCommand(["status"], register)).rejects.toThrow(
+      "process.exit:1",
+    );
 
-    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+    const errors = vi
+      .mocked(console.error)
+      .mock.calls.map(([message]) => String(message));
+    expect(errors).toEqual([
+      expect.stringMatching(
+        /^Error: The vbb server at http:\/\/server did not answer:/u,
+      ),
+    ]);
   });
 });
 

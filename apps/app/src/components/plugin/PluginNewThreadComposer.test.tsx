@@ -13,6 +13,7 @@ import { Provider } from "jotai";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   defaultAppSettings,
+  defaultExperiments,
   type Environment,
   PERSONAL_PROJECT_ID,
   type ThreadListEntry,
@@ -328,6 +329,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
     data: {
       primaryHostId: "host_1",
       generalSettings: defaultAppSettings,
+      experiments: defaultExperiments,
       serverAccess: {
         providers: [
           {

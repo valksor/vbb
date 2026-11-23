@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@bb/shared-ui/button";
 import {
   PersistentResponsiveDrawerShell,
@@ -35,16 +35,18 @@ export function ShellCommandRunDrawer({
 }: ShellCommandRunDrawerProps) {
   const titleId = useId();
   const [lastPrompt, setLastPrompt] = useState(prompt);
-  const [shell, setShell] = useState("");
+  const [shell, setShell] = useState(prompt?.language ?? "");
+  const [seenPrompt, setSeenPrompt] = useState(prompt);
   const { isContentRealized } = useResponsiveDrawerRealization({
     open: prompt !== null,
   });
-  useEffect(() => {
+  if (prompt !== seenPrompt) {
+    setSeenPrompt(prompt);
     if (prompt !== null) {
       setLastPrompt(prompt);
       setShell(prompt.language ?? "");
     }
-  }, [prompt]);
+  }
   return (
     <PersistentResponsiveDrawerShell
       open={prompt !== null}

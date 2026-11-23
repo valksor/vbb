@@ -7,6 +7,11 @@ import {
   createNodeAdminClient,
   type NodeAdminClient,
 } from "@bb/sdk/node-admin";
+import type {
+  MaintenanceAcquireResponse,
+  MaintenanceIdentityResponse,
+  MaintenanceStatusResponse,
+} from "@bb/server-contract";
 import type { Command } from "commander";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
@@ -19,7 +24,7 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { action } from "../action.js";
-import { reportCommandResult } from "../command-result.js";
+import { printJsonResult } from "../command-result.js";
 import { registerDbBackupCommands } from "./maintenance.fork.js";
 
 interface MaintenanceOutputOptions {
@@ -137,11 +142,16 @@ function parseTtl(value: string): number {
   return ttlMs;
 }
 
-function printResult(options: MaintenanceOutputOptions, result: unknown): void {
-  reportCommandResult(options, result, {
-    text: () => console.log(JSON.stringify(result, null, 2)),
-    failure: null,
-  });
+type MaintenanceResult =
+  | MaintenanceAcquireResponse
+  | MaintenanceIdentityResponse
+  | MaintenanceStatusResponse;
+
+function printResult(
+  _options: MaintenanceOutputOptions,
+  result: MaintenanceResult,
+): void {
+  printJsonResult(result);
 }
 
 export function registerMaintenanceCommands(program: Command): void {

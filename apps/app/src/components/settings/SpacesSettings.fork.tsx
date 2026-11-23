@@ -416,6 +416,8 @@ export function SpacesSettings() {
   const archivedErrorId = useId();
 
   const spaces = navigation.data?.spaces ?? [];
+  const spacesKey =
+    navigation.data?.spaces?.map((space) => space.id).join(",") ?? "";
   const projects: ProjectOption[] = (navigation.data?.projects ?? []).map(
     (project) => ({ id: project.id, name: project.name }),
   );
@@ -435,7 +437,7 @@ export function SpacesSettings() {
     if (target === null) return;
     target.focus();
     setPendingFocus(null);
-  }, [pendingFocus, spaces]);
+  }, [pendingFocus, spacesKey]);
 
   async function unarchive(space: Space) {
     setArchivedError(null);

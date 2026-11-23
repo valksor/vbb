@@ -3,7 +3,11 @@
 import { useState, type ReactNode } from "react";
 import { Provider } from "jotai";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { defaultAppSettings, PERSONAL_PROJECT_ID } from "@bb/domain";
+import {
+  defaultAppSettings,
+  defaultExperiments,
+  PERSONAL_PROJECT_ID,
+} from "@bb/domain";
 import {
   act,
   cleanup,
@@ -171,6 +175,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
         ...defaultAppSettings,
         defaultProviderId: mocks.defaultProviderId,
       },
+      experiments: defaultExperiments,
       serverAccess: {
         providers: [],
         defaultProviderId: null,
@@ -467,7 +472,8 @@ async function submitPrompt(text = "work on it"): Promise<void> {
     expect(latestPromptBoxProps()).toBeDefined();
   });
   await act(async () => {
-    latestPromptBoxProps().onChange(text, []);
+    const draft = latestPromptBoxProps().draft;
+    draft.setDraft({ ...draft.getCurrent(), text, mentions: [] });
   });
   await waitFor(() => {
     expect(latestPromptBoxProps().disabledReason ?? "ready").toBe("ready");
@@ -635,7 +641,9 @@ describe("NewThreadComposer Space submission", () => {
     fireEvent.click(screen.getByRole("button", { name: "Space: Alpha" }));
     fireEvent.click(screen.getByRole("option", { name: "No Space" }));
     await waitFor(() => {
-      expect(latestPromptBoxProps().modeConfig.environment.disabled).toBeFalsy();
+      expect(
+        latestPromptBoxProps().modeConfig.environment.disabled,
+      ).toBeFalsy();
     });
     expect(latestPromptBoxProps().project.value).toBeNull();
   });
@@ -727,7 +735,9 @@ describe("SpaceSelector", () => {
 
   it("labels the trigger No Space or the Space name", () => {
     render(<Picker initial={null} />);
-    expect(screen.getByRole("button", { name: "Space: No Space" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Space: No Space" }),
+    ).toBeTruthy();
     cleanup();
     render(<Picker initial={SPACE_B_ID} />);
     expect(screen.getByRole("button", { name: "Space: Beta" })).toBeTruthy();
@@ -743,7 +753,9 @@ describe("SpaceSelector", () => {
     expect(screen.getByRole("button", { name: "Space: Beta" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Space: Beta" }));
     fireEvent.click(screen.getByRole("option", { name: "No Space" }));
-    expect(screen.getByRole("button", { name: "Space: No Space" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Space: No Space" }),
+    ).toBeTruthy();
   });
 });
 
@@ -760,12 +772,12 @@ describe("Space environment helpers", () => {
   });
 
   it("replaces a resolved environment value only when forced and not empty", () => {
-    expect(applySpaceEnvironmentValue("provider:personal-workspace", true)).toBe(
-      encodeProviderValue("space-workspace"),
-    );
-    expect(applySpaceEnvironmentValue("provider:personal-workspace", false)).toBe(
-      "provider:personal-workspace",
-    );
+    expect(
+      applySpaceEnvironmentValue("provider:personal-workspace", true),
+    ).toBe(encodeProviderValue("space-workspace"));
+    expect(
+      applySpaceEnvironmentValue("provider:personal-workspace", false),
+    ).toBe("provider:personal-workspace");
     expect(applySpaceEnvironmentValue("", true)).toBe("");
   });
 });

@@ -2,7 +2,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useState } from "react";
 import { resetPluginSlotStoreForTest } from "@/lib/plugin-slots";
 import { registerPluginSlotsForTest } from "@/test/fixtures/plugins.fork";
 import { resetAllCrashedPluginSlotsForTest } from "./PluginSlotMount";
@@ -128,39 +127,16 @@ describe("PluginComposerAside", () => {
   });
 
   it("counts text-only output as empty and unhides when an element arrives", async () => {
-    let renderElement = false;
-    function Harness() {
-      const [, setVersion] = useState(0);
-      return (
-        <>
-          <button
-            type="button"
-            onClick={() => {
-              renderElement = true;
-              setVersion((version) => version + 1);
-            }}
-          >
-            reveal
-          </button>
-          <PluginComposerAside threadId="thr_1" projectId="proj_1" />
-        </>
-      );
-    }
     registerPluginSlotsForTest("aside", {
       composerAsides: [
         {
           id: "checks",
           title: "PR checks",
-          component: () =>
-            renderElement ? <div>aside body</div> : "text only",
+          component: () => "text only",
         },
       ],
     });
-    const { container } = render(
-      <MemoryRouter>
-        <Harness />
-      </MemoryRouter>,
-    );
+    const { container } = mountAside("thr_1", "proj_1");
     await act(async () => {});
     expect(
       container.querySelector('[role="region"]')!.hasAttribute("hidden"),
@@ -168,7 +144,15 @@ describe("PluginComposerAside", () => {
     expect(screen.queryByRole("region")).toBeNull();
 
     await act(async () => {
-      screen.getByRole("button", { name: "reveal" }).click();
+      registerPluginSlotsForTest("aside", {
+        composerAsides: [
+          {
+            id: "checks",
+            title: "PR checks",
+            component: () => <div>aside body</div>,
+          },
+        ],
+      });
     });
     await act(async () => {});
 
