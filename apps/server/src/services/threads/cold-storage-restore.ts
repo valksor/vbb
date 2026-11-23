@@ -5,12 +5,14 @@ import { chmod, mkdir, readdir, realpath, rm, statfs } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   bumpThreadEventRewriteGeneration,
-  coldThreadArchives,
-  threads,
+  claimColdArchiveRestore,
+  failInterruptedColdArchiveRestores,
+  getColdArchiveRow,
+  isThreadDeleted,
+  recordColdArchiveRestoreFailure,
+  type ColdArchiveRow,
   type DbConnection,
-  type DbQueryConnection,
 } from "@bb/db";
-import { and, eq, or } from "drizzle-orm";
 import { createJobRegistry } from "../lib/job-registry.js";
 import {
   isRestoreChildMessage,
@@ -88,15 +90,6 @@ export interface ColdStorageRestoreCoordinator {
   ): Promise<ColdRestoreState>;
 }
 
-function isThreadGone(db: DbQueryConnection, threadId: string): boolean {
-  const thread = db
-    .select({ deletedAt: threads.deletedAt })
-    .from(threads)
-    .where(eq(threads.id, threadId))
-    .get();
-  return thread === undefined || thread.deletedAt !== null;
-}
-
 export function createColdStorageRestoreCoordinator(args: {
   dataDir: string;
   databasePath: string;
@@ -122,11 +115,7 @@ export function createColdStorageRestoreCoordinator(args: {
     notifyChanged: () => {},
   });
   const archive = (threadId: string) =>
-    args.db
-      .select()
-      .from(coldThreadArchives)
-      .where(eq(coldThreadArchives.threadId, threadId))
-      .get();
+    getColdArchiveRow(args.db, threadId);
   const hot = (threadId: string) => archive(threadId)?.state === "hot";
   const toState = (job: RestoreJob): ColdRestoreState => ({
     jobId: job.id,
@@ -200,7 +189,7 @@ export function createColdStorageRestoreCoordinator(args: {
     };
   }
   async function run(input: {
-    archive: typeof coldThreadArchives.$inferSelect;
+    archive: ColdArchiveRow;
     job: RestoreJob;
     set(job: RestoreJob): void;
     signal: AbortSignal;
@@ -288,17 +277,13 @@ export function createColdStorageRestoreCoordinator(args: {
         "Cold history restore failed",
       );
       try {
-        args.db
-          .update(coldThreadArchives)
-          .set({
-            lastFailure: failure.category,
-            lastFailureKind: failure.kind,
-            nextRetryAt: failure.nextRetryAt,
-            state: "failed",
-            updatedAt: now(),
-          })
-          .where(eq(coldThreadArchives.threadId, job.threadId))
-          .run();
+        recordColdArchiveRestoreFailure(args.db, {
+          category: failure.category,
+          kind: failure.kind,
+          nextRetryAt: failure.nextRetryAt,
+          now: now(),
+          threadId: job.threadId,
+        });
         failures.delete(job.threadId);
       } catch (persistError) {
         failures.set(job.threadId, failure);
@@ -344,7 +329,8 @@ export function createColdStorageRestoreCoordinator(args: {
         state: "busy",
         threadId,
       };
-    if (isThreadGone(args.db, threadId)) return { state: "deleted", threadId };
+    if (isThreadDeleted(args.db, threadId))
+      return { state: "deleted", threadId };
     if (current.state === "restoring") return current;
     if (
       current.state === "failed" &&
@@ -379,17 +365,13 @@ export function createColdStorageRestoreCoordinator(args: {
       (options.retry || current.state === "failed") &&
       unsaved !== undefined
     ) {
-      args.db
-        .update(coldThreadArchives)
-        .set({
-          lastFailure: unsaved.category,
-          lastFailureKind: unsaved.kind,
-          nextRetryAt: unsaved.nextRetryAt,
-          state: "failed",
-          updatedAt: now(),
-        })
-        .where(eq(coldThreadArchives.threadId, threadId))
-        .run();
+      recordColdArchiveRestoreFailure(args.db, {
+        category: unsaved.category,
+        kind: unsaved.kind,
+        nextRetryAt: unsaved.nextRetryAt,
+        now: now(),
+        threadId,
+      });
       failures.delete(threadId);
       return request(threadId, options);
     }
@@ -398,32 +380,8 @@ export function createColdStorageRestoreCoordinator(args: {
       (descriptor.state !== "cold" && descriptor.state !== "failed")
     )
       return inspect(threadId);
-    const claim = args.db.transaction(
-      (tx) =>
-        isThreadGone(tx, threadId)
-          ? "deleted"
-          : tx
-              .update(coldThreadArchives)
-              .set({
-                lastFailure: null,
-                lastFailureKind: null,
-                nextRetryAt: null,
-                state: "restoring",
-                updatedAt: now(),
-              })
-              .where(
-                and(
-                  eq(coldThreadArchives.threadId, threadId),
-                  or(
-                    eq(coldThreadArchives.state, "cold"),
-                    eq(coldThreadArchives.state, "failed"),
-                  ),
-                ),
-              )
-              .run(),
-      { behavior: "immediate" },
-    );
-    if (claim === "deleted") return { state: "deleted", threadId };
+    const claim = claimColdArchiveRestore(args.db, threadId, now());
+    if (claim.deleted) return { state: "deleted", threadId };
     if (claim.changes !== 1) return inspect(threadId);
     if (options.retry) explicitRetryAt.set(threadId, now());
     const job = registry.start({
@@ -481,17 +439,7 @@ export function createColdStorageRestoreCoordinator(args: {
         if (registry.list().some((job) => job.state === "running")) return;
         await removeAbandoned(root, args.logger);
         if (!disposed) {
-          args.db
-            .update(coldThreadArchives)
-            .set({
-              lastFailure: "interrupted",
-              lastFailureKind: "retryable",
-              nextRetryAt: now(),
-              state: "failed",
-              updatedAt: now(),
-            })
-            .where(eq(coldThreadArchives.state, "restoring"))
-            .run();
+          failInterruptedColdArchiveRestores(args.db, now());
         }
       })().finally(() => {
         recovery = undefined;
@@ -594,7 +542,7 @@ function classifyRestoreFailure(
   };
 }
 export function restoreFailureFromRow(
-  descriptor: typeof coldThreadArchives.$inferSelect,
+  descriptor: ColdArchiveRow,
 ): RestoreFailure {
   const category = isFailureCategory(descriptor.lastFailure)
     ? descriptor.lastFailure

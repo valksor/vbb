@@ -1,16 +1,25 @@
 import {
-  coldArchiveObsoleteFiles,
-  coldThreadArchives,
-  events,
+  deleteColdArchiveObsoleteFile,
+  deleteHotEventsForColdMove,
   getActivePendingInteractionForThread,
+  getColdArchiveRow,
+  getColdArchiveState,
+  getColdArchiveThreadIdByRelativePath,
   getColdStoragePolicy,
+  getThreadArchiveMarkers,
+  getThreadColdMoveStatus,
   getThreadEventRewriteGeneration,
+  getThreadEventSequenceMarkers,
+  hasQueuedThreadMessage,
+  isColdArchiveObsoletePathRegistered,
+  isColdArchivePathReferenced,
   isColdMoveCandidate,
+  listColdStoredEventRows,
+  listDueColdArchiveObsoleteFiles,
   listOpenBackgroundTaskItemRowsForThread,
-  queuedThreadMessages,
+  recordColdArchiveObsoleteFileFailure,
   recordColdHistoryAccess,
-  retainedEventOutputs,
-  threads,
+  writeColdArchiveMove,
   type DbConnection,
   type DbQueryConnection,
   type ThreadHistoryNotHotError,
@@ -31,20 +40,6 @@ import { dirname, join, relative, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
-import {
-  and,
-  asc,
-  count,
-  eq,
-  gt,
-  lte,
-  max,
-  min,
-  ne,
-  notExists,
-  notInArray,
-  sql,
-} from "drizzle-orm";
 import type { ThreadEventType, ThreadStatus } from "@bb/domain";
 import { ApiError } from "../../errors.js";
 import { invalidateColdStorageStatus } from "./cold-storage-status-cache.fork.js";
@@ -134,24 +129,14 @@ function isThreadSettledForColdMove(
   db: DbQueryConnection,
   threadId: string,
 ): boolean {
-  const thread = db
-    .select({ status: threads.status })
-    .from(threads)
-    .where(eq(threads.id, threadId))
-    .get();
-  if (thread === undefined || !SETTLED_THREAD_STATUSES.has(thread.status)) {
+  const status = getThreadColdMoveStatus(db, threadId);
+  if (status === undefined || !SETTLED_THREAD_STATUSES.has(status)) {
     return false;
   }
   if (getActivePendingInteractionForThread(db, threadId) !== null) {
     return false;
   }
-  const queuedMessage = db
-    .select({ id: queuedThreadMessages.id })
-    .from(queuedThreadMessages)
-    .where(eq(queuedThreadMessages.threadId, threadId))
-    .limit(1)
-    .get();
-  if (queuedMessage !== undefined) {
+  if (hasQueuedThreadMessage(db, threadId)) {
     return false;
   }
   return listOpenBackgroundTaskItemRowsForThread(db, { threadId }).length === 0;
@@ -266,19 +251,12 @@ function readEventPage(
   threadId: string,
   afterSequence: number | null,
 ): ColdStoredEvent[] {
-  return db
-    .select()
-    .from(events)
-    .where(
-      and(
-        eq(events.threadId, threadId),
-        afterSequence === null ? undefined : gt(events.sequence, afterSequence),
-      ),
-    )
-    .orderBy(events.sequence)
-    .limit(COLD_ARCHIVE_PAGE_SIZE)
-    .all()
-    .map((row) => validateColdStoredEvent(row, threadId));
+  return listColdStoredEventRows(
+    db,
+    threadId,
+    afterSequence,
+    COLD_ARCHIVE_PAGE_SIZE,
+  ).map((row) => validateColdStoredEvent(row, threadId));
 }
 
 function* iterateThreadEvents(
@@ -544,15 +522,7 @@ function assertThreadHistoryMarkersUnchanged(
     generation: number;
   },
 ): void {
-  const markers = db
-    .select({
-      first: min(events.sequence),
-      last: max(events.sequence),
-      rows: count(),
-    })
-    .from(events)
-    .where(eq(events.threadId, threadId))
-    .get();
+  const markers = getThreadEventSequenceMarkers(db, threadId);
   if (
     getThreadEventRewriteGeneration(threadId) !== expected.generation ||
     markers?.rows !== expected.rowCount ||
@@ -639,28 +609,19 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
       return result;
     }
     const timestamp = now();
-    const due = args.db
-      .select()
-      .from(coldArchiveObsoleteFiles)
-      .where(lte(coldArchiveObsoleteFiles.nextAttemptAt, timestamp))
-      .orderBy(
-        asc(coldArchiveObsoleteFiles.nextAttemptAt),
-        asc(coldArchiveObsoleteFiles.relativePath),
-      )
-      .limit(OBSOLETE_FILE_BATCH_SIZE)
-      .all();
+    const due = listDueColdArchiveObsoleteFiles(
+      args.db,
+      timestamp,
+      OBSOLETE_FILE_BATCH_SIZE,
+    );
     for (const row of due) {
       const forgetRow = () =>
-        args.db
-          .delete(coldArchiveObsoleteFiles)
-          .where(eq(coldArchiveObsoleteFiles.relativePath, row.relativePath))
-          .run();
+        deleteColdArchiveObsoleteFile(args.db, row.relativePath);
       try {
-        const referenced = args.db
-          .select({ threadId: coldThreadArchives.threadId })
-          .from(coldThreadArchives)
-          .where(eq(coldThreadArchives.relativePath, row.relativePath))
-          .get();
+        const referenced = getColdArchiveThreadIdByRelativePath(
+          args.db,
+          row.relativePath,
+        );
         if (referenced !== undefined) {
           forgetRow();
           args.logger.warn(
@@ -683,15 +644,12 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
         result.failed += 1;
         const attempts = row.deleteAttempts + 1;
         try {
-          args.db
-            .update(coldArchiveObsoleteFiles)
-            .set({
-              deleteAttempts: attempts,
-              lastError: obsoleteFileFailureLabel(error),
-              nextAttemptAt: timestamp + obsoleteFileRetryDelayMs(attempts),
-            })
-            .where(eq(coldArchiveObsoleteFiles.relativePath, row.relativePath))
-            .run();
+          recordColdArchiveObsoleteFileFailure(args.db, {
+            deleteAttempts: attempts,
+            lastError: obsoleteFileFailureLabel(error),
+            nextAttemptAt: timestamp + obsoleteFileRetryDelayMs(attempts),
+            relativePath: row.relativePath,
+          });
         } catch (persistError) {
           args.logger.warn(
             { err: persistError, relativePath: row.relativePath },
@@ -717,12 +675,8 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
     signal: AbortSignal,
     options: ColdMoveOptions,
   ): Promise<ColdMoveOutcome> {
-    const existingArchive = args.db
-      .select({ state: coldThreadArchives.state })
-      .from(coldThreadArchives)
-      .where(eq(coldThreadArchives.threadId, threadId))
-      .get();
-    if (existingArchive !== undefined && existingArchive.state !== "hot") {
+    const existingArchiveState = getColdArchiveState(args.db, threadId);
+    if (existingArchiveState !== undefined && existingArchiveState !== "hot") {
       throw new Error(
         "Thread history already has an authoritative cold archive.",
       );
@@ -763,14 +717,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
       const timestamp = now();
       const movedRows = args.db.transaction(
         (tx) => {
-          const liveThread = tx
-            .select({
-              archivedAt: threads.archivedAt,
-              deletedAt: threads.deletedAt,
-            })
-            .from(threads)
-            .where(eq(threads.id, threadId))
-            .get();
+          const liveThread = getThreadArchiveMarkers(tx, threadId);
           if (
             liveThread === undefined ||
             liveThread.deletedAt !== null ||
@@ -781,14 +728,10 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
           ) {
             throw new ColdMoveYielded();
           }
-          const committedArchive = tx
-            .select({ state: coldThreadArchives.state })
-            .from(coldThreadArchives)
-            .where(eq(coldThreadArchives.threadId, threadId))
-            .get();
+          const committedArchiveState = getColdArchiveState(tx, threadId);
           if (
-            committedArchive !== undefined &&
-            committedArchive.state !== "hot"
+            committedArchiveState !== undefined &&
+            committedArchiveState !== "hot"
           ) {
             throw new Error(
               "Thread history acquired an authoritative cold archive.",
@@ -798,61 +741,20 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
             ...archived,
             generation,
           });
-          tx.insert(coldThreadArchives)
-            .values({
-              createdAt: timestamp,
-              dataVersion: COLD_EVENT_DATA_FORMAT_VERSION,
-              digest: archived.digest,
-              firstSequence: archived.firstSequence,
-              formatVersion: COLD_ARCHIVE_FORMAT_VERSION,
-              lastSequence: archived.lastSequence,
-              maxLineBytes: archived.maxLineBytes,
-              movedBytes: archived.uncompressedBytes,
-              nextMoveAt: null,
-              relativePath: archived.publication.relativePath,
-              rowCount: archived.rowCount,
-              state: "cold",
-              threadId,
-              uncompressedBytes: archived.uncompressedBytes,
-              updatedAt: timestamp,
-            })
-            .onConflictDoUpdate({
-              set: {
-                dataVersion: COLD_EVENT_DATA_FORMAT_VERSION,
-                digest: archived.digest,
-                firstSequence: archived.firstSequence,
-                formatVersion: COLD_ARCHIVE_FORMAT_VERSION,
-                lastFailure: null,
-                lastSequence: archived.lastSequence,
-                maxLineBytes: archived.maxLineBytes,
-                moveAttempts: 0,
-                movedBytes: sql`${coldThreadArchives.movedBytes} + ${archived.uncompressedBytes}`,
-                nextMoveAt: null,
-                nextRetryAt: null,
-                relativePath: archived.publication.relativePath,
-                rowCount: archived.rowCount,
-                state: "cold",
-                uncompressedBytes: archived.uncompressedBytes,
-                updatedAt: timestamp,
-              },
-              target: coldThreadArchives.threadId,
-            })
-            .run();
-          return tx
-            .delete(events)
-            .where(
-              and(
-                eq(events.threadId, threadId),
-                notInArray(events.type, [...HOT_RETAINED_EVENT_TYPES]),
-                notExists(
-                  tx
-                    .select({ eventId: retainedEventOutputs.eventId })
-                    .from(retainedEventOutputs)
-                    .where(eq(retainedEventOutputs.eventId, events.id)),
-                ),
-              ),
-            )
-            .run().changes;
+          writeColdArchiveMove(tx, {
+            dataVersion: COLD_EVENT_DATA_FORMAT_VERSION,
+            digest: archived.digest,
+            firstSequence: archived.firstSequence,
+            formatVersion: COLD_ARCHIVE_FORMAT_VERSION,
+            lastSequence: archived.lastSequence,
+            maxLineBytes: archived.maxLineBytes,
+            now: timestamp,
+            relativePath: archived.publication.relativePath,
+            rowCount: archived.rowCount,
+            threadId,
+            uncompressedBytes: archived.uncompressedBytes,
+          });
+          return deleteHotEventsForColdMove(tx, threadId, HOT_RETAINED_EVENT_TYPES);
         },
         { behavior: "immediate" },
       );
@@ -866,16 +768,10 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
       };
     } catch (error) {
       if (!committed) {
-        const reference = args.db
-          .select({ threadId: coldThreadArchives.threadId })
-          .from(coldThreadArchives)
-          .where(
-            eq(
-              coldThreadArchives.relativePath,
-              archived.publication.relativePath,
-            ),
-          )
-          .get();
+        const reference = getColdArchiveThreadIdByRelativePath(
+          args.db,
+          archived.publication.relativePath,
+        );
         if (reference === undefined) {
           try {
             await rm(archived.publication.absolutePath, { force: true });
@@ -900,11 +796,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
     if (disposed || activeMoves.has(threadId)) {
       return { status: "busy" };
     }
-    const liveThread = args.db
-      .select({ archivedAt: threads.archivedAt, deletedAt: threads.deletedAt })
-      .from(threads)
-      .where(eq(threads.id, threadId))
-      .get();
+    const liveThread = getThreadArchiveMarkers(args.db, threadId);
     if (liveThread === undefined || liveThread.deletedAt !== null) {
       return { status: "thread-unavailable" };
     }
@@ -1013,21 +905,8 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
       return;
     }
     const isKept = (relativePath: string): boolean =>
-      args.db
-        .select({ threadId: coldThreadArchives.threadId })
-        .from(coldThreadArchives)
-        .where(
-          and(
-            eq(coldThreadArchives.relativePath, relativePath),
-            ne(coldThreadArchives.state, "hot"),
-          ),
-        )
-        .get() !== undefined ||
-      args.db
-        .select({ relativePath: coldArchiveObsoleteFiles.relativePath })
-        .from(coldArchiveObsoleteFiles)
-        .where(eq(coldArchiveObsoleteFiles.relativePath, relativePath))
-        .get() !== undefined;
+      isColdArchivePathReferenced(args.db, relativePath) ||
+      isColdArchiveObsoletePathRegistered(args.db, relativePath);
     for (const entry of threadDirectories) {
       if (!entry.isDirectory() || activeMoves.has(entry.name)) continue;
       const directory = join(root, entry.name);
@@ -1210,11 +1089,7 @@ export function threadHistoryNotHotApiError(
   error: ThreadHistoryNotHotError,
   nowMs?: number,
 ): ApiError {
-  const archive = db
-    .select()
-    .from(coldThreadArchives)
-    .where(eq(coldThreadArchives.threadId, error.threadId))
-    .get();
+  const archive = getColdArchiveRow(db, error.threadId);
   if (archive?.state === "failed") {
     return historyNotReadyError(
       {

@@ -1,17 +1,21 @@
 import { stat } from "node:fs/promises";
 import {
   addColdStorageReturnedBytes,
-  coldArchiveObsoleteFiles,
-  coldThreadArchives,
   countColdMoveCandidates,
+  countColdThreadArchives,
+  getColdArchiveByteTotals,
+  getColdArchiveMoveState,
   getColdStoragePolicy,
   getColdStorageReturnedBytes,
   getDatabaseAutoVacuumMode,
   getDatabaseFreelistStats,
+  getLastColdMoveFailure,
   getLatestColdArchiveObsoleteFailure,
   listColdMoveCandidateThreadIds,
+  listLiveColdArchivePaths,
+  listObsoleteColdArchivePaths,
+  recordColdArchiveMoveFailure,
   setColdStoragePolicy,
-  threads,
   type ColdStoragePolicy,
 } from "@bb/db";
 import type {
@@ -19,7 +23,6 @@ import type {
   ColdStorageSettingsUpdate,
   ColdStorageStatusResponse,
 } from "@bb/server-contract";
-import { and, count, desc, eq, isNotNull, isNull, ne, sum } from "drizzle-orm";
 import type { ServerLogger } from "../../types.js";
 import type { DbConnection } from "@bb/db";
 import { firstErrorCode, type ColdStorageService } from "./cold-storage.js";
@@ -89,42 +92,16 @@ function recordMoveFailure(
 ): void {
   deps.db.transaction(
     (tx) => {
-      const existing = tx
-        .select({
-          moveAttempts: coldThreadArchives.moveAttempts,
-          state: coldThreadArchives.state,
-        })
-        .from(coldThreadArchives)
-        .where(eq(coldThreadArchives.threadId, threadId))
-        .get();
+      const existing = getColdArchiveMoveState(tx, threadId);
       if (existing !== undefined && existing.state !== "hot") return;
       const attempts = (existing?.moveAttempts ?? 0) + 1;
-      const failure = {
-        lastFailure: category,
-        lastFailureKind: "retryable" as const,
+      recordColdArchiveMoveFailure(tx, {
+        category,
         moveAttempts: attempts,
         nextRetryAt: now + moveRetryDelayMs(attempts),
-        updatedAt: now,
-      };
-      tx.insert(coldThreadArchives)
-        .values({
-          ...failure,
-          createdAt: now,
-          dataVersion: 0,
-          digest: "",
-          firstSequence: 0,
-          formatVersion: 0,
-          lastSequence: 0,
-          rowCount: 0,
-          state: "hot",
-          threadId,
-          uncompressedBytes: 0,
-        })
-        .onConflictDoUpdate({
-          set: failure,
-          target: coldThreadArchives.threadId,
-        })
-        .run();
+        now,
+        threadId,
+      });
     },
     { behavior: "immediate" },
   );
@@ -265,30 +242,6 @@ export function updateColdStorageSettings(
   return next;
 }
 
-function readLastMoveFailure(db: DbConnection) {
-  return db
-    .select({
-      attempts: coldThreadArchives.moveAttempts,
-      category: coldThreadArchives.lastFailure,
-      nextRetryAt: coldThreadArchives.nextRetryAt,
-      threadId: coldThreadArchives.threadId,
-    })
-    .from(coldThreadArchives)
-    .innerJoin(threads, eq(threads.id, coldThreadArchives.threadId))
-    .where(
-      and(
-        eq(coldThreadArchives.state, "hot"),
-        isNotNull(coldThreadArchives.lastFailure),
-        isNotNull(threads.archivedAt),
-        isNull(threads.deletedAt),
-        isNull(threads.pinnedAt),
-      ),
-    )
-    .orderBy(desc(coldThreadArchives.updatedAt))
-    .limit(1)
-    .get();
-}
-
 export async function getColdStorageStatus(
   deps: ColdMoveDeps,
   now: number = Date.now(),
@@ -311,34 +264,11 @@ export async function getColdStorageStatus(
           now,
           respectBackoff: true,
         });
-  const coldThreadCount =
-    deps.db
-      .select({ total: count() })
-      .from(coldThreadArchives)
-      .where(ne(coldThreadArchives.state, "hot"))
-      .get()?.total ?? 0;
-  const totals = deps.db
-    .select({
-      moved: sum(coldThreadArchives.movedBytes).mapWith(Number),
-      restored: sum(coldThreadArchives.restoredBytes).mapWith(Number),
-    })
-    .from(coldThreadArchives)
-    .get();
-  const failure = policy.enabled ? readLastMoveFailure(deps.db) : undefined;
-  const liveRows = deps.db
-    .select({ relativePath: coldThreadArchives.relativePath })
-    .from(coldThreadArchives)
-    .where(
-      and(
-        ne(coldThreadArchives.state, "hot"),
-        isNotNull(coldThreadArchives.relativePath),
-      ),
-    )
-    .all();
-  const obsoleteRows = deps.db
-    .select({ relativePath: coldArchiveObsoleteFiles.relativePath })
-    .from(coldArchiveObsoleteFiles)
-    .all();
+  const coldThreadCount = countColdThreadArchives(deps.db);
+  const totals = getColdArchiveByteTotals(deps.db);
+  const failure = policy.enabled ? getLastColdMoveFailure(deps.db) : undefined;
+  const liveRows = listLiveColdArchivePaths(deps.db);
+  const obsoleteRows = listObsoleteColdArchivePaths(deps.db);
   const toPaths = (rows: ReadonlyArray<{ relativePath: string | null }>) =>
     rows.flatMap((row) =>
       row.relativePath === null
