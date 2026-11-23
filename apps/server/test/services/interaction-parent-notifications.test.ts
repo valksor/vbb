@@ -325,7 +325,7 @@ function* productionSources(dir: string): Generator<string> {
 }
 
 describe("interaction creation ownership", () => {
-  it("inserts pending interactions only from the lifecycle's announcing create", () => {
+  it("inserts pending interactions only from the tracked creation sites", () => {
     const callers: string[] = [];
     for (const workspace of ["apps", "packages", "plugins"]) {
       for (const name of readdirSync(join(REPO_ROOT, workspace))) {
@@ -341,6 +341,8 @@ describe("interaction creation ownership", () => {
     }
     expect(callers).toEqual([
       "apps/server/src/services/interactions/pending-interactions.ts",
+      "apps/server/src/services/interactions/pending-interactions.ts",
+      "apps/server/src/services/terminals/terminal-handoffs.fork.ts",
     ]);
   });
 });

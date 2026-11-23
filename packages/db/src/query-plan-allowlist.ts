@@ -116,4 +116,28 @@ export const QUERY_PLAN_ALLOWLIST: readonly QueryPlanAllowlistEntry[] = [
     reason:
       "The daily rollup is keyed by day first, so every spend read builds an automatic index whose cost grows with all stored rollup rows; accepted until a thread_id index migration is added",
   },
+  {
+    rule: "correlated-subquery",
+    table: "events",
+    caller:
+      "packages/db/src/data/cold-storage-policy.fork.ts#countColdMoveCandidates",
+    reason:
+      "The cold-move candidate count runs maintenance-side over archived threads and each correlated seek is an indexed per-thread lookup on events",
+  },
+  {
+    rule: "correlated-subquery",
+    table: "events",
+    caller:
+      "packages/db/src/data/cold-storage-policy.fork.ts#listColdMoveCandidateThreadIds",
+    reason:
+      "The cold-move candidate list runs maintenance-side over archived threads and each correlated seek is an indexed per-thread lookup on events",
+  },
+  {
+    rule: "correlated-subquery",
+    table: "events",
+    caller:
+      "packages/db/src/data/cold-storage-policy.fork.ts#isColdMoveCandidate",
+    reason:
+      "The per-thread cold-move candidate check reuses the shared candidate subqueries and each correlated seek is an indexed per-thread lookup on events",
+  },
 ];

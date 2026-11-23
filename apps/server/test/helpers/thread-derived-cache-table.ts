@@ -185,6 +185,14 @@ export const THREAD_DATA_ROUTE_SURFACES: Record<
   "GET /threads/:id/thread-storage/paths": {
     excluded: "lists paths on the thread's host over RPC; no derived cache",
   },
+  "GET /threads/:id/background-tasks/:itemId/output": {
+    excluded:
+      "streams the task's output from the task's host over RPC; no derived cache",
+  },
+  "GET /threads/:id/execution-profile": {
+    excluded:
+      "resolves a live execution plan through the provider registry; no derived cache",
+  },
 };
 
 export const SURFACES: readonly Surface[] = Object.values(
