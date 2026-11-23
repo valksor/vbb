@@ -538,7 +538,7 @@ export async function getClaudeProviderUsage(
       },
     };
   }
-  const accountUuid = profile?.accountUuid;
+  const accountUuid = accountProfile?.accountUuid;
   return {
     supported: true,
     usage: {

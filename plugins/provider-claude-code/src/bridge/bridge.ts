@@ -102,6 +102,7 @@ import {
 } from "./provider-maintenance.js";
 import {
   applyActiveProfileSessionEnv,
+  applyProviderProbeSessionEnv,
   buildModelProbeTarget,
   currentProfile,
   noteProfileRequest,
@@ -1906,6 +1907,18 @@ function buildSessionEnv(
   return sessionEnv;
 }
 
+function buildProviderProbeEnv(
+  envVars: Readonly<Record<string, string>>,
+): NodeJS.ProcessEnv {
+  const probeEnv: NodeJS.ProcessEnv = {
+    ...buildProviderCliEnv(envVars),
+    CLAUDE_CODE_ENTRYPOINT: "cli",
+  };
+  delete probeEnv.CLAUDE_AGENT_SDK_CLIENT_APP;
+  applyProviderProbeSessionEnv(probeEnv);
+  return probeEnv;
+}
+
 const sessionConfigEnvVarsSchema = z.record(z.string(), z.string());
 
 function readConfigEnvOverrides(
@@ -2489,7 +2502,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
       sendResult(
         request.id,
         await getClaudeProviderHealth(
-          buildSessionEnv(request.params.envVars ?? {}), currentProfile(),
+          buildProviderProbeEnv(request.params.envVars ?? {}), currentProfile(),
         ),
       );
       break;
@@ -2497,7 +2510,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
       sendResult(
         request.id,
         await getClaudeProviderUsage(
-          buildSessionEnv(request.params.envVars ?? {}), currentProfile(),
+          buildProviderProbeEnv(request.params.envVars ?? {}), currentProfile(),
         ),
       );
       break;

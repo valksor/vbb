@@ -27,6 +27,7 @@ function readContextUsage(): Promise<unknown> {
       cwd: "/tmp/probe",
       systemPrompt: "Fixture",
       allowBypassPermissions: false,
+      env: {},
     },
     providerSessionId: "session-1",
     dynamicTools: [

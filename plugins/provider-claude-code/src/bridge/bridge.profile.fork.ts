@@ -66,6 +66,25 @@ export function applyActiveProfileSessionEnv(
   }
 }
 
+export function applyProviderProbeSessionEnv(
+  sessionEnv: NodeJS.ProcessEnv,
+): void {
+  const tokenProfile = activeTokenProfile();
+  if (tokenProfile === null) {
+    applyProfileSessionEnv(sessionEnv, activeProfile);
+    return;
+  }
+  applyProfileSessionEnv(sessionEnv, tokenProfile);
+  Object.assign(sessionEnv, tokenProfile.env);
+  try {
+    sessionEnv.ANTHROPIC_AUTH_TOKEN = readProfileToken(
+      tokenProfile.authTokenFile,
+    );
+  } catch {
+    // The health and usage handlers report the unreadable token themselves.
+  }
+}
+
 export function refreshTokenProfileEnv(attachment: {
   sessionOptions: SdkSessionOptions;
 }): void {
