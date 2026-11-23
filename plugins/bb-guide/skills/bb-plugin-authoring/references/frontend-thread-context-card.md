@@ -23,7 +23,11 @@ row component renders `experimental_ThreadContextCardRow` rows; a section
 component renders one `experimental_InfoSection` with its label (and an
 optional count, accessory and trailing control) around those rows, as an Info
 tab section does. Either returns null to show nothing for the thread; a crash
-removes only that row or section.
+removes only that row or section. A section can also pass
+`experimental_newThreadComponent` to render itself on New Thread beside the
+selected context before any thread exists; it receives
+`ExperimentalNewThreadContextCardProps` (`projectId` and `environment`, either
+null when unset) instead of a thread id.
 
 bb owns the card, placement, and header button: each split pane has its own
 card, and it stays put while messages scroll. In a wide pane the card sits

@@ -22,10 +22,7 @@ bb.events.on("message.dispatched", ({ entry }) => { ... });
 bb.events.on("turn.failed", (event) => { ... });                           // ids + failure facts
 bb.events.on("message.cancelled", ({ entry }) => { ... });                 // row deleted before dispatch
 bb.events.on("experimental_thread.settled", (event) => { ... });           // one terminal outcome, below
-bb.events.on("experimental_thread.turnWatchdog", ({ thread, elapsedMs, thresholdMs, action }) => {
-  if (action === "notify") { ... }
-  if (action === "interrupt") { ... }
-});
+bb.events.on("experimental_thread.turnWatchdog", ({ thread, elapsedMs, thresholdMs, action }) => { ... }); // action: notify | interrupt
 ```
 
 **Events are announcements core makes.** Handlers run fire-and-forget after
