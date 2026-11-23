@@ -73,48 +73,51 @@ function McpEditor({
     if (saving.current) return;
     saving.current = true;
     setSuccess(false);
-    try {
-      const result = await update.mutateAsync({
-        text: draft,
-        expectedSha256: saved.sha256,
+    await update
+      .mutateAsync({ text: draft, expectedSha256: saved.sha256 })
+      .then(
+        (result) => {
+          setSaved(result);
+          setDraft(result.text);
+          setError(null);
+          setSuccess(true);
+        },
+        (cause: unknown) => {
+          if (cause instanceof BbHttpError && cause.status === 409) {
+            setConflict(true);
+            setError(
+              "MCP configuration changed outside this editor. Reload it before saving.",
+            );
+          } else if (cause instanceof BbHttpError && cause.status === 400) {
+            setError(cause.message);
+          } else setError("Could not save MCP configuration.");
+        },
+      )
+      .finally(() => {
+        saving.current = false;
       });
-      setSaved(result);
-      setDraft(result.text);
-      setError(null);
-      setSuccess(true);
-    } catch (cause) {
-      if (cause instanceof BbHttpError && cause.status === 409) {
-        setConflict(true);
-        setError(
-          "MCP configuration changed outside this editor. Reload it before saving.",
-        );
-      } else if (cause instanceof BbHttpError && cause.status === 400) {
-        setError(cause.message);
-      } else setError("Could not save MCP configuration.");
-    } finally {
-      saving.current = false;
-    }
   }
   async function reloadConfig() {
     if (reloadPending.current) return;
     reloadPending.current = true;
     setReloading(true);
     setReloadError(false);
-    try {
-      const result = await reload();
-      if (result === undefined) {
-        setReloadError(true);
-        return;
-      }
-      setSaved(result);
-      setDraft(result.text);
-      setConflict(false);
-      setError(result.validationError);
-      setSuccess(false);
-    } finally {
-      reloadPending.current = false;
-      setReloading(false);
-    }
+    await reload()
+      .then((result) => {
+        if (result === undefined) {
+          setReloadError(true);
+          return;
+        }
+        setSaved(result);
+        setDraft(result.text);
+        setConflict(false);
+        setError(result.validationError);
+        setSuccess(false);
+      })
+      .finally(() => {
+        reloadPending.current = false;
+        setReloading(false);
+      });
   }
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card px-4 py-3.5">

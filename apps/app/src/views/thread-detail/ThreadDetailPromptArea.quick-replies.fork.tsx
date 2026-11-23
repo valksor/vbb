@@ -93,9 +93,8 @@ export function useQuickRepliesCard({
             ? "queue_message"
             : "send_message",
         });
-      } finally {
-        quickReplyInFlightRef.current = false;
       }
+      quickReplyInFlightRef.current = false;
     },
     [
       compactFirst,

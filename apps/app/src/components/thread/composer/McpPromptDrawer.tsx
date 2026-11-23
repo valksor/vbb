@@ -79,9 +79,8 @@ export function McpPromptDrawer({
       if (sequence.current === id) setPreview(result);
     } catch (cause) {
       if (sequence.current === id && !isAbort(cause)) setError(message(cause));
-    } finally {
-      if (sequence.current === id) setResolving(false);
     }
+    if (sequence.current === id) setResolving(false);
   };
   const usePrompt = async () => {
     if (preview === null || using) return;
@@ -92,9 +91,8 @@ export function McpPromptDrawer({
       close();
     } catch (cause) {
       setError(message(cause));
-    } finally {
-      setUsing(false);
     }
+    setUsing(false);
   };
   return (
     <PersistentResponsiveDrawerShell

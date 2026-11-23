@@ -1085,14 +1085,16 @@ export function ThreadDetailPromptArea({
     },
     [beginHandoff, isHandoffSelection],
   );
+  const refetchMcpHeadState = mcpHeadStateQuery.refetch;
+  const openMcpPrompt = mcpComposer.openPrompt;
   const refreshMcpPrompts = useCallback(() => {
-    void mcpHeadStateQuery.refetch();
-  }, [mcpHeadStateQuery.refetch]);
+    void refetchMcpHeadState();
+  }, [refetchMcpHeadState]);
   const selectMcpPrompt = useCallback(
     (prompt: NonNullable<typeof mcp>["prompts"][number]) => {
-      if (mcp !== null) mcpComposer.openPrompt(prompt, mcp.sessionId);
+      if (mcp !== null) openMcpPrompt(prompt, mcp.sessionId);
     },
-    [mcp, mcpComposer.openPrompt],
+    [mcp, openMcpPrompt],
   );
   const { typeaheadConfig, promptActions } = useComposerTypeahead({
     projectId: thread.projectId,

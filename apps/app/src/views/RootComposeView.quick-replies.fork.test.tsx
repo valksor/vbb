@@ -144,6 +144,7 @@ vi.mock("@/hooks/queries/host-queries", () => ({
   ) => hosts.find((host) => host.id === primaryHostId) ?? null,
 }));
 vi.mock("@/hooks/queries/system-queries", () => ({
+  useProviderDirectory: () => ({ data: undefined }),
   useSystemProviders: () => ({ data: undefined }),
   useSystemProviderStates: () => ({ data: undefined, isPending: false }),
   useKnownProviderModelCatalogScope: () => undefined,
@@ -153,6 +154,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
       primaryHostId: bannerState.hosts[0]?.id ?? null,
       generalSettings: defaultAppSettings,
       serverAccess: bannerState.serverAccess,
+      experiments: { threadContextCard: false },
     },
   }),
   useSystemExecutionOptions: () => ({

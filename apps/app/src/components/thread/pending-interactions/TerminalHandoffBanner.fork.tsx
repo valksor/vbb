@@ -81,11 +81,12 @@ export function TerminalHandoffBanner({
     guard.current = true;
     setError(null);
     setConfirmRepeat(false);
+    const targetArgs = selected ? { targetId: selected } : {};
     try {
       await mutations.launch.mutateAsync({
         handoffId: interaction.id,
         again,
-        ...(selected ? { targetId: selected } : {}),
+        ...targetArgs,
       });
     } catch (cause) {
       setError(
@@ -94,9 +95,8 @@ export function TerminalHandoffBanner({
           fallbackMessage: "Could not open the terminal.",
         }),
       );
-    } finally {
-      guard.current = false;
     }
+    guard.current = false;
   };
   const resolve = async (resolution: TerminalHandoffResolution) => {
     if (guard.current || busy) return;
@@ -114,9 +114,8 @@ export function TerminalHandoffBanner({
           fallbackMessage: "Could not resolve the terminal handoff.",
         }),
       );
-    } finally {
-      guard.current = false;
     }
+    guard.current = false;
   };
   return (
     <>

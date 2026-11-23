@@ -82,9 +82,8 @@ export function HistoryRestoreStatus({
       await onRetry();
     } catch {
       setRetryError(RETRY_FAILED_MESSAGE);
-    } finally {
-      setRetrying(false);
     }
+    setRetrying(false);
   };
   return (
     <div role="alert" className={containerClassName}>

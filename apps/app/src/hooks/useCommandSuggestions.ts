@@ -205,6 +205,12 @@ export function useCommandSuggestions(
     },
     { enabled: isActive },
   );
+  const {
+    mcpPrompts,
+    onSelectMcpPrompt,
+    commandScope,
+    threadProviderCommands,
+  } = args;
   const suggestions = useMemo<ProviderCommandSuggestion[]>(() => {
     if (!isActive) {
       return [];
@@ -213,10 +219,10 @@ export function useCommandSuggestions(
     const mcpSuggestions =
       trigger === "/"
         ? filterCommandSuggestions(
-            (args.mcpPrompts ?? []).map((choice) => ({
+            (mcpPrompts ?? []).map((choice) => ({
               argumentHint: null,
               description: choice.description,
-              experimental_onSelect: () => args.onSelectMcpPrompt?.(choice),
+              experimental_onSelect: () => onSelectMcpPrompt?.(choice),
               kind: "command" as const,
               name: choice.commandName,
               origin: "builtin" as const,
@@ -228,14 +234,17 @@ export function useCommandSuggestions(
     const discoveredSuggestions = discoveredCommandSuggestions({
       commands: catalog,
       trigger,
-      commandScope: args.commandScope,
+      commandScope,
       query: trimmedQuery,
     });
     return mergeCommandSuggestions(
       mergeCommandSuggestions(
-        mergeCommandSuggestions([...builtinSuggestions, ...promptActionSuggestions], mcpSuggestions),
+        mergeCommandSuggestions(
+          [...builtinSuggestions, ...promptActionSuggestions],
+          mcpSuggestions,
+        ),
         threadProviderCommandSuggestions({
-          commands: args.threadProviderCommands,
+          commands: threadProviderCommands,
           catalog,
           query: trimmedQuery,
           trigger,
@@ -244,12 +253,12 @@ export function useCommandSuggestions(
       discoveredSuggestions,
     );
   }, [
-    args.threadProviderCommands,
+    threadProviderCommands,
     builtinSuggestions,
-    args.mcpPrompts,
-    args.onSelectMcpPrompt,
+    mcpPrompts,
+    onSelectMcpPrompt,
     commandsQuery.data?.commands,
-    args.commandScope,
+    commandScope,
     trigger,
     isActive,
     promptActionSuggestions,

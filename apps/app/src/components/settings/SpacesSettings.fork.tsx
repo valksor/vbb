@@ -74,9 +74,7 @@ function draftOf(space: Space | null): SpaceDraft {
 }
 
 function sameIds(left: readonly string[], right: readonly string[]): boolean {
-  return (
-    left.length === right.length && left.every((id) => right.includes(id))
-  );
+  return left.length === right.length && left.every((id) => right.includes(id));
 }
 
 function buildCreateRequest(draft: SpaceDraft): CreateSpaceRequest {
@@ -210,9 +208,8 @@ function SpaceForm(props: SpaceFormProps) {
       await action();
     } catch (cause) {
       setError(toFormError(cause, request));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   }
 
   function errorFor(field: ErrorField): string | null {
@@ -240,7 +237,9 @@ function SpaceForm(props: SpaceFormProps) {
           maxLength={SPACE_NAME_MAX_LENGTH}
           disabled={pending}
           aria-invalid={errorFor("name") !== null}
-          aria-describedby={errorFor("name") === null ? undefined : ids.nameError}
+          aria-describedby={
+            errorFor("name") === null ? undefined : ids.nameError
+          }
           onChange={(event) => edit({ name: event.target.value })}
         />
         <FieldError id={ids.nameError} message={errorFor("name")} />
@@ -420,7 +419,9 @@ export function SpacesSettings() {
   const projects: ProjectOption[] = (navigation.data?.projects ?? []).map(
     (project) => ({ id: project.id, name: project.name }),
   );
-  const active = sortByName(spaces.filter((space) => space.archivedAt === null));
+  const active = sortByName(
+    spaces.filter((space) => space.archivedAt === null),
+  );
   const archived = sortByName(
     spaces.filter((space) => space.archivedAt !== null),
   );

@@ -171,6 +171,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
     data: {
       primaryHostId: "host_contract",
       generalSettings: defaultAppSettings,
+      experiments: { threadContextCard: false },
     },
   }),
   useSystemExecutionOptions: () => ({

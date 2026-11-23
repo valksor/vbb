@@ -86,9 +86,8 @@ export function McpResourceDrawer({
       if (sequence.current === id) setSnapshot(result);
     } catch (cause) {
       if (sequence.current === id && !isAbort(cause)) setError(message(cause));
-    } finally {
-      if (sequence.current === id) setReading(false);
     }
+    if (sequence.current === id) setReading(false);
   };
   const attach = async () => {
     if (snapshot === null || attaching) return;
@@ -99,9 +98,8 @@ export function McpResourceDrawer({
       onOpenChange(false);
     } catch (cause) {
       setError(message(cause));
-    } finally {
-      setAttaching(false);
     }
+    setAttaching(false);
   };
   const close = () => {
     reset();

@@ -142,8 +142,13 @@ vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemProviderStates: () => ({ data: undefined, isPending: false }),
   useKnownProviderModelCatalogScope: () => undefined,
   useHostProviderCliStatus: () => ({ data: undefined }),
+  useProviderDirectory: () => ({ data: undefined }),
   useSystemConfig: () => ({
-    data: { primaryHostId: null, generalSettings: defaultAppSettings },
+    data: {
+      primaryHostId: null,
+      generalSettings: defaultAppSettings,
+      experiments: { threadContextCard: false },
+    },
   }),
   useSystemExecutionOptions: () => ({
     data: undefined,

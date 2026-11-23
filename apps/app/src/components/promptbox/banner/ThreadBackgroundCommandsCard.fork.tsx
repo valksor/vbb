@@ -475,7 +475,8 @@ function GroupActivityCard({
   isExpanded,
   onToggle,
 }: GroupActivityCardProps) {
-  const focus = useDisclosureFocusHandoff(isExpanded, onToggle);
+  const { triggerRef, collapseRef, onTriggerClick, onCollapseClick } =
+    useDisclosureFocusHandoff(isExpanded, onToggle);
   const { commands, rows, retainedRow, openTaskId, toggleDetail } = detail;
   const primary = commands[0]!;
   const primaryDisplay = backgroundActivityDisplay(primary);
@@ -509,8 +510,8 @@ function GroupActivityCard({
                 ? compactLabel
                 : backgroundActivityAriaLabel(primary, groupLabel)
             }
-            ref={focus.triggerRef}
-            onClick={focus.onTriggerClick}
+            ref={triggerRef}
+            onClick={onTriggerClick}
             className={activityRowClass(
               "active",
               cn(
@@ -562,8 +563,8 @@ function GroupActivityCard({
           isExpanded={isExpanded}
           collapsedBorder="none"
           collapseLabel={`Collapse ${groupLabel.toLowerCase()}`}
-          collapseRef={focus.collapseRef}
-          onCollapse={focus.onCollapseClick}
+          collapseRef={collapseRef}
+          onCollapse={onCollapseClick}
         >
           <div className="flex flex-col gap-1 py-1">
             {rows.map((row) => (

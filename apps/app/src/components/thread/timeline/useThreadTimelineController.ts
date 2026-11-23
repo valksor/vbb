@@ -375,13 +375,15 @@ export function useThreadTimelineController({
           latestTimelineQuery.error ?? latestTimelineQuery.failureReason,
         );
   const retryHistoryRestore = useCallback(async (): Promise<void> => {
-    try {
-      await sdk.threads.experimental_restoreHistory({ threadId });
-    } catch (error) {
-      if (readHistoryRestoreState(error) === null) throw error;
-    } finally {
-      await refetchLatestTimeline();
-    }
+    await sdk.threads
+      .experimental_restoreHistory({ threadId })
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          if (readHistoryRestoreState(error) === null) throw error;
+        },
+      )
+      .finally(refetchLatestTimeline);
   }, [refetchLatestTimeline, threadId]);
 
   return {

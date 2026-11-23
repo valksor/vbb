@@ -76,6 +76,8 @@ export function useRunCommandTarget({
         return false;
       }
 
+      const languageArgs =
+        request.language === undefined ? {} : { language: request.language };
       try {
         await openWorkspace({
           columnNumber: null,
@@ -84,9 +86,7 @@ export function useRunCommandTarget({
           lineNumber: null,
           path: request.cwd,
           targetId: runCommandTarget.id,
-          ...(request.language === undefined
-            ? {}
-            : { language: request.language }),
+          ...languageArgs,
         });
       } catch {
         dispatchRunFailureToast({

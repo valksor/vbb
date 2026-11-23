@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLatestRef } from "@/hooks/useLatestRef";
 import { Button } from "@bb/shared-ui/button";
 import { sdk } from "@/lib/sdk";
 import type { ThreadMcpAuthorizationInteraction } from "@bb/server-contract";
@@ -25,8 +26,7 @@ export function McpAuthorizationBanner({
     "start" | "cancel" | "disconnect" | null
   >(null);
   const identity = `${threadId}:${interaction.id}`;
-  const identityRef = useRef(identity);
-  identityRef.current = identity;
+  const identityRef = useLatestRef(identity);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -55,9 +55,8 @@ export function McpAuthorizationBanner({
       if (isCurrent()) await onRefresh();
     } catch (cause) {
       if (isCurrent()) setError(message(cause));
-    } finally {
-      if (isCurrent()) setAction(null);
     }
+    if (isCurrent()) setAction(null);
   };
   const start = () =>
     void run("start", async (isCurrent) => {

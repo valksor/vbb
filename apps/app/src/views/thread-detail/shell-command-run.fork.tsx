@@ -56,6 +56,7 @@ export function useShellCommandRun({
     setPending(true);
     setError(null);
     let fallbackMessage = "Could not create the terminal handoff.";
+    const targetArgs = preferredTarget ? { targetId: preferredTarget.id } : {};
     try {
       if (handoffId.current === null) {
         const created = await mutations.create.mutateAsync({
@@ -74,15 +75,14 @@ export function useShellCommandRun({
       fallbackMessage = "Could not open the terminal.";
       await mutations.launch.mutateAsync({
         handoffId: handoffId.current,
-        ...(preferredTarget ? { targetId: preferredTarget.id } : {}),
+        ...targetArgs,
       });
       setPrompt(null);
     } catch (cause) {
       setError(getMutationErrorMessage({ error: cause, fallbackMessage }));
-    } finally {
-      guard.current = false;
-      setPending(false);
     }
+    guard.current = false;
+    setPending(false);
   };
   return {
     shellCommandRunner,
