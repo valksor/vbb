@@ -91,7 +91,11 @@ describe("pending interaction lifecycle", () => {
       ).toEqual(
         expect.objectContaining({
           status: "resolving",
-          resolution: { decision: "deny", message: "Held for review" },
+          resolution: {
+            answeredVia: "api",
+            decision: "deny",
+            message: "Held for review",
+          },
         }),
       );
 

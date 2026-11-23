@@ -283,8 +283,11 @@ describe("pending interaction notification metadata", () => {
       expect(
         getOldestPendingInteractionKindInputs(harness.db, thread.id),
       ).toEqual({
+        originKind: "provider",
         payloadKind: "user_question",
         approvalSubjectKind: null,
+        pluginId: null,
+        rendererId: null,
       });
       expect(lastInteractionChangeCall(notifyThread.mock.calls)[2]).toEqual({
         hasPendingInteraction: true,

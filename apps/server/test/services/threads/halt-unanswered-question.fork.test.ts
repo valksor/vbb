@@ -84,6 +84,7 @@ describe("haltThreadForUnansweredQuestion", () => {
       ).toEqual([
         {
           type: "thread.stop",
+          aimedAt: { requestIds: [], turnId: null },
           environmentId: thread.environmentId,
           threadId: thread.id,
           intent: "interrupt",
