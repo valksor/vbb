@@ -82,6 +82,7 @@ const STORY_COLD_STORAGE_STATUS: ColdStorageStatusResponse = {
   moveAfterDays: 30,
   movedBytes: 482_344_960,
   nextRetryAt: null,
+  obsoleteFailure: null,
   pendingMoveCount: 0,
   restoredBytes: 1_048_576,
   returnedBytes: 0,

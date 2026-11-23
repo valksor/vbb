@@ -42,6 +42,7 @@ const STATUS: ColdStorageStatusResponse = {
   moveAfterDays: 7,
   movedBytes: 2048,
   nextRetryAt: null,
+  obsoleteFailure: null,
   pendingMoveCount: 1,
   restoredBytes: 100,
   returnedBytes: 0,
