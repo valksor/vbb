@@ -1,7 +1,9 @@
 import {
   createSpace,
   ensurePersonalProject,
+  getEnvironment,
   getPreparingEnvironment,
+  getThread,
 } from "@bb/db";
 import { PERSONAL_PROJECT_ID } from "@bb/domain";
 import { validatePluginEnvironmentProviderDeclaration } from "@get-bb/plugin-sdk/internal/host-policy";
@@ -172,9 +174,14 @@ describe("project-default environment for a Space thread", () => {
         spaceId: space.id,
       });
 
-      expect(
-        getPreparingEnvironment(harness.db, thread.id)?.environmentProviderId,
-      ).toBe("project-checkout");
+      await expect
+        .poll(() => {
+          const environmentId = getThread(harness.db, thread.id)?.environmentId;
+          return environmentId
+            ? getEnvironment(harness.db, environmentId)?.environmentProviderId
+            : undefined;
+        })
+        .toBe("project-checkout");
     });
   });
 });

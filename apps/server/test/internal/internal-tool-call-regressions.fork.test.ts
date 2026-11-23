@@ -796,6 +796,15 @@ describe("detached forms against the events that must not close them", () => {
       await postEvents(fixture.harness, fixture.session.id, fixture.thread.id, {
         kind: "provider-exit",
       });
+      const stop = await waitForQueuedCommand(
+        fixture.harness,
+        ({ command }) =>
+          command.type === "thread.stop" &&
+          command.threadId === fixture.thread.id,
+      );
+      await reportQueuedCommandSuccess(fixture.harness, stop, {
+        providerCheckpointId: null,
+      });
       await waitForThreadStatus(fixture.harness, fixture.thread.id, "error");
 
       expect(formStatus(fixture.harness, held.id)?.status).toBe("pending");
@@ -938,6 +947,15 @@ describe("detaching does not depend on the order of the abort and the stop", () 
 
       await postEvents(fixture.harness, fixture.session.id, fixture.thread.id, {
         kind: "provider-exit",
+      });
+      const stop = await waitForQueuedCommand(
+        fixture.harness,
+        ({ command }) =>
+          command.type === "thread.stop" &&
+          command.threadId === fixture.thread.id,
+      );
+      await reportQueuedCommandSuccess(fixture.harness, stop, {
+        providerCheckpointId: null,
       });
 
       await expectSurvivesThenDelivers(fixture, call, held.id);

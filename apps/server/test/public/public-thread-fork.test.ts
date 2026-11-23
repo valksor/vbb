@@ -634,6 +634,14 @@ describe("public thread fork route", () => {
         errorCode: "provider_error",
         errorMessage: "Session provider-fork-source not found",
       });
+      const failedStartStop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === fork.id,
+      );
+      await reportQueuedCommandSuccess(harness, failedStartStop, {
+        providerCheckpointId: null,
+      });
       await vi.waitFor(() =>
         expect(getThread(harness.db, fork.id)?.status).toBe("error"),
       );
@@ -663,6 +671,14 @@ describe("public thread fork route", () => {
       await reportQueuedCommandError(harness, retriedStart, {
         errorCode: "provider_error",
         errorMessage: "Session provider-fork-source not found",
+      });
+      const retriedStartStop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === fork.id,
+      );
+      await reportQueuedCommandSuccess(harness, retriedStartStop, {
+        providerCheckpointId: null,
       });
       await vi.waitFor(() =>
         expect(getThread(harness.db, fork.id)?.status).toBe("error"),
@@ -759,6 +775,14 @@ describe("public thread fork route", () => {
         errorCode: "provider_error",
         errorMessage: "First real turn failed",
       });
+      const firstTurnStop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === fork.id,
+      );
+      await reportQueuedCommandSuccess(harness, firstTurnStop, {
+        providerCheckpointId: null,
+      });
       const secondInput = textInput("Try again");
       const secondResponse = await harness.app.request(
         `/api/v1/threads/${fork.id}/send`,
@@ -854,6 +878,14 @@ describe("public thread fork route", () => {
       await reportQueuedCommandError(harness, firstTurn, {
         errorCode: "provider_error",
         errorMessage: "Provider turn failed after starting",
+      });
+      const firstTurnStop = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === fork.id,
+      );
+      await reportQueuedCommandSuccess(harness, firstTurnStop, {
+        providerCheckpointId: null,
       });
 
       const secondInput = textInput("Try again");
