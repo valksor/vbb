@@ -1,4 +1,5 @@
 import type { ContractTagDeclarations } from "./internal/rpc-tags.js";
+import type { JsonObject } from "@bb/domain";
 
 /** A JSON-safe path segment reported by a Standard Schema validation issue. */
 export type PluginRpcIssuePathSegment = string | number;
@@ -191,6 +192,13 @@ export interface PluginRpcMethodContract<
   "invalidates"
 > {
   readonly experimental_description?: string;
+  readonly experimental_threadPreferenceApproval?: {
+    readonly title: string;
+    readonly checkingDetail: string;
+    readonly clearingDetail: string;
+    readonly preferenceKeyPrefix: string;
+    readonly deferralKeyPrefix: string;
+  };
   /**
    * Host contracts only. When true and the daemon's response has not arrived
    * within half of the call's transport timeout, bb cancels the call and sends
@@ -287,6 +295,19 @@ export type ExperimentalPluginRpcCaller =
 /** Second argument of every rpc handler. */
 export interface ExperimentalPluginRpcHandlerContext {
   readonly experimental_caller: ExperimentalPluginRpcCaller;
+  readonly experimental_threadPreferenceApproval?: {
+    commit(patch: {
+      set: JsonObject;
+      remove: readonly string[];
+      removeDeferral: boolean;
+      cancelQueuedEntryIds?: readonly string[];
+      onQueueCancellation?: {
+        entryId: string;
+        set: JsonObject;
+        remove: readonly string[];
+      };
+    }): readonly string[];
+  };
   /**
    * Aborts when the caller stops waiting (its HTTP request disconnects) or
    * when this plugin instance is reloaded, disabled or removed. A disposing

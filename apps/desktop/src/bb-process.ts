@@ -1,5 +1,9 @@
 import { spawnHostProcess as spawn } from "@bb/process-utils";
 import { isDesktopRuntimeReadyMessage } from "@bb/config/desktop-runtime-ready";
+import {
+  desktopThreadPreferenceCommandSchema,
+  desktopThreadPreferenceMessageSchema,
+} from "@bb/config/desktop-thread-preference";
 import type { ChildProcess } from "node:child_process";
 import { posix as posixPath } from "node:path";
 import {
@@ -60,8 +64,7 @@ interface AppImageBbAppProcessRuntime {
 }
 
 type BbAppProcessRuntime =
-  | AppImageBbAppProcessRuntime
-  | DirectBbAppProcessRuntime;
+  AppImageBbAppProcessRuntime | DirectBbAppProcessRuntime;
 
 interface CreateBbAppProcessLaunchArgs {
   bridgePath: string;
@@ -92,6 +95,8 @@ const APPIMAGE_BRIDGE_RELATIVE_PATH_ENV =
 
 async function runAppImageBridgeSupervisor(
   bridgeRelativePathEnv: string,
+  commandChannels: string[],
+  messageChannels: string[],
 ): Promise<void> {
   const { spawn: spawnChild } = process.getBuiltinModule("node:child_process");
   const { readdirSync, readFileSync } = process.getBuiltinModule("node:fs");
@@ -110,6 +115,7 @@ async function runAppImageBridgeSupervisor(
   const relayMessage = (
     message: unknown,
     send: (message: object) => void,
+    preferenceChannels: string[],
   ): void => {
     if (
       typeof message === "object" &&
@@ -117,28 +123,59 @@ async function runAppImageBridgeSupervisor(
       "channel" in message &&
       typeof message.channel === "string" &&
       (message.channel.startsWith("bb-desktop-update/") ||
-        message.channel === "bb-desktop-runtime/ready")
+        message.channel === "bb-desktop-runtime/ready" ||
+        preferenceChannels.includes(message.channel))
     ) {
       send(message);
     }
   };
-  process.on("message", (message: unknown) =>
-    relayMessage(message, (value) => {
-      if (bridgeProcess.connected) bridgeProcess.send(value, () => undefined);
-    }),
-  );
-  bridgeProcess.on("message", (message: unknown) =>
-    relayMessage(message, (value) => {
-      if (process.connected) process.send?.(value, () => undefined);
-    }),
-  );
-  process.on("disconnect", () => {
+  const forwardToBridge = (message: unknown): void =>
+    relayMessage(
+      message,
+      (value) => {
+        if (bridgeProcess.connected) bridgeProcess.send(value, () => undefined);
+      },
+      commandChannels,
+    );
+  const forwardToParent = (message: unknown): void =>
+    relayMessage(
+      message,
+      (value) => {
+        if (process.connected) process.send?.(value, () => undefined);
+      },
+      messageChannels,
+    );
+  const cleanupRelay = (): void => {
+    process.off("message", forwardToBridge);
+    process.off("disconnect", parentDisconnected);
+    bridgeProcess.off("message", forwardToParent);
+    bridgeProcess.off("disconnect", bridgeDisconnected);
+  };
+  const parentDisconnected = (): void => {
     if (bridgeProcess.connected)
       bridgeProcess.send(
         { channel: "bb-desktop-update/disconnected" },
         () => undefined,
       );
-  });
+    if (bridgeProcess.connected)
+      bridgeProcess.send(
+        { channel: "bb-desktop-preference/disconnected" },
+        () => undefined,
+      );
+    cleanupRelay();
+  };
+  const bridgeDisconnected = (): void => {
+    if (process.connected)
+      process.send?.(
+        { channel: "bb-desktop-preference/runtime-disconnected" },
+        () => undefined,
+      );
+    cleanupRelay();
+  };
+  process.on("message", forwardToBridge);
+  bridgeProcess.on("message", forwardToParent);
+  process.once("disconnect", parentDisconnected);
+  bridgeProcess.once("disconnect", bridgeDisconnected);
   process.channel?.unref();
   if (bridgeProcess.pid === undefined) {
     throw new Error("AppImage bridge process did not expose a PID");
@@ -224,7 +261,7 @@ async function runAppImageBridgeSupervisor(
   }
 }
 
-const APPIMAGE_BRIDGE_BOOTSTRAP = `await (${runAppImageBridgeSupervisor.toString()})(${JSON.stringify(APPIMAGE_BRIDGE_RELATIVE_PATH_ENV)});`;
+const APPIMAGE_BRIDGE_BOOTSTRAP = `await (${runAppImageBridgeSupervisor.toString()})(${JSON.stringify(APPIMAGE_BRIDGE_RELATIVE_PATH_ENV)}, ${JSON.stringify(desktopThreadPreferenceCommandSchema.options.map((option) => option.shape.channel.value))}, ${JSON.stringify(desktopThreadPreferenceMessageSchema.options.map((option) => option.shape.channel.value))});`;
 
 function createRuntimeLogBuffer(
   args: CreateRuntimeLogBufferArgs,

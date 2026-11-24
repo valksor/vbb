@@ -355,6 +355,7 @@ Space, and `bb thread list --space <id-or-name>` filters by Space. Run
 - `bb plugin rpc list`
 - `bb plugin rpc inspect`
 - `bb plugin rpc call`
+- `bb plugin rpc request-confirmation`
 - `bb plugin enable`
 - `bb plugin disable`
 - `bb plugin safe-mode`

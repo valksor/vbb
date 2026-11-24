@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { requirePublicThread } from "../services/lib/entity-lookup.js";
+import type { DesktopThreadPreferenceChannel } from "../services/system/desktop-thread-preference-channel.js";
 import { brandCommand } from "@bb/config/brand";
 import { HOST_TAILWIND_VERSION } from "@bb/plugin-build/host-tailwind-version";
 import type { PluginUpdateJobs } from "../services/plugins/plugin-update-jobs.js";
@@ -393,6 +396,7 @@ export function registerPluginRoutes(
   installJobs: PluginInstallJobs,
   updateJobs: PluginUpdateJobs,
   upgradeWebSocket?: UpgradeWebSocket,
+  desktopThreadPreferenceChannel: DesktopThreadPreferenceChannel | null = null,
 ): void {
   const appAssetCompressionCache = createAppAssetCompressionCache(
     MAX_CACHED_APP_ASSETS,
@@ -967,6 +971,123 @@ export function registerPluginRoutes(
       );
     }
     return plugins.invokeHttpRoute(fresh.owner, fresh.value, context);
+  });
+
+  app.post("/plugins/:id/rpc/:method/request-confirmation", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const problem = localAuthProblem(context, deps);
+    if (problem)
+      return context.json({ ok: false, error: problem.error }, problem.status);
+    const caller = plugins.resolveRpcCaller(
+      context.req.header(PLUGIN_RPC_CALLER_HEADER),
+    );
+    if (!caller.ok || caller.caller.kind !== "client")
+      return context.json(
+        {
+          ok: false,
+          error: "This thread is unavailable for Desktop approval.",
+        },
+        403,
+      );
+    let input: unknown;
+    try {
+      input = JSON.parse(await context.req.text());
+    } catch {
+      return context.json(
+        {
+          ok: false,
+          error: {
+            code: "invalid_json",
+            message: "request body must be JSON (the rpc input)",
+          },
+        },
+        400,
+      );
+    }
+    const parsed = z
+      .strictObject({
+        threadId: z.string().min(1).max(128),
+        skipAutoReview: z.boolean(),
+      })
+      .safeParse(input);
+    if (!parsed.success)
+      return context.json(
+        {
+          ok: false,
+          error: {
+            code: "invalid_input",
+            message: "This thread is unavailable for Desktop approval.",
+          },
+        },
+        400,
+      );
+    const thread = requirePublicThread(deps.db, parsed.data.threadId);
+    if (
+      thread.visibility !== "visible" ||
+      thread.archivedAt !== null ||
+      thread.environmentId === null ||
+      thread.parentThreadId !== null ||
+      thread.originPluginId !== null
+    )
+      return context.json(
+        {
+          ok: false,
+          error: "This thread is unavailable for Desktop approval.",
+        },
+        403,
+      );
+    const id = context.req.param("id");
+    const method = context.req.param("method");
+    const lookup = plugins.getRpcHandler(id, method);
+    if (lookup.outcome === "unknown-plugin")
+      return context.json({ ok: false, error: `unknown plugin "${id}"` }, 404);
+    if (lookup.outcome === "not-running")
+      return context.json(
+        { ok: false, error: notRunningError(id, lookup) },
+        503,
+      );
+    if (lookup.outcome === "not-found")
+      return context.json(
+        {
+          ok: false,
+          error: {
+            code: "unknown_method",
+            message: `plugin "${id}" has no rpc method "${method}"`,
+          },
+        },
+        404,
+      );
+    if (!lookup.value.threadPreferenceApproval)
+      return context.json(
+        {
+          ok: false,
+          error: "This thread is unavailable for Desktop approval.",
+        },
+        403,
+      );
+    if (!desktopThreadPreferenceChannel)
+      return context.json({ status: "unavailable" as const });
+    try {
+      return context.json(
+        await desktopThreadPreferenceChannel.enqueue(id, method, parsed.data),
+      );
+    } catch (error) {
+      if (error instanceof Error && "rpcError" in error) {
+        const rpcError = z
+          .object({ code: z.literal("invalid_input"), message: z.string() })
+          .passthrough()
+          .safeParse(error.rpcError);
+        if (rpcError.success)
+          return context.json({ ok: false, error: rpcError.data }, 400);
+      }
+      return context.json(
+        {
+          ok: false,
+          error: "This thread is unavailable for Desktop approval.",
+        },
+        403,
+      );
+    }
   });
 
   app.post("/plugins/:id/rpc/:method", async (context) => {

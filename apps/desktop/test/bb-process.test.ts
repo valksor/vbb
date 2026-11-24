@@ -114,6 +114,60 @@ afterEach(async () => {
 });
 
 describe("bb app process", () => {
+  it.skipIf(process.platform !== "linux")(
+    "relays preference channels in the correct direction through the AppImage supervisor",
+    async () => {
+      const script = await createTempScript({
+        contents: `
+process.on("message", (message) => {
+  if (message.channel === "bb-desktop-preference/hello") {
+    process.send({ channel: "bb-desktop-preference/ready", generation: message.generation });
+    process.send({ channel: "bb-desktop-preference/hello", generation: message.generation });
+  }
+  if (message.channel === "bb-desktop-preference/disconnected") process.stdout.write("disconnected\\n");
+});
+process.stdout.write("listening\\n");
+setInterval(() => undefined, 1000);
+`,
+      });
+      const entry = startBbAppProcess({
+        bridgePath: script.path,
+        cwd: script.root,
+        env: { ...process.env, APPDIR: script.root },
+        logLineLimit: 20,
+        runtime: {
+          appDirPath: script.root,
+          executablePath: process.execPath,
+          kind: "appimage",
+          mode: "electron-node",
+        },
+      });
+      processes.push(entry);
+      await waitForLog({ process: entry, text: "listening" });
+      const messages: unknown[] = [];
+      entry.childProcess.on("message", (message) => messages.push(message));
+      entry.childProcess.send({
+        channel: "bb-desktop-preference/ready",
+        generation: "wrong",
+      });
+      entry.childProcess.send({
+        channel: "bb-desktop-preference/hello",
+        generation: "g",
+      });
+      await vi.waitFor(() =>
+        expect(messages).toContainEqual({
+          channel: "bb-desktop-preference/ready",
+          generation: "g",
+        }),
+      );
+      expect(messages).not.toContainEqual({
+        channel: "bb-desktop-preference/hello",
+        generation: "g",
+      });
+      entry.childProcess.disconnect();
+      await waitForLog({ process: entry, text: "disconnected" });
+    },
+  );
   it("uses the dev Node executable without Electron node mode", () => {
     const env = createBbAppProcessEnv({
       env: {

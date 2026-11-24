@@ -69,6 +69,14 @@ export interface BbDesktopAttentionThreads {
 
 export interface BbDesktopApi extends BbDesktopInfo {
   browser: BbDesktopBrowserApi;
+  threadPreferenceApproval?: {
+    probe(request: { pluginId: string; method: string }): Promise<boolean>;
+    confirm(request: {
+      pluginId: string;
+      method: string;
+      input: { threadId: string; skipAutoReview: boolean };
+    }): Promise<"applied" | "cancelled" | "rejected" | "unsupported">;
+  };
   getServerChoices?(): Promise<BbDesktopServerChoice[]>;
   listServerChoices?(): Promise<BbDesktopServerChoice[]>;
   onServerChoicesChange?(

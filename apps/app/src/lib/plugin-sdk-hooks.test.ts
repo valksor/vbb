@@ -1,9 +1,130 @@
+// @vitest-environment jsdom
 import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { PluginContext } from "@/components/plugin/plugin-context";
+import { createBbDesktopApi } from "../test/bb-desktop-test-utils";
+import { resetServerChoicesForTests } from "./server-choices";
+import type { BbDesktopServerChoice } from "@bb/desktop-contract";
 import {
   callPluginRpc,
   fetchPluginSdkSettings,
+  useRpc,
 } from "./plugin-sdk-hooks";
+
+describe("useRpc Desktop approval", () => {
+  afterEach(() => {
+    cleanup();
+    delete window.bbDesktop;
+    resetServerChoicesForTests();
+    vi.restoreAllMocks();
+  });
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(PluginContext.Provider, { value: "auto-review" }, children);
+  const desktop = () =>
+    createBbDesktopApi({
+      lastCheckedAt: null,
+      latestVersion: null,
+      pendingVersion: null,
+      platform: "macos",
+      updateAvailable: false,
+      updateDownloaded: false,
+      version: "test",
+    });
+  it("omits approval on browser and legacy Desktop", () => {
+    expect(
+      renderHook(() => useRpc(), { wrapper }).result.current
+        .experimental_threadPreferenceApproval,
+    ).toBeUndefined();
+    cleanup();
+    resetServerChoicesForTests();
+    window.bbDesktop = desktop();
+    expect(
+      renderHook(() => useRpc(), { wrapper }).result.current
+        .experimental_threadPreferenceApproval,
+    ).toBeUndefined();
+  });
+  it("binds calls to the plugin and changes target identity when the server changes", async () => {
+    const local: BbDesktopServerChoice = {
+      id: "local",
+      name: "Local",
+      origin: "http://127.0.0.1:1234",
+      kind: "local",
+      active: true,
+    };
+    const remote: BbDesktopServerChoice = {
+      id: "remote",
+      name: "Remote",
+      origin: "https://example.test",
+      kind: "custom",
+      active: false,
+    };
+    let listener: ((choices: BbDesktopServerChoice[]) => void) | undefined;
+    let resolveChoices!: (choices: BbDesktopServerChoice[]) => void;
+    const probe = vi.fn().mockResolvedValue(true);
+    const confirm = vi.fn().mockResolvedValue("applied");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    window.bbDesktop = {
+      ...desktop(),
+      threadPreferenceApproval: { probe, confirm },
+      listServerChoices: () =>
+        new Promise((resolve) => {
+          resolveChoices = resolve;
+        }),
+      onServerChoicesChange: (fn) => {
+        listener = fn;
+        return () => {};
+      },
+      selectServer: () => {},
+    };
+    const { result, rerender } = renderHook(() => useRpc(), { wrapper });
+    expect(
+      result.current.experimental_threadPreferenceApproval,
+    ).toBeUndefined();
+    await act(async () => {
+      resolveChoices([local, remote]);
+    });
+    await waitFor(() =>
+      expect(
+        result.current.experimental_threadPreferenceApproval?.targetKey,
+      ).toContain("local"),
+    );
+    const first = result.current.experimental_threadPreferenceApproval!;
+    rerender();
+    expect(result.current.experimental_threadPreferenceApproval).toBe(first);
+    await first.probe("write");
+    await first.confirm("write", { threadId: "t1", skipAutoReview: true });
+    expect(probe).toHaveBeenCalledWith({
+      pluginId: "auto-review",
+      method: "write",
+    });
+    expect(confirm).toHaveBeenCalledWith({
+      pluginId: "auto-review",
+      method: "write",
+      input: { threadId: "t1", skipAutoReview: true },
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    act(() =>
+      listener?.([
+        { ...local, active: false },
+        { ...remote, active: true },
+      ]),
+    );
+    expect(
+      result.current.experimental_threadPreferenceApproval?.targetKey,
+    ).not.toBe(first.targetKey);
+    const secondKey =
+      result.current.experimental_threadPreferenceApproval!.targetKey;
+    act(() => listener?.([local, remote]));
+    expect(
+      result.current.experimental_threadPreferenceApproval?.targetKey,
+    ).toBe(first.targetKey);
+    expect(
+      result.current.experimental_threadPreferenceApproval?.targetKey,
+    ).not.toBe(secondKey);
+  });
+});
 
 type FetchLike = Parameters<typeof callPluginRpc>[0];
 

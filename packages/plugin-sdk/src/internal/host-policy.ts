@@ -1748,6 +1748,17 @@ function readRpcMethodContract(
   const description = rpcDescriptionSchema.parse(
     Reflect.get(value, "experimental_description"),
   );
+  const approval = z
+    .object({
+      title: z.string().min(1),
+      checkingDetail: z.string().min(1),
+      clearingDetail: z.string().min(1),
+      preferenceKeyPrefix: z.string().min(1),
+      deferralKeyPrefix: z.string().min(1),
+    })
+    .strict()
+    .optional()
+    .parse(Reflect.get(value, "experimental_threadPreferenceApproval"));
   const declarations: ContractTagDeclarations<unknown, unknown> = {};
   for (const name of ["tags", "keyTags", "invalidates"] as const) {
     const declaration = Reflect.get(value, name);
@@ -1761,6 +1772,9 @@ function readRpcMethodContract(
     input,
     output,
     ...declarations,
+    ...(approval === undefined
+      ? {}
+      : { experimental_threadPreferenceApproval: approval }),
     ...(description === null ? {} : { experimental_description: description }),
   };
 }
@@ -3136,6 +3150,7 @@ export function normalizeWebSocketRouteRegistration(
 
 type RpcRegistrationRecord = {
   declarations: ContractTagDeclarations<unknown, unknown>;
+  threadPreferenceApproval: PluginRpcMethodContract["experimental_threadPreferenceApproval"];
   publication: ReturnType<typeof publishRpcMethod>;
   inputSchema: StandardSchemaV1;
   outputSchema: StandardSchemaV1;
@@ -3195,6 +3210,8 @@ export function normalizeRpcRegistration(
       {
         publication: publishRpcMethod(name, methodContract, publicationOptions),
         declarations: methodContract,
+        threadPreferenceApproval:
+          methodContract.experimental_threadPreferenceApproval,
         inputSchema: methodContract.input,
         outputSchema: methodContract.output,
         handler,

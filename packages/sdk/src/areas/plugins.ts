@@ -65,6 +65,7 @@ import {
   type PluginUpdateCheckEntry,
 } from "@bb/server-contract";
 import { z } from "zod";
+import { BbHttpError } from "../http-error.js";
 import { waitForJob } from "../job-wait.js";
 import type { CreateSdkAreaArgs } from "./common.js";
 
@@ -305,6 +306,14 @@ export interface PluginUpdateJobsArea {
 }
 
 export interface PluginsArea {
+  experimental_requestThreadPreferenceConfirmation(args: {
+    pluginId: string;
+    method: string;
+    input: { threadId: string; skipAutoReview: boolean };
+  }): Promise<
+    | { status: "pending"; requestId: string }
+    | { status: "busy" | "unavailable" }
+  >;
   experimental_discoverRpc(
     args?: PluginRpcDiscoveryArgs,
   ): Promise<PublishedPluginRpcMethod[]>;
@@ -614,6 +623,29 @@ export function createPluginsArea(args: CreateSdkAreaArgs): PluginsArea {
   };
 
   return {
+    async experimental_requestThreadPreferenceConfirmation(input) {
+      const method = z.string().min(1).parse(input.method);
+      return requestParsed(
+        pluginPath(
+          input.pluginId,
+          `/rpc/${encodeURIComponent(method)}/request-confirmation`,
+        ),
+        z.union([
+          z.object({ status: z.literal("pending"), requestId: z.string() }),
+          z.object({ status: z.enum(["busy", "unavailable"]) }),
+        ]),
+        jsonInit("POST", input.input),
+      ).catch((error: unknown) => {
+        if (
+          error instanceof BbHttpError &&
+          error.status === 404 &&
+          error.code === "not_found" &&
+          error.message === "HTTP 404: Not found"
+        )
+          return { status: "unavailable" as const };
+        throw error;
+      });
+    },
     async applyUpdate(input) {
       const response = await requestUpdate(input);
       if (!("job" in response)) return response;

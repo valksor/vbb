@@ -976,6 +976,45 @@ export function registerPluginCommands(
     .command("rpc")
     .description("Inspect discoverable plugin RPC methods");
   rpc
+    .command("request-confirmation <plugin-id> <method>")
+    .description("Request BB Desktop confirmation for a thread preference")
+    .requiredOption("--thread <id>")
+    .requiredOption("--skip-auto-review <true|false>")
+    .option("--json", "Output JSON")
+    .action(
+      action(
+        async (
+          pluginId: string,
+          method: string,
+          opts: JsonOutputOptions & { thread: string; skipAutoReview: string },
+        ) => {
+          if (opts.skipAutoReview !== "true" && opts.skipAutoReview !== "false")
+            throw new Error("--skip-auto-review must be true or false.");
+          const result = await createCliBbSdk(
+            getUrl(),
+          ).plugins.experimental_requestThreadPreferenceConfirmation({
+            pluginId,
+            method,
+            input: {
+              threadId: opts.thread,
+              skipAutoReview: opts.skipAutoReview === "true",
+            },
+          });
+          if (opts.json) {
+            outputJson(opts, result);
+            return;
+          }
+          console.log(
+            result.status === "pending"
+              ? "Select Review pending plugin request… in BB Desktop to confirm. Pending requests expire two minutes after the first submission."
+              : result.status === "busy"
+                ? "BB Desktop already has a pending request."
+                : "This change requires a local server started by BB Desktop.",
+          );
+        },
+      ),
+    );
+  rpc
     .command("list [plugin-id]")
     .option("--method <name>", "Filter by exact method name")
     .option("--json", "Output JSON")
@@ -1398,11 +1437,11 @@ export function registerPluginCommands(
               text: () => {
                 console.log("Installed:");
                 printPlugin(plugin);
-              if (opts.disabled === true && plugin.enabled) {
-                console.log(
-                  `${plugin.id} was already installed; left enabled. Disable it with \`${BRAND_CLI} plugin disable ${plugin.id}\`.`,
-                );
-              }
+                if (opts.disabled === true && plugin.enabled) {
+                  console.log(
+                    `${plugin.id} was already installed; left enabled. Disable it with \`${BRAND_CLI} plugin disable ${plugin.id}\`.`,
+                  );
+                }
               },
               failure:
                 loadError === null

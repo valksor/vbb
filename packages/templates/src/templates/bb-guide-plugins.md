@@ -419,6 +419,8 @@ plugins.
 
 ## Inspect plugin RPC
 
+Run `bb plugin rpc request-confirmation <plugin-id> <method> --thread <id> --skip-auto-review <true|false> [--json]` to request a thread preference change. In BB Desktop on the computer that runs the server, select **Review pending plugin request…** and confirm. Desktop has room for one pending CLI request. The preference changes when the operator confirms. Requests expire after two minutes. Use **Dismiss pending plugin request** to remove a request.
+
 `bb plugin rpc list [plugin-id] [--method <exact-name>] [--json]` lists discoverable methods from running plugins, optionally restricted to one plugin. `bb plugin rpc inspect <plugin-id> [method] [--json]` dumps registration and method descriptions plus input/output JSON Schemas. Copy the relevant schema into your consumer and call the existing plugin RPC endpoint. Discovery is opt-in advertising, not access control; method names may carry versions such as `provider-usage.v1.listResources`.
 
 `bb plugin rpc call <plugin-id> <method> [--input-file <json-path>] [--json]` invokes a method using server-side schema validation. Omitting the input file sends JSON null. Input files avoid putting sensitive values in command arguments. Handler refusals print their code and message and exit non-zero: `forbidden` (403), `not_found` (404), `conflict` (409), or `invalid` (422).

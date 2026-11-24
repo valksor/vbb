@@ -7,6 +7,7 @@ import {
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { relayDesktopAppUpdates } from "@bb/config/desktop-app-update";
+import { relayDesktopThreadPreferences } from "@bb/config/desktop-thread-preference";
 import { announceDesktopRuntimeReady } from "@bb/config/desktop-runtime-ready";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { spawnLoggedProcess } from "./logged-process.js";
@@ -159,10 +160,7 @@ import {
   beginStep,
   endStep,
 } from "./launcher-output.js";
-import {
-  BRAND_CLI,
-  BRAND_DAEMON_LOCK_FILE_NAME,
-} from "@bb/config/brand";
+import { BRAND_CLI, BRAND_DAEMON_LOCK_FILE_NAME } from "@bb/config/brand";
 
 const HOST_AUTH_FILE_NAME = "auth.json";
 const HOST_ID_FILE_NAME = "host-id";
@@ -4434,7 +4432,12 @@ export async function runBbApp(
               env: serverEnv,
               ...(parseAppSurface(serverEnv[APP_SURFACE_ENV_NAME]) ===
                 APP_SURFACE_DESKTOP && process.send !== undefined
-                ? { onSpawned: relayDesktopAppUpdates }
+                ? {
+                    onSpawned: (child: ChildProcess) => {
+                      relayDesktopAppUpdates(child);
+                      relayDesktopThreadPreferences(child);
+                    },
+                  }
                 : appUpdateController === null
                   ? {}
                   : {

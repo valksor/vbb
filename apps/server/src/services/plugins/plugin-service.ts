@@ -186,6 +186,7 @@ import {
   settledWithin,
 } from "./plugin-time-box.js";
 import { forkThreadEventEmitters } from "./plugin-thread-events.fork.js";
+import { emitPluginMessageCancelled } from "./plugin-thread-events.js";
 import {
   createPluginUpdates,
   parsePersistedUpdateEntry,
@@ -213,6 +214,10 @@ import type { PluginMachineProviderBridge } from "./plugin-machine-provider-regi
 import { fillPluginPresentation } from "./plugin-presentation.js";
 import { defineItemSweep, type ItemSweep } from "../system/item-sweep.js";
 import { sliceUtf16Head } from "@bb/text-utils";
+import {
+  createThreadPreferenceApprovals,
+  type ThreadPreferenceApproval,
+} from "./plugin-thread-preference-approval.js";
 export type {
   PluginAgentToolContribution,
   PluginMentionResolveResult,
@@ -462,6 +467,24 @@ export interface PluginService {
     input: unknown,
     caller: ExperimentalPluginRpcCaller,
     signal: AbortSignal | null,
+  ): Promise<
+    { ok: true; result: JsonValue } | { ok: false; error: PluginRpcError }
+  >;
+  prepareThreadPreferenceApproval(args: {
+    pluginId: string;
+    method: string;
+    input: unknown;
+    isCurrent: () => boolean;
+    onCommitted?: () => void;
+  }): Promise<{
+    approval: ThreadPreferenceApproval;
+    input: { threadId: string; skipAutoReview: boolean };
+    title: string;
+    descriptor: NonNullable<PluginRpcHandler["threadPreferenceApproval"]>;
+    isCommitted(): boolean;
+  }>;
+  invokeThreadPreferenceApproval(
+    approval: ThreadPreferenceApproval,
   ): Promise<
     { ok: true; result: JsonValue } | { ok: false; error: PluginRpcError }
   >;
@@ -1450,6 +1473,102 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     }
   }
 
+  const approvals = createThreadPreferenceApprovals(
+    deps.db,
+    (threadId, entries) => {
+      try {
+        deps.hub.notifyThread?.(threadId, ["queue-changed"]);
+      } finally {
+        for (const entry of entries) emitPluginMessageCancelled(entry);
+      }
+    },
+  );
+  const approvalOwners = new WeakMap<
+    ThreadPreferenceApproval,
+    { owner: LoadedPlugin; handler: PluginRpcHandler; method: string }
+  >();
+  const approvalDenied = {
+    ok: false as const,
+    error: {
+      code: "forbidden" as const,
+      message: "Confirm this change in BB Desktop.",
+    },
+  };
+
+  async function invokeRpcHandlerInternal(
+    owner: LoadedPlugin,
+    method: string,
+    handler: PluginRpcHandler,
+    input: unknown,
+    caller: ExperimentalPluginRpcCaller,
+    signal: AbortSignal | null,
+    authorization: ReturnType<typeof approvals.claim> = null,
+  ): ReturnType<PluginService["invokeRpcHandler"]> {
+    if (handler.threadPreferenceApproval && authorization === null)
+      return approvalDenied;
+    const outcome = await invokeWrapped(
+      owner,
+      `rpc ${method}`,
+      async (invocationSignal) => {
+        const parsedInput =
+          authorization?.input ??
+          (await validateRpcValue(
+            handler.inputSchema,
+            input,
+            "input",
+            throwRpcBoundaryError,
+          ));
+        let result: unknown;
+        try {
+          result = await handler.handler(parsedInput, {
+            experimental_caller: caller,
+            experimental_signal: invocationSignal,
+            ...(authorization === null
+              ? {}
+              : {
+                  experimental_threadPreferenceApproval: {
+                    commit: authorization.commit,
+                  },
+                }),
+          });
+        } catch (error) {
+          const refusal = readPluginRpcRefusal(error);
+          if (refusal === null) throw error;
+          return { ok: false as const, error: refusal };
+        }
+        if (authorization !== null && !authorization.committed())
+          return approvalDenied;
+        const parsedOutput = await validateRpcValue(
+          handler.outputSchema,
+          result,
+          "output",
+          throwRpcBoundaryError,
+        );
+        const resultValue = normalizeRpcJsonResult(
+          parsedOutput,
+          throwRpcBoundaryError,
+        );
+        const { invalidated } = rpcResponseTags(
+          handler.declarations,
+          parsedInput,
+          parsedOutput,
+        );
+        if (invalidated.length > 0)
+          deps.hub.notifyPluginChanged(owner.pluginId, invalidated);
+        return { ok: true as const, result: resultValue };
+      },
+      signal ?? undefined,
+    ).finally(() => authorization?.close());
+    if (outcome.ok) return outcome.value;
+    if (outcome.cause instanceof PluginRpcBoundaryError) {
+      return { ok: false, error: outcome.cause.rpcError };
+    }
+    return {
+      ok: false,
+      error: { code: "handler_error", message: outcome.error },
+    };
+  }
+
   return {
     isBuiltin: isBuiltinPluginId,
     quiesceBackgroundWork,
@@ -2358,57 +2477,72 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
       );
     },
 
-    async invokeRpcHandler(owner, method, handler, input, caller, signal) {
-      const outcome = await invokeWrapped(
+    invokeRpcHandler(owner, method, handler, input, caller, signal) {
+      return invokeRpcHandlerInternal(
         owner,
-        `rpc ${method}`,
-        async (invocationSignal) => {
-          const parsedInput = await validateRpcValue(
-            handler.inputSchema,
-            input,
-            "input",
-            throwRpcBoundaryError,
-          );
-          let result: unknown;
-          try {
-            result = await handler.handler(parsedInput, {
-              experimental_caller: caller,
-              experimental_signal: invocationSignal,
-            });
-          } catch (error) {
-            const refusal = readPluginRpcRefusal(error);
-            if (refusal === null) throw error;
-            return { ok: false as const, error: refusal };
-          }
-          const parsedOutput = await validateRpcValue(
-            handler.outputSchema,
-            result,
-            "output",
-            throwRpcBoundaryError,
-          );
-          const resultValue = normalizeRpcJsonResult(
-            parsedOutput,
-            throwRpcBoundaryError,
-          );
-          const { invalidated } = rpcResponseTags(
-            handler.declarations,
-            parsedInput,
-            parsedOutput,
-          );
-          if (invalidated.length > 0)
-            deps.hub.notifyPluginChanged(owner.pluginId, invalidated);
-          return { ok: true as const, result: resultValue };
-        },
-        signal ?? undefined,
+        method,
+        handler,
+        input,
+        caller,
+        signal,
       );
-      if (outcome.ok) return outcome.value;
-      if (outcome.cause instanceof PluginRpcBoundaryError) {
-        return { ok: false, error: outcome.cause.rpcError };
-      }
-      return {
-        ok: false,
-        error: { code: "handler_error", message: outcome.error },
-      };
+    },
+
+    async prepareThreadPreferenceApproval({
+      pluginId,
+      method,
+      input,
+      isCurrent,
+      onCommitted,
+    }) {
+      const lookup = wireLookup(pluginId, (plugin) =>
+        plugin.handle.rpcHandlers.get(method),
+      );
+      if (lookup.outcome !== "found" || !lookup.value.threadPreferenceApproval)
+        throw new Error("Confirm this change in BB Desktop.");
+      const { owner, value: handler } = lookup;
+      const descriptor = lookup.value.threadPreferenceApproval;
+      const parsedInput = await validateRpcValue(
+        handler.inputSchema,
+        input,
+        "input",
+        throwRpcBoundaryError,
+      );
+      const prepared = approvals.prepare({
+        pluginId,
+        owner,
+        handler,
+        input: parsedInput,
+        descriptor,
+        onCommitted,
+        isCurrent: () =>
+          loaded.get(pluginId) === owner &&
+          !owner.stopping.signal.aborted &&
+          isCurrent(),
+      });
+      approvalOwners.set(prepared.approval, { owner, handler, method });
+      return prepared;
+    },
+
+    async invokeThreadPreferenceApproval(approval) {
+      const target = approvalOwners.get(approval);
+      if (!target || loaded.get(target.owner.pluginId) !== target.owner)
+        return approvalDenied;
+      const authorization = approvals.claim(
+        approval,
+        target.owner,
+        target.handler,
+      );
+      if (authorization === null) return approvalDenied;
+      return invokeRpcHandlerInternal(
+        target.owner,
+        target.method,
+        target.handler,
+        authorization.input,
+        { kind: "client" },
+        null,
+        authorization,
+      );
     },
 
     async httpToken(id, options) {

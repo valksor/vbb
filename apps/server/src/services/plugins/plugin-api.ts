@@ -208,6 +208,9 @@ export interface PluginWebSocketRouteRecord {
 
 export interface PluginRpcHandler {
   whileWatched?: boolean;
+  threadPreferenceApproval?:
+    | PluginRpcContract[string]["experimental_threadPreferenceApproval"]
+    | undefined;
   declarations: ContractTagDeclarations<unknown, unknown>;
   publication: ReturnType<typeof publishRpcMethod>;
   inputSchema: StandardSchemaV1;

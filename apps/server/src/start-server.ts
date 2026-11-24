@@ -434,6 +434,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     pluginCatalogService,
     pluginService,
     serverMove,
+    desktopThreadPreferenceChannel,
   } = createApp(
     {
       appUpdate,
@@ -466,6 +467,9 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       workQuiesce: forkMaintenance.workQuiesce,
     },
     {
+      ...(serverConfig.BB_APP_SURFACE === "desktop" && process.send
+        ? { desktopThreadPreferencePort: process }
+        : {}),
       serverMove: {
         appSurface: serverConfig.BB_APP_SURFACE,
         bindHost: serverConfig.BB_SERVER_BIND_HOST,
@@ -655,6 +659,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     shutdownPromise = (async () => {
       hub.stopClientChangeNotifications();
       hub.cancelAllPendingDaemonDisconnects();
+      desktopThreadPreferenceChannel?.dispose();
       serverMove.dispose();
       appUpdate.dispose();
       providerModelCatalogPrewarm?.stop();

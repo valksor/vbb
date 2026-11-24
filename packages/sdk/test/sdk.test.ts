@@ -1942,6 +1942,79 @@ describe("@bb/sdk", () => {
     });
   });
 
+  it("requests Desktop confirmation and validates the response", async () => {
+    const queue = createFetchQueue([
+      { body: { status: "pending", requestId: "request-1" } },
+      { body: { status: "busy" } },
+      { body: { status: "unavailable" } },
+      { body: { status: "pending" } },
+    ]);
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test/",
+        fetch: queue.fetch,
+        runtime: "node",
+      }),
+    });
+    const request = {
+      pluginId: "my plugin",
+      method: "a/b",
+      input: { threadId: "thread-1", skipAutoReview: true },
+    };
+    await expect(
+      sdk.plugins.experimental_requestThreadPreferenceConfirmation(request),
+    ).resolves.toEqual({ status: "pending", requestId: "request-1" });
+    await expect(
+      sdk.plugins.experimental_requestThreadPreferenceConfirmation(request),
+    ).resolves.toEqual({ status: "busy" });
+    await expect(
+      sdk.plugins.experimental_requestThreadPreferenceConfirmation(request),
+    ).resolves.toEqual({ status: "unavailable" });
+    await expect(
+      sdk.plugins.experimental_requestThreadPreferenceConfirmation(request),
+    ).rejects.toThrow();
+    expect(queue.requests[0]).toEqual({
+      bodyText: JSON.stringify(request.input),
+      method: "POST",
+      url: "http://bb.test/api/v1/plugins/my%20plugin/rpc/a%2Fb/request-confirmation",
+    });
+  });
+
+  it("treats only the old host route 404 as unavailable", async () => {
+    const queue = createFetchQueue([
+      { status: 404, body: { code: "not_found", message: "Not found" } },
+      {
+        status: 404,
+        body: { code: "thread_not_found", message: "Thread not found" },
+      },
+      {
+        status: 400,
+        body: { code: "invalid_input", message: "Invalid input" },
+      },
+    ]);
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        fetch: queue.fetch,
+        runtime: "node",
+      }),
+    });
+    const request = {
+      pluginId: "auto-review",
+      method: "write",
+      input: { threadId: "t1", skipAutoReview: true },
+    };
+    await expect(
+      sdk.plugins.experimental_requestThreadPreferenceConfirmation(request),
+    ).resolves.toEqual({ status: "unavailable" });
+    await expect(
+      sdk.plugins.experimental_requestThreadPreferenceConfirmation(request),
+    ).rejects.toMatchObject({ code: "thread_not_found", status: 404 });
+    await expect(
+      sdk.plugins.experimental_requestThreadPreferenceConfirmation(request),
+    ).rejects.toMatchObject({ code: "invalid_input", status: 400 });
+  });
+
   it("routes every typed plugin administration method through the transport", async () => {
     const plugin = {
       id: "notes",
@@ -2546,7 +2619,10 @@ describe("terminal handoff SDK", () => {
       ["POST", "http://bb.test/api/v1/terminal-handoffs/pint_test/resolve"],
     ]);
     expect(JSON.parse(queue.requests[0]!.bodyText!)).toEqual(payload);
-    expect(JSON.parse(queue.requests[3]!.bodyText!)).toEqual({ again: true, targetId: "terminal" });
+    expect(JSON.parse(queue.requests[3]!.bodyText!)).toEqual({
+      again: true,
+      targetId: "terminal",
+    });
     expect(JSON.parse(queue.requests[4]!.bodyText!)).toEqual({
       kind: "terminal_command_outcome",
       outcome: "failed",

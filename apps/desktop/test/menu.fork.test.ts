@@ -16,6 +16,9 @@ import {
 
 function menuArgs(): InstallApplicationMenuArgs {
   return {
+    hasPendingPluginRequest: false,
+    reviewPendingPluginRequest: () => {},
+    dismissPendingPluginRequest: () => {},
     accelerators: {
       closeWindowOrSideTab: undefined,
       createNewWindow: undefined,

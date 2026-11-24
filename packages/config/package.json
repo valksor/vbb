@@ -193,6 +193,11 @@
       "types": "./src/child-process-exit.ts",
       "default": "./src/child-process-exit.ts"
     },
+    "./desktop-thread-preference": {
+      "source": "./src/desktop-thread-preference.ts",
+      "types": "./src/desktop-thread-preference.ts",
+      "default": "./src/desktop-thread-preference.ts"
+    },
     "./desktop-app-update": {
       "source": "./src/desktop-app-update.ts",
       "types": "./src/desktop-app-update.ts",

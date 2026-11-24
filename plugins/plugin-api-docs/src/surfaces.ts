@@ -1237,6 +1237,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Publish RPC methods other plugins can discover; run producers while reads are watched",
         ],
         reference: [
+          "Confirm a thread preference in BB Desktop: Declare a protected thread preference method. The app checks whether BB Desktop can confirm the change for the active server. A verified confirmation grants the handler one commit for the approved thread and value. A CLI request appears in the Desktop menu for the operator to review. Display the saved preference as read-only when confirmation is unavailable.",
           "All live hooks take { contract, method, ... } and infer their types: plain reads add input, keyed reads add keys and optional select, and mutations add optional optimistic",
           "Data retains successful values and shared predictions during refresh errors. Plain reads start undefined; keyed reads expose loaded rows, initially an empty record, through select",
           "isLoading means an enabled read is fetching never-loaded data, including missing requested keys. isFetching includes background attempts; keyed views share their method's activity",
@@ -1250,6 +1251,9 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         apiSymbols: [
           "PluginRpc",
           "PluginRpcMethodContract",
+          "PluginRpcMethodContract.experimental_threadPreferenceApproval",
+          "ExperimentalPluginRpcHandlerContext.experimental_threadPreferenceApproval",
+          "PluginRpcClient.experimental_threadPreferenceApproval",
           "ExperimentalPluginRpcHandlersWithContext",
           "ExperimentalPluginRpcHandlerContext",
           "ExperimentalPluginRpcCaller",

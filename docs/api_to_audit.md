@@ -593,6 +593,10 @@ the active layout's characters (`navigator.keyboard.getLayoutMap()`).
 - **Other callers that can migrate:** `chug2k__bb-plugin-retitle` and `xkrsz__bb-model-presets` hardcode their own shortcut labels; `cristoslc__bb-plugin-focus-board` binds a bare key on `window`.
 - **Stabilization:** decide whether other scopes are needed. Then rename project-wide and remove this entry.
 
+## Desktop confirmation for plugin thread preferences
+
+Plugins declare a protected method with PluginRpcMethodContract.experimental_threadPreferenceApproval. A confirmed handler receives ExperimentalPluginRpcHandlerContext.experimental_threadPreferenceApproval and can commit once. Commit can withdraw the plugin's queued review messages for the approved thread in the same transaction. The app uses PluginRpcClient.experimental_threadPreferenceApproval on the active Desktop server. The BB CLI uses PluginsArea.experimental_requestThreadPreferenceConfirmation to request approval. Stabilize after verifying owned Desktop, mixed-version hosts, and CLI requests with the same authorization checks.
+
 ## Discoverable RPC
 
 `bb.rpc.register` accepts `experimental_discoverable` and

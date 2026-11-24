@@ -3,6 +3,14 @@ import { pathToFileURL } from "node:url";
 import { spawnHostProcess as spawn, hostToolchain } from "@bb/process-utils";
 import { openApplicationUrl } from "./application-url.js";
 import { createDesktopLogger } from "./desktop-logger.js";
+import {
+  createDesktopThreadPreferenceControl,
+  createThreadPreferenceBindings,
+  createThreadPreferenceDocuments,
+  isThreadPreferenceSender,
+  registerThreadPreferenceDocumentEvents,
+  reviewThreadPreferenceMenu,
+} from "./desktop-thread-preference-control.js";
 import { attachServerUpdateControl } from "./server-update-control.js";
 import { registerServerChoiceIpc } from "./server-choice-ipc.js";
 import { randomUUID } from "node:crypto";
@@ -457,6 +465,128 @@ let cachedConnectCredential: ConnectCredential | null = null;
 let enrollingDesktopMachine: Promise<void> | null = null;
 let connectSessionRenewal: ConnectSessionRenewal | null = null;
 let serverTargetGeneration = 0;
+const threadPreferenceControl = createDesktopThreadPreferenceControl(() =>
+  refreshApplicationMenu(),
+);
+const threadPreferenceBindings = createThreadPreferenceBindings<
+  ReturnType<typeof preferenceBinding>
+>((binding) => threadPreferenceControl.invalidate(binding));
+const threadPreferenceDocuments = createThreadPreferenceDocuments({
+  suspend: () => threadPreferenceControl.suspend(),
+  attach: () => attachThreadPreferenceRuntime(),
+});
+const preferenceIdentifier = z.string().min(1).max(256);
+const preferenceProbeSchema = z.strictObject({
+  pluginId: preferenceIdentifier,
+  method: preferenceIdentifier,
+});
+const preferenceConfirmSchema = preferenceProbeSchema.extend({
+  input: z.strictObject({
+    threadId: z.string().min(1).max(128),
+    skipAutoReview: z.boolean(),
+  }),
+});
+
+function activePreferenceTargetUrl(): string | null {
+  if (
+    serverTargetStore?.getTarget().kind !== "builtin" ||
+    currentRuntime?.ownership !== "spawned" ||
+    !currentRuntime.bbProcess?.childProcess.connected
+  )
+    return null;
+  return resolveDesktopWindowUrl({
+    env: process.env,
+    serverUrl: currentRuntime.serverUrl,
+  });
+}
+
+function invalidateThreadPreferenceWindow(id: number): void {
+  threadPreferenceBindings.invalidate(id);
+}
+
+function preferenceBinding(window: BrowserWindow) {
+  const frame = window.webContents.mainFrame;
+  const url = frame.url;
+  const generation = serverTargetGeneration;
+  const isCurrent = (): boolean => {
+    if (
+      window.isDestroyed() ||
+      !applicationWindowWebContentsIds.has(window.webContents.id) ||
+      !threadPreferenceDocuments.has(window.webContents.id) ||
+      window.webContents.mainFrame !== frame ||
+      frame.url !== url ||
+      serverTargetGeneration !== generation
+    )
+      return false;
+    return isThreadPreferenceSender({
+      isAppWindow: true,
+      isMainFrame: true,
+      documentUrl: url,
+      targetUrl: activePreferenceTargetUrl(),
+    });
+  };
+  const binding = {
+    isCurrent,
+    async show(
+      prompt: {
+        title: string;
+        detail: string;
+        threadLabel: string;
+        skipAutoReview: boolean;
+      },
+      signal: AbortSignal,
+    ): Promise<boolean> {
+      const result = await dialog.showMessageBox(window, {
+        type: "question",
+        title: prompt.title,
+        message: prompt.threadLabel,
+        detail: prompt.detail,
+        buttons: [
+          "Cancel",
+          prompt.skipAutoReview
+            ? "Skip auto-review"
+            : "Restore auto-review setting",
+        ],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        signal,
+      });
+      return result.response === 1;
+    },
+  };
+  return binding;
+}
+
+async function withPreferenceBinding<T>(
+  window: BrowserWindow,
+  action: (binding: ReturnType<typeof preferenceBinding>) => Promise<T>,
+): Promise<T> {
+  const binding = preferenceBinding(window);
+  const windowId = window.webContents.id;
+  const removeBinding = threadPreferenceBindings.add(windowId, binding);
+  try {
+    return await action(binding);
+  } finally {
+    removeBinding();
+  }
+}
+
+function attachThreadPreferenceRuntime(): boolean {
+  const runtime = currentRuntime;
+  if (
+    serverTargetStore?.getTarget().kind === "builtin" &&
+    runtime?.ownership === "spawned" &&
+    runtime.bbProcess?.childProcess.connected
+  ) {
+    threadPreferenceControl.attach(
+      runtime.bbProcess.childProcess,
+      randomUUID(),
+    );
+    return true;
+  }
+  return false;
+}
 let connectAccountServers: ConnectAccountServer[] = [];
 let connectServerSyncSkipReason: ConnectServerSyncSkipReason | null = null;
 let builtinServerUrl: string = DEFAULT_BB_SERVER_URL;
@@ -861,6 +991,42 @@ function refreshApplicationMenu(): void {
   }
   installApplicationMenu({
     ...buildServerMenuArgs(),
+    hasPendingPluginRequest: threadPreferenceControl.hasQueue(),
+    reviewPendingPluginRequest() {
+      const unavailable = async (
+        window: BrowserWindow | null,
+      ): Promise<void> => {
+        const options: MessageBoxOptions = {
+          type: "info",
+          title: "Thread preference request unavailable",
+          message: "This thread preference request is no longer available.",
+          detail: "Request the change again from the thread or the CLI.",
+          buttons: ["OK"],
+        };
+        if (window === null || window.isDestroyed())
+          await dialog.showMessageBox(options);
+        else await dialog.showMessageBox(window, options);
+      };
+      void reviewThreadPreferenceMenu({
+        focused: BrowserWindow.getFocusedWindow(),
+        windows: BrowserWindow.getAllWindows(),
+        isVerified: (candidate) =>
+          !candidate.isDestroyed() &&
+          threadPreferenceDocuments.has(candidate.webContents.id) &&
+          applicationWindowWebContentsIds.has(candidate.webContents.id) &&
+          preferenceBinding(candidate).isCurrent(),
+        review: (window) =>
+          withPreferenceBinding(window, async (binding) => {
+            await threadPreferenceControl.reviewQueued(binding, () =>
+              unavailable(window),
+            );
+          }),
+        unavailable: () => unavailable(null),
+      });
+    },
+    dismissPendingPluginRequest() {
+      threadPreferenceControl.dismiss();
+    },
     accelerators: currentApplicationMenuAccelerators,
     isMac: process.platform === "darwin",
     createNewWindow() {
@@ -1138,6 +1304,19 @@ function registerApplicationWindow(browserWindow: DesktopBrowserWindow): void {
   const nativeWindow = BrowserWindow.fromId(browserWindow.id);
   if (nativeWindow !== null) {
     desktopBrowserBroker?.registerWindow(nativeWindow);
+    registerThreadPreferenceDocumentEvents({
+      contents: nativeWindow.webContents,
+      id: webContentsId,
+      invalidate: invalidateThreadPreferenceWindow,
+      documents: threadPreferenceDocuments,
+      isVerified: () =>
+        isThreadPreferenceSender({
+          isAppWindow: applicationWindowWebContentsIds.has(webContentsId),
+          isMainFrame: true,
+          documentUrl: nativeWindow.webContents.getURL(),
+          targetUrl: activePreferenceTargetUrl(),
+        }),
+    });
     nativeWindow.webContents.on(
       "did-start-navigation",
       (_event, _url, isInPlace, isMainFrame) => {
@@ -1166,9 +1345,11 @@ function registerApplicationWindow(browserWindow: DesktopBrowserWindow): void {
     sendDesktopWindowStateChanged(browserWindow);
   });
   browserWindow.on("closed", () => {
+    invalidateThreadPreferenceWindow(webContentsId);
     desktopFindViewManager?.releaseWindow(webContentsId);
     desktopBrowserBroker?.releaseWindow(webContentsId);
     applicationWindowWebContentsIds.delete(webContentsId);
+    threadPreferenceDocuments.left(webContentsId);
     splitNavigationEnabledWebContentsIds.delete(webContentsId);
     splitNavigationCommandsByWebContentsId.delete(webContentsId);
   });
@@ -1872,6 +2053,9 @@ async function applyServerTarget(): Promise<void> {
   serverTargetGeneration += 1;
   const generation = serverTargetGeneration;
   const isCurrent = (): boolean => serverTargetGeneration === generation;
+  await threadPreferenceDocuments.suspend();
+  if (!isCurrent()) return;
+  threadPreferenceDocuments.resume();
   desktopBrowserBrokerClient?.suspend();
   for (const window of BrowserWindow.getAllWindows()) {
     if (applicationWindowWebContentsIds.has(window.webContents.id))
@@ -2422,6 +2606,53 @@ async function installDesktopUpdate(): Promise<void> {
   }
   await desktopWindowFactory?.persistOpenWindows();
   await desktopAutoUpdateService.installUpdate();
+}
+
+function registerThreadPreferenceIpc(): void {
+  ipcMain.handle(
+    "bb-desktop:probe-thread-preference",
+    (event, raw: unknown) => {
+      const input = preferenceProbeSchema.safeParse(raw);
+      const window = resolveApplicationWindow(event.sender);
+      if (
+        !input.success ||
+        window === null ||
+        !threadPreferenceDocuments.has(event.sender.id) ||
+        !isThreadPreferenceSender({
+          isAppWindow: applicationWindowWebContentsIds.has(event.sender.id),
+          isMainFrame: event.senderFrame === event.sender.mainFrame,
+          documentUrl: event.senderFrame?.url ?? "",
+          targetUrl: activePreferenceTargetUrl(),
+        })
+      )
+        return false;
+      return withPreferenceBinding(window, (binding) =>
+        threadPreferenceControl.probe(input.data, binding),
+      );
+    },
+  );
+  ipcMain.handle(
+    "bb-desktop:confirm-thread-preference",
+    (event, raw: unknown) => {
+      const input = preferenceConfirmSchema.safeParse(raw);
+      const window = resolveApplicationWindow(event.sender);
+      if (
+        !input.success ||
+        window === null ||
+        !threadPreferenceDocuments.has(event.sender.id) ||
+        !isThreadPreferenceSender({
+          isAppWindow: applicationWindowWebContentsIds.has(event.sender.id),
+          isMainFrame: event.senderFrame === event.sender.mainFrame,
+          documentUrl: event.senderFrame?.url ?? "",
+          targetUrl: activePreferenceTargetUrl(),
+        })
+      )
+        return "unsupported";
+      return withPreferenceBinding(window, (binding) =>
+        threadPreferenceControl.confirm(input.data, binding),
+      );
+    },
+  );
 }
 
 function registerDesktopUpdateIpc(): void {
@@ -3210,6 +3441,7 @@ async function runDesktopApp(): Promise<void> {
   desktopAutoUpdateService.subscribe(() => {
     sendDesktopInfoChanged();
   });
+  registerThreadPreferenceIpc();
   registerDesktopUpdateIpc();
   desktopFindViewManager = createDesktopFindViewManager({
     logger: desktopLogger,

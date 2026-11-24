@@ -25,6 +25,9 @@ function menuArgs(
   overrides: Partial<InstallApplicationMenuArgs> = {},
 ): InstallApplicationMenuArgs {
   return {
+    hasPendingPluginRequest: false,
+    reviewPendingPluginRequest: () => {},
+    dismissPendingPluginRequest: () => {},
     accelerators: {
       closeWindowOrSideTab: undefined,
       createNewWindow: undefined,
@@ -83,6 +86,36 @@ function findDesktopSettingsServerSubmenu(
 }
 
 describe("application menu", () => {
+  it.each([false, true])(
+    "enables queued request actions only when a request exists: %s",
+    (enabled) => {
+      const review = vi.fn();
+      const dismiss = vi.fn();
+      const template = buildApplicationMenuTemplate(
+        menuArgs(() => {}, {
+          hasPendingPluginRequest: enabled,
+          reviewPendingPluginRequest: review,
+          dismissPendingPluginRequest: dismiss,
+        }),
+      );
+      const file = template.find((item) => item.label === "File");
+      const items = file?.submenu as MenuItemConstructorOptions[];
+      const reviewItem = items.find(
+        (item) => item.label === "Review pending plugin request…",
+      );
+      const dismissItem = items.find(
+        (item) => item.label === "Dismiss pending plugin request",
+      );
+      expect(reviewItem?.enabled).toBe(enabled);
+      expect(dismissItem?.enabled).toBe(enabled);
+      if (enabled) {
+        reviewItem?.click?.({} as never, undefined, {} as never);
+        dismissItem?.click?.({} as never, undefined, {} as never);
+        expect(review).toHaveBeenCalledOnce();
+        expect(dismiss).toHaveBeenCalledOnce();
+      }
+    },
+  );
   it.each([true, false])(
     "opens local logs independently of runtime ownership (isMac=%s)",
     (isMac) => {

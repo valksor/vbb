@@ -4517,6 +4517,14 @@ export interface PluginAppDefinition {
 export interface PluginRpcClient<
   Contract extends PluginRpcContract = PluginRpcContract,
 > {
+  readonly experimental_threadPreferenceApproval?: {
+    readonly targetKey: string;
+    probe(method: string): Promise<boolean>;
+    confirm(
+      method: string,
+      input: { threadId: string; skipAutoReview: boolean },
+    ): Promise<"applied" | "cancelled" | "rejected" | "unsupported">;
+  };
   /**
    * Invoke one of the plugin's `bb.rpc` methods (POST
    * /api/v1/plugins/&lt;id&gt;/rpc/&lt;method&gt;). Resolves with the method's

@@ -79,6 +79,7 @@ import {
 import { emptyPromptDraftState, isPromptDraftEmpty } from "@bb/client-core";
 import { useRouteState } from "@/hooks/useRouteState";
 import { useServerConnectionState } from "@/hooks/useServerConnectionState";
+import { useServerChoices } from "@/hooks/useServerChoices";
 import { wsManager } from "@/lib/ws";
 import { pluginSdkSettingsQueryKey } from "@/hooks/queries/query-keys";
 import { useAppNavigationHost } from "@/lib/app-navigation-host";
@@ -92,10 +93,7 @@ import {
   getPluginFixedTabOwnerId,
   useAppFixedTabTarget,
 } from "@/lib/app-fixed-tab-navigation";
-export {
-  useSdk,
-  useBbNavigate,
-} from "./plugin-navigation-hooks";
+export { useSdk, useBbNavigate } from "./plugin-navigation-hooks";
 export { usePluginCanOpenFileExternally } from "./plugin-file-open-hooks";
 type FetchLike = (
   input: string,
@@ -246,12 +244,36 @@ export function useRpc<
   Contract extends PluginRpcContract = PluginRpcContract,
 >(): PluginRpcClient<Contract> {
   const pluginId = usePluginId();
+  const choices = useServerChoices();
+  const active = choices?.servers.find((server) => server.active);
+  const ready = choices?.status === "ready" && active !== undefined;
+  const targetKey = JSON.stringify([
+    typeof window === "undefined" ? null : window.location.origin,
+    active?.id ?? null,
+    active?.origin ?? null,
+  ]);
+  const approval =
+    typeof window === "undefined"
+      ? undefined
+      : window.bbDesktop?.threadPreferenceApproval;
   const client = useMemo(
     () => ({
       call: (method: string, input?: unknown) =>
         callPluginRpc(fetch, pluginId, method, input),
+      ...(approval === undefined || !ready
+        ? {}
+        : {
+            experimental_threadPreferenceApproval: {
+              targetKey,
+              probe: (method: string) => approval.probe({ pluginId, method }),
+              confirm: (
+                method: string,
+                input: { threadId: string; skipAutoReview: boolean },
+              ) => approval.confirm({ pluginId, method, input }),
+            },
+          }),
     }),
-    [pluginId],
+    [pluginId, approval, targetKey, ready],
   );
   return client as PluginRpcClient<Contract>;
 }

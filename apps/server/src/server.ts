@@ -1,3 +1,4 @@
+import { createDesktopThreadPreferenceChannel } from "./services/system/desktop-thread-preference-channel.js";
 import { BRAND_PRODUCT } from "@bb/config/brand";
 import { getOrCreateServerId } from "@bb/db";
 import {
@@ -185,6 +186,9 @@ interface ServerApp {
   pluginService: PluginService;
   pluginCatalogService: PluginCatalogService;
   serverMove: ServerMoveCoordinator;
+  desktopThreadPreferenceChannel: ReturnType<
+    typeof createDesktopThreadPreferenceChannel
+  > | null;
 }
 
 interface CloseWebSocketServerArgs {
@@ -220,6 +224,10 @@ export interface ServerMoveAppOptions {
 }
 
 interface CreateAppOptions {
+  desktopThreadPreferencePort?: Pick<
+    NodeJS.Process,
+    "send" | "on" | "off" | "channel" | "connected"
+  >;
   bbAppArtifactService?: BbAppArtifactService;
   serverMove?: ServerMoveAppOptions;
   slowApiRequestLogThresholdMs?: number;
@@ -950,6 +958,17 @@ export function createApp(
     pluginCatalogService,
     pluginInstallJobs,
   );
+  const desktopThreadPreferenceChannel = options?.desktopThreadPreferencePort
+    ? createDesktopThreadPreferenceChannel(
+        options.desktopThreadPreferencePort,
+        pluginService,
+        (event) =>
+          deps.logger.info(
+            { ...event, actor: "owned-local-desktop-operator" },
+            "Desktop operator confirmed a plugin thread preference.",
+          ),
+      )
+    : null;
   registerPluginRoutes(
     publicApi,
     deps,
@@ -957,6 +976,7 @@ export function createApp(
     pluginInstallJobs,
     pluginUpdateJobs,
     upgradeWebSocket,
+    desktopThreadPreferenceChannel,
   );
   registerSkillsRegistryRoutes(publicApi, deps);
   registerServerMoveRoutes(publicApi, deps, serverMove);
@@ -1110,5 +1130,6 @@ export function createApp(
     pluginService,
     pluginCatalogService,
     serverMove,
+    desktopThreadPreferenceChannel,
   };
 }

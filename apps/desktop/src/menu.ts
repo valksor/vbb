@@ -43,6 +43,9 @@ interface ApplicationMenuServerItem {
 }
 
 export interface InstallApplicationMenuArgs {
+  hasPendingPluginRequest: boolean;
+  reviewPendingPluginRequest(): void;
+  dismissPendingPluginRequest(): void;
   accelerators: ApplicationMenuAccelerators;
   isMac: boolean;
   showBuiltinServer: boolean;
@@ -205,6 +208,17 @@ export function buildApplicationMenuTemplate(
     {
       label: "File",
       submenu: [
+        {
+          label: "Review pending plugin request…",
+          enabled: args.hasPendingPluginRequest,
+          click: () => args.reviewPendingPluginRequest(),
+        },
+        {
+          label: "Dismiss pending plugin request",
+          enabled: args.hasPendingPluginRequest,
+          click: () => args.dismissPendingPluginRequest(),
+        },
+        { type: "separator" },
         {
           accelerator: args.accelerators.openNewTab,
           click() {

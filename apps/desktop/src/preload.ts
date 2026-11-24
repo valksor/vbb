@@ -444,6 +444,28 @@ const bbBrowserApi: BbDesktopBrowserApi = {
 
 const bbDesktopApi: BbDesktopApi = {
   browser: bbBrowserApi,
+  threadPreferenceApproval: {
+    async probe(request) {
+      return z
+        .boolean()
+        .parse(
+          await ipcRenderer.invoke(
+            "bb-desktop:probe-thread-preference",
+            request,
+          ),
+        );
+    },
+    async confirm(request) {
+      return z
+        .enum(["applied", "cancelled", "rejected", "unsupported"])
+        .parse(
+          await ipcRenderer.invoke(
+            "bb-desktop:confirm-thread-preference",
+            request,
+          ),
+        );
+    },
+  },
   getServerChoices: listServerChoices,
   listServerChoices,
   onServerChoicesChange(listener) {
