@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import type { ThreadPendingInteractionKind } from "@bb/domain";
@@ -14,6 +15,7 @@ import {
   type ThreadPromptParentThreadSection,
 } from "./ThreadPromptContextBanner";
 import { removePluginSlotRegistrations } from "@/lib/plugin-slots";
+import { seedRelatedThread } from "@/test/fixtures/related-threads";
 import {
   GIT_SEGMENT_FIXTURE_PLUGIN_ID,
   GitSegmentFixtureProvider,
@@ -44,23 +46,34 @@ function Banner({
 }) {
   const isReadOnly =
     archivedSection !== null || environmentGoneSection !== null;
+  const queryClient = new QueryClient();
+  if (parentThreadSection !== null) {
+    seedRelatedThread(queryClient, {
+      threadId: "thr_1",
+      projectId: "proj_1",
+      related: {
+        id: "thr_parent",
+        relationship: parentThreadSection.relationship,
+        title: parentThreadSection.parentThreadTitle,
+      },
+    });
+  }
   return (
-    <GitSegmentFixtureProvider
-      value={gitSectionPending ? null : gitSection}
-    >
+    <GitSegmentFixtureProvider value={gitSectionPending ? null : gitSection}>
       <ThreadChildThreadsBanner
         childThreads={isReadOnly ? null : childThreadsSection}
         isExpanded={expandedSection === CHILD_THREADS}
         onExpandedChange={() => onToggleSection(CHILD_THREADS)}
       />
-      <ThreadPromptContextBanner
-        input={{ threadId: "thr_1", projectId: "proj_1", environment: null }}
-        core={{ parentThread: parentThreadSection }}
-        archivedSection={archivedSection}
-        environmentGoneSection={environmentGoneSection}
-        expandedSegment={expandedSection}
-        onToggleSegment={onToggleSection}
-      />
+      <QueryClientProvider client={queryClient}>
+        <ThreadPromptContextBanner
+          input={{ threadId: "thr_1", projectId: "proj_1", environment: null }}
+          archivedSection={archivedSection}
+          environmentGoneSection={environmentGoneSection}
+          expandedSegment={expandedSection}
+          onToggleSegment={onToggleSection}
+        />
+      </QueryClientProvider>
     </GitSegmentFixtureProvider>
   );
 }

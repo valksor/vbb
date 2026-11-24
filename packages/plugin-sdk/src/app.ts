@@ -296,6 +296,9 @@ export const useComposerView = runtimeFunction("useComposerView");
 export const experimental_useSidebarThreads = runtimeFunction(
   "experimental_useSidebarThreads",
 );
+export const experimental_useThread = runtimeFunction(
+  "experimental_useThread",
+);
 /** @internal Superseded by the thread action registry, `experimental_useThreadRequests()`, `useSdk().threads`, and `useBbNavigate()`; kept for plugins built against older SDKs. */
 export const experimental_useSidebarThreadActions = runtimeFunction(
   "experimental_useSidebarThreadActions",
@@ -388,6 +391,9 @@ export const experimental_useCodeTheme = runtimeFunction(
 // see docs/api_to_audit.md).
 export const experimental_copyToClipboard = runtimeFunction(
   "experimental_copyToClipboard",
+);
+export const experimental_showErrorToast = runtimeFunction(
+  "experimental_showErrorToast",
 );
 export const experimental_saveFile = runtimeFunction("experimental_saveFile");
 

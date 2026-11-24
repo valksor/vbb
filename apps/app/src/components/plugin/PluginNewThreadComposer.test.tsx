@@ -87,6 +87,9 @@ import { getFocusedAppPanelController } from "@/lib/app-navigation-host";
 import { useFixedPanelTabsState } from "@/lib/fixed-panel-tabs";
 import { openPluginDetailsInWorkspace } from "./plugin-detail-opener";
 import { PluginNewThreadComposer } from "./PluginNewThreadComposer";
+import { PluginContext } from "./plugin-context";
+import { initialPromptSeedFromComposer } from "@/lib/plugin-composer-handle";
+import { buildPluginEditThreadPrompt } from "@/lib/resource-edit-prompt";
 
 function PanedRootComposeView() {
   return (
@@ -337,14 +340,21 @@ vi.mock("@/hooks/queries/system-queries", () => ({
             displayName: "bb connect",
             description: "Use a private getbb.app address.",
             pluginId: "connect",
+            routeKind: "relay",
+            enabled: true,
             availability: mocks.serverAccessReady
               ? { status: "available", serverUrl: "https://sawyer.getbb.app" }
               : { status: "setup-required", message: "Pair with bb connect" },
+            urls: mocks.serverAccessReady ? ["https://sawyer.getbb.app"] : [],
           },
         ],
-        defaultProviderId: "connect",
-        effectiveUrl: "https://sawyer.getbb.app",
+        effectiveUrl: null,
         urlSource: null,
+        localNetwork: {
+          bindHost: "127.0.0.1",
+          addresses: [],
+          listenerError: null,
+        },
       },
     },
   }),
@@ -1310,7 +1320,7 @@ describe("PluginNewThreadComposer seeding", () => {
     });
 
     expect(submitted).toHaveLength(1);
-    expect(submitted[0]).toMatchObject({ pluginSubmission });
+    expect(submitted[0]?.pluginSubmission).toEqual(pluginSubmission);
   });
 
   it("does not demote a project the replayed bootstrap does not know yet", async () => {
@@ -2315,6 +2325,134 @@ describe("PluginNewThreadComposer seeding", () => {
     );
     consoleError.mockRestore();
     expect(updateDepthErrors).toEqual([]);
+  });
+
+  it("seeds core's plugin-edit hand-off with a path mention pill", async () => {
+    window.localStorage.setItem("bb.root-compose.project-id", "proj_1");
+    const rootDraft = getPromptDraftAccessor({
+      kind: "new-thread",
+      projectId: "proj_1",
+    });
+    const router = createMemoryRouter(
+      [{ path: "/", element: <PanedRootComposeView /> }],
+      {
+        initialEntries: [
+          {
+            pathname: "/",
+            state: {
+              focusPrompt: true,
+              initialPrompt: initialPromptSeedFromComposer(
+                buildPluginEditThreadPrompt({
+                  name: "Pattern Atlas",
+                  path: "/Users/me/plugins/pattern-atlas",
+                }),
+                null,
+              ),
+              replaceInitialPrompt: true,
+            },
+          },
+        ],
+      },
+    );
+    render(
+      <Provider>
+        <RouterProvider router={router} />
+      </Provider>,
+    );
+
+    const text =
+      'Edit the bb plugin "Pattern Atlas" at @/Users/me/plugins/pattern-atlas/. I want to ';
+    await waitFor(() => {
+      expect(rootDraft.getCurrent().text).toBe(text);
+    });
+    expect(rootDraft.getCurrent().mentions).toEqual([
+      {
+        start: 38,
+        end: 71,
+        resource: {
+          kind: "path",
+          source: "workspace",
+          entryKind: "directory",
+          path: "/Users/me/plugins/pattern-atlas",
+          label: "pattern-atlas",
+        },
+      },
+    ]);
+  });
+
+  it("submits a plugin's structured seed with its own mention resolved to the plugin", async () => {
+    const onSubmit = vi.fn<(request: NewThreadRequest) => void>();
+    render(
+      <MemoryRouter>
+        <PluginContext.Provider value="obsidian">
+          <PluginNewThreadComposer
+            draftKey="structured-seed"
+            defaultProjectId="proj_1"
+            initialPrompt={[
+              "Ask about ",
+              { provider: "notes", id: "daily/2026-11-22", label: "Daily" },
+            ]}
+            onSubmit={onSubmit}
+          />
+        </PluginContext.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(promptBoxText()).toBe("Ask about @Daily");
+      expect(latestPromptBoxProps().disabled).toBe(false);
+    });
+    await submit();
+    expect(onSubmit.mock.calls[0]?.[0].input).toEqual([
+      {
+        type: "text",
+        text: "Ask about @Daily",
+        mentions: [
+          {
+            start: 10,
+            end: 16,
+            resource: {
+              kind: "plugin",
+              pluginId: "obsidian",
+              itemId: "notes:daily/2026-11-22",
+              label: "Daily",
+              icon: null,
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("opens empty and warns instead of crashing the slot for a seed insert() would reject", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      render(
+        <MemoryRouter>
+          <PluginContext.Provider value="obsidian">
+            <p>Plugin panel content</p>
+            <PluginNewThreadComposer
+              draftKey="invalid-structured-seed"
+              defaultProjectId="proj_1"
+              initialPrompt={[
+                "Ask about ",
+                { provider: "notes:daily", id: "x", label: "Daily" },
+              ]}
+              onSubmit={vi.fn()}
+            />
+          </PluginContext.Provider>
+        </MemoryRouter>,
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId("new-thread-prompt-box")).toBeTruthy();
+      });
+      expect(screen.getByText("Plugin panel content")).toBeTruthy();
+      expect(promptBoxText()).toBe("");
+      expect(warn).toHaveBeenCalledWith(
+        '[plugin:obsidian] NewThreadComposer ignored its initialPrompt: Invalid mention provider id "notes:daily".',
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("ignores a repeated submit while the first submission is pending", async () => {

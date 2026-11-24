@@ -109,6 +109,13 @@ import {
   updateProjectSource,
 } from "../../src/data/project-sources.js";
 import {
+  createProjectSourceFolder,
+  deleteProjectSourceFolder,
+  listProjectFolderPathsForHost,
+  listProjectSourceFolders,
+  updateProjectSourceFolderPath,
+} from "../../src/data/project-source-folders.js";
+import {
   createProject,
   deleteProject,
   ensurePersonalProject,
@@ -135,7 +142,14 @@ import {
   listActiveSessionIdsForHost,
   listLatestClosedSessionsForHosts,
   openSession,
+  recordSessionRoute,
 } from "../../src/data/sessions.js";
+import {
+  deleteHostServerAccessGrant,
+  getHostServerAccessGrant,
+  listHostServerAccessGrants,
+  upsertHostServerAccessGrant,
+} from "../../src/data/host-server-access-grants.js";
 import {
   countTerminalSessions,
   createTerminalSession,
@@ -165,9 +179,11 @@ const BACKFILL = "packages/db/src/data/project-attachment-backfill.ts";
 const ATTACHMENTS = "packages/db/src/data/project-attachments.ts";
 const DEFAULTS = "packages/db/src/data/project-execution-defaults.ts";
 const SOURCES = "packages/db/src/data/project-sources.ts";
+const FOLDERS = "packages/db/src/data/project-source-folders.ts";
 const PROJECTS = "packages/db/src/data/projects.ts";
 const SERVER_MOVE = "packages/db/src/data/server-move.ts";
 const SESSIONS = "packages/db/src/data/sessions.ts";
+const GRANTS = "packages/db/src/data/host-server-access-grants.ts";
 const TERMINALS = "packages/db/src/data/terminal-sessions.ts";
 const EXITED_TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60_000;
 const TERMINAL_PRUNE_BATCH = 1_000;
@@ -976,6 +992,50 @@ const SOURCE_CASES: readonly Case[] = [
   },
 ];
 
+const FOLDER_CASES: readonly Case[] = [
+  {
+    name: `${FOLDERS}#listProjectSourceFolders`,
+    run: (db, _fixture, seed) =>
+      listProjectSourceFolders(db, seed.busyDefaultSourceId),
+  },
+  {
+    name: `${FOLDERS}#listProjectFolderPathsForHost`,
+    run: (db, fixture, seed) =>
+      listProjectFolderPathsForHost(db, {
+        projectId: fixture.projectId,
+        hostId: seed.busyHostId,
+      }),
+  },
+  {
+    name: `${FOLDERS}#createProjectSourceFolder`,
+    run: (db, fixture, seed) =>
+      createProjectSourceFolder(db, noopNotifier, {
+        projectId: fixture.projectId,
+        projectSourceId: seed.busyDefaultSourceId,
+        path: "/Users/dev/code/new-folder",
+      }),
+  },
+  {
+    name: `${FOLDERS}#updateProjectSourceFolderPath`,
+    run: (db, fixture, seed) =>
+      updateProjectSourceFolderPath(db, noopNotifier, {
+        projectId: fixture.projectId,
+        projectSourceId: seed.busyDefaultSourceId,
+        folderId: seed.busyFolderId,
+        path: "/Users/dev/code/api-renamed",
+      }),
+  },
+  {
+    name: `${FOLDERS}#deleteProjectSourceFolder`,
+    run: (db, fixture, seed) =>
+      deleteProjectSourceFolder(db, noopNotifier, {
+        projectId: fixture.projectId,
+        projectSourceId: seed.busyDefaultSourceId,
+        folderId: seed.busyFolderId,
+      }),
+  },
+];
+
 const PROJECT_CASES: readonly Case[] = [
   {
     name: `${PROJECTS}#getPublicProjectByLocalPathSource`,
@@ -1156,6 +1216,47 @@ const SESSION_CASES: readonly Case[] = [
     run: (db, _fixture, seed) =>
       listActiveSessionIdsForHost(db, seed.machineHostId),
   },
+  {
+    name: `${SESSIONS}#recordSessionRoute`,
+    run: (db, _fixture, seed) =>
+      recordSessionRoute(db, {
+        sessionId: seed.machineActiveSessionId,
+        route: { providerId: "connect", kind: "relay" },
+      }),
+  },
+];
+
+const GRANT_CASES: readonly Case[] = [
+  {
+    name: `${GRANTS}#upsertHostServerAccessGrant`,
+    run: (db, _fixture, seed) =>
+      upsertHostServerAccessGrant(db, {
+        hostId: seed.machineHostId,
+        providerId: "connect",
+        grantId: "grant-query-cost",
+      }),
+  },
+  {
+    name: `${GRANTS}#getHostServerAccessGrant`,
+    run: (db, _fixture, seed) =>
+      getHostServerAccessGrant(db, {
+        hostId: seed.machineHostId,
+        providerId: "connect",
+      }),
+  },
+  {
+    name: `${GRANTS}#listHostServerAccessGrants`,
+    run: (db, _fixture, seed) =>
+      listHostServerAccessGrants(db, seed.machineHostId),
+  },
+  {
+    name: `${GRANTS}#deleteHostServerAccessGrant`,
+    run: (db, _fixture, seed) =>
+      deleteHostServerAccessGrant(db, {
+        hostId: seed.machineHostId,
+        providerId: "retired-provider",
+      }),
+  },
 ];
 
 const TERMINAL_CASES: readonly Case[] = [
@@ -1250,9 +1351,11 @@ export const HOSTS_ENVIRONMENTS_COST_GROUP = registerCostGroup({
     ...ATTACHMENT_CASES,
     ...DEFAULTS_CASES,
     ...SOURCE_CASES,
+    ...FOLDER_CASES,
     ...PROJECT_CASES,
     ...SERVER_MOVE_CASES,
     ...SESSION_CASES,
+    ...GRANT_CASES,
     ...TERMINAL_CASES,
   ],
 });

@@ -4,6 +4,7 @@ import {
   allProjectPathsQueryKeyPrefix,
   allThreadMcpHeadStateQueryKeyPrefix,
   allProjectSourceBranchesQueryKeyPrefix,
+  allProjectSourceFoldersQueryKeyPrefix,
   allThreadConversationOutlineQueryKeyPrefix,
   allThreadPendingInteractionsQueryKeyPrefix,
   threadMcpHeadStateQueryKey,
@@ -16,6 +17,7 @@ import {
   projectPromptHistoryQueryKey,
   projectPromptHistoryQueryKeyPrefix,
   projectSourceBranchesQueryKeyPrefix,
+  projectSourceFoldersQueryKeyPrefix,
   projectsQueryKey,
   sidebarNavigationQueryKey,
   threadQueuedMessagesQueryKey,
@@ -71,12 +73,14 @@ export function getProjectSourceDependentInvalidationQueryKeys({
       ...sharedKeys,
       allProjectPathsQueryKeyPrefix(),
       allProjectSourceBranchesQueryKeyPrefix(),
+      allProjectSourceFoldersQueryKeyPrefix(),
     ];
   }
   return [
     ...sharedKeys,
     projectPathsQueryKeyPrefix(projectId),
     projectSourceBranchesQueryKeyPrefix(projectId),
+    projectSourceFoldersQueryKeyPrefix(projectId),
   ];
 }
 

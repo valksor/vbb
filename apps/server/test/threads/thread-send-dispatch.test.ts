@@ -925,6 +925,7 @@ describe("conditional review admission", () => {
   it("refuses a plugin wait while an ordinary send queues", async () => {
     await withTestHarness(async (harness) => {
       setPluginHookProvider({
+        isLoadingPlugins: () => false,
         listHooks: () => [
           {
             pluginId: "drafts",

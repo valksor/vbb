@@ -73,6 +73,9 @@ const UPSTREAM_TAGS_AFTER_FORK_ONLY = [
   "0174_fork_history_copy_index",
   "0175_thread_search_order_index",
   "0176_environment_path_index",
+  "0177_project_source_folders",
+  "0178_server_access_routes",
+  "0179_thread_purge_started",
 ];
 
 const tempDirs: string[] = [];

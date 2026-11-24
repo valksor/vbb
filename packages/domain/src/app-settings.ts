@@ -11,6 +11,9 @@ export const MANAGED_BRANCH_PREFIX_MAX_LENGTH = 64;
 
 export const DEFAULT_MANAGED_BRANCH_PREFIX = "bb/";
 
+export const LOCAL_NETWORK_SERVER_ACCESS_PROVIDER_ID = "local-network";
+export const MANUAL_SERVER_ACCESS_PROVIDER_ID = "direct";
+
 export const IDLE_PROVIDER_SESSION_TIMEOUT_MINUTES = [
   0, 5, 10, 30, 60,
 ] as const;
@@ -60,7 +63,8 @@ export const appSettingsSchema = z
       })
       .nullable(),
     machineGitCredentialsEnabled: z.boolean(),
-    defaultMachineAccess: z.string().min(1).nullable(),
+    serverAccessOrder: z.array(z.string().min(1)),
+    localNetworkEnabled: z.boolean(),
     onboardingCompletedAt: z.string().min(1).nullable(),
     earlyAdopter: z.boolean(),
     ...providerTurnIdleSettingsShape,
@@ -86,7 +90,8 @@ export const defaultAppSettings: AppSettings = {
   managedBranchPrefix: DEFAULT_MANAGED_BRANCH_PREFIX,
   idleProviderSessionTimeoutMinutes: 30,
   machineServerUrl: null,
-  defaultMachineAccess: null,
+  serverAccessOrder: [],
+  localNetworkEnabled: false,
   machineGitCredentialsEnabled: true,
   onboardingCompletedAt: null,
   earlyAdopter: false,
@@ -99,7 +104,7 @@ export const serverAccessOriginsSchema = z.array(
   z
     .object({
       providerId: z.string().min(1),
-      pluginId: z.string().min(1),
+      pluginId: z.string().min(1).nullable(),
       origin: z.string().min(1),
     })
     .strict(),

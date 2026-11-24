@@ -69,7 +69,6 @@ function buildPromptAreaElement({
         providerCommands={null}
         sessionOptions={null}
         modelFallback={modelFallback}
-        parentThreadSection={null}
         pendingInteractions={[]}
         queuedMessageCount={0}
         pendingTodos={null}

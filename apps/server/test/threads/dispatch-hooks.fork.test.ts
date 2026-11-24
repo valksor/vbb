@@ -34,7 +34,7 @@ type HookRegistry = {
 };
 
 function emptyRegistry(): HookRegistry {
-  return { "message.dispatch": [] };
+  return { "message.dispatch": [], "thread.delete_finalize": [] };
 }
 
 function installHooks(
@@ -42,6 +42,7 @@ function installHooks(
   options: { decisionTimeoutMs?: number } = {},
 ): void {
   setPluginHookProvider({
+    isLoadingPlugins: () => false,
     listHooks: (hook) => registry[hook],
     invokeHook: (_pluginId, _label, run) => invokePluginInline(run),
     decisionTimeoutMs: options.decisionTimeoutMs ?? 10_000,

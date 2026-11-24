@@ -284,7 +284,14 @@ that composer), send rows, banners and actions on every surface, filtered by
 but mounts no send rows, banners, actions or rich text.
 `experimental_ComposerRoot` publishes stable functions that call the latest
 editor and republishes only when the editor's state changes, so a composer
-can build its editor inline on every render.
+can build its editor inline on every render. The box reports only what it
+alone knows (`editor.state.layout`). bb owns run, submit and upload state:
+`useComposer().isRunning`, `isSubmitting`, `isSubmittingBlocked`,
+`submittingBlockedReason` and `submit()`'s upload wait come from what bb
+passes the box in `submission`, `attachments` and `voice`
+(`apps/app/src/components/promptbox/composer-host-state.ts`), so a box that
+mis-reports them cannot mislead other plugins. Already-built composers that
+still report the removed fields keep working; bb ignores them.
 
 Styling the composer needs lives in the plugin (`plugins/composer/src/composer.css`).
 bb keeps the pill surface its timeline shares and the highlight classes of
@@ -306,17 +313,29 @@ Before stabilization:
 
 ## Composer commands
 
-`PluginAppComposer.experimental_registerCommand({ id, title, defaultShortcut?, run })`
+`PluginAppComposer.experimental_registerCommand({ id, title, defaultShortcut?, scopes?, isAvailable?, run })`
 registers a palette and keyboard command that runs against the owning
 composer's `PluginComposerApi`, rebindable under
 `plugin:<plugin-id>/<command-id>` and sharing the `app.commands` id namespace.
 
+`scopes` takes the composer kinds of `ComposerCustomization.scopes`
+(`"thread"`, `"queued-message"`, `"new-thread"`; the sent-message editor
+reports `"thread"`), and `isAvailable(context)` gets the context `run` would
+get. Both feed the availability predicate of `useComposerCommand`
+(`apps/app/src/components/promptbox/composer-commands.tsx`), the hook bb's own
+`composer.focus` command registers through: out of scope, unavailable or
+throwing (logged), the composer does not claim the key, so the shortcut falls
+through to bb, and the palette leaves the row out for that composer. Callers
+these replace: kalindudc/bb-marketplace's tavern returns early from `run` when
+`composer.scope.kind !== "thread"`, and jonnik-bb-plugins/bb-plugin-bang-shell
+returns early on `composer.isEmpty || composer.isSubmittingBlocked`; both
+still swallow the key and keep the palette row today. Prompt Library's
+`search-prompts` command needs neither.
+
 Docs: `frontend-hooks-and-ui.md`.
 
 Before stabilization, verify split panes, side chat, inline queued-message
-editing, palette invocation from each, plugin reload, and rebinding. Audit
-whether composer scopes should filter commands the way they filter other
-composer contributions, and whether commands need an availability callback.
+editing, palette invocation from each, plugin reload, and rebinding.
 
 ## `settingsSection.experimental_page`
 
@@ -436,7 +455,9 @@ verbs: a new core flow joins the handle it belongs to, such as
 `threadRequests`, instead of the top level. Every plugin callback context extends it:
 `PluginCommandContext`, `PluginMessageActionContext`,
 `PluginThreadActionItemInput`/`PluginThreadActionBulkItemInput`,
-`ExperimentalThreadTabActionContext` and nav-panel action tabs' `run`,
+`ExperimentalThreadTabActionContext` (which also carries the tab's
+`ExperimentalThreadTabProps`, `threadId` and `environment`) and nav-panel
+action tabs' `run`,
 `PluginNewThreadPanelActionContext`, `PluginSidebarFooterActionContext`,
 `ExperimentalSidebarFooterActionContext`, and
 `ExperimentalComposerActionContext` (composer commands, `plusMenu` and
@@ -953,7 +974,20 @@ Handlers run as a fail-closed chain in install order under one server-wide
 lock. `recheck("message.dispatch")` schedules a re-attempt of every
 plugin-queued row and resolves when the walk is scheduled.
 
-Docs: `backend-events.md`.
+`on("thread.delete_finalize", handler)` runs before the `thread-purge` sweep
+starts removing a deleted thread's rows. The context names the thread and its
+project. `proceed` lets the purge start; `wait` keeps the rows, and core asks
+again on every purge pass (about every 10 seconds) and after every restart.
+A throw, a timeout or an unknown answer counts as `wait`. A disabled or
+uninstalled plugin is not asked. No purge starts while the startup load pass
+is still registering plugins, and core never asks again once a purge has
+started (`thread_purges.started_at`). Until then the thread is hidden and
+can no longer change, and `threads.experimental_export` still reads it.
+`recheck("thread.delete_finalize")` schedules nothing. Core caller: every
+purge, including the deletes a user makes. Plugin caller: Storage & retention
+keeps a copy of the threads it moves to cold storage.
+
+Docs: `backend-events.md`, `backend-sdk.md`.
 
 **Audit before stabilizing.**
 
@@ -968,10 +1002,13 @@ Docs: `backend-events.md`.
   context for handlers built against an older SDK. Drop the context field and
   its shim before stabilizing. The queued row's internal
   `requested_by_initiator` / `requested_by_thread_id` are unaffected.
-- **One hook is not a shape.** The registry, the map and the
-  `on(hook, handler)` signature are built for several hooks, and there is one.
-  Confirm the second hook fits the shape before stabilizing it, or collapse
-  the argument.
+- **Two hooks, two rule sets.** `message.dispatch` is a fail-closed chain
+  under one lock; `thread.delete_finalize` treats every failure as `wait` and
+  takes no lock. Confirm one `on(hook, handler)` signature still reads clearly with
+  rules this different.
+- **A purge wait never expires.** A plugin that keeps answering `wait` keeps
+  the thread's rows in `bb.db` for as long as it stays enabled. Decide whether
+  core should cap it or surface stuck purges.
 - **`wait` returns no row id.** The id arrives later on `message.queued`, so a
   plugin that must act on its own wait correlates by ordering or re-queries
   `threads.queue.list({ waitHolder })`. Decide whether the decision should be
@@ -1192,6 +1229,31 @@ machine selection, whether a failed create should be able to hand core a
 resource (a provider that named a branch before failing must clean it up
 itself), and whether core should record the branch a provider owns; today
 the Worktree keeps it in its private resource and core has no reader.
+
+## Environment folders (`PluginEnvironmentProviderCreateResult.additionalPaths`, `Environment.additionalPaths`)
+
+A `created` result from `create` or `restore` may carry `additionalPaths`:
+absolute host paths of the environment's own extra folders, such as sibling
+checkouts the provider made next to `path`. Core canonicalizes them and fails
+the create when one is relative, equals `path`, is inside `path`, contains
+`path`, or repeats another entry (at most 64). They are stored on
+`environments.additional_paths` and returned as `Environment.additionalPaths`
+(`[]` when the provider sends none). Omitting the field on a reused
+environment keeps the recorded list. At every session start, turn and steer
+the server merges them after the project's folders for the thread's machine
+(`bb project folder`), drops duplicates and the main folder, and sends the
+list to the daemon, which grants the agent write access for that turn; the
+agent's instructions list the folders as of its session start. The field is a member of a result type, so it carries no
+nested `experimental_` prefix.
+
+Core path: `environment-engine.ts` records the field for every provider,
+including the built-in Worktree and Project checkout, which return none
+today; `thread-runtime-config.ts` is the only reader.
+
+Before stabilizing, decide whether a provider needs to change the list after
+create (today only a restore replaces it), whether removal should be told
+about the folders, and whether the Worktree should report worktrees it makes
+of a project's folders.
 
 ## `app.slots.experimental_environmentProviderInputs`, `experimental_BranchPicker`, `experimental_useBranches` and `experimental_useCheckoutState` (`@get-bb/plugin-sdk/app`)
 
@@ -1518,8 +1580,8 @@ Docs: `backend-sdk.md`.
 `experimental_useExperiment(key)` returns whether the bb experiment `key` is
 on, from the same live system config core reads (Settings → Experiments,
 `bb settings experiment`). It is false while config loads and for unknown
-keys. Caller: push notifications, which reads
-`skipFocusedThreadNotifications`.
+keys. No core caller reads it now that push notifications' focused-thread
+skip graduated; decide whether to keep it before stabilizing.
 
 **Audit before stabilizing.**
 
@@ -1657,6 +1719,47 @@ Docs: `backend-sdk.md`.
    should be retired in its favor.
 3. **Actions.** Confirm `archive` and `delete` are the only cascading
    actions worth previewing.
+
+## `bb.sdk.threads.experimental_export` / `experimental_import`
+
+A thread file (`application/zstd`) is zstd-compressed JSONL. The first line is
+a header (`format: "bb.thread"`, `formatVersion`, thread id, title, project,
+provider, and created, archived and exported times). Then come the thread's own
+rows (`threads`, plugin metadata, tabs, prompt history, search segments,
+conversation outline, dynamic context file states) as `row` lines, every event in sequence order with its
+retained outputs, and the thread's attachments as base64 `attachment` lines.
+A seek table sits in a zstd skippable frame.
+
+- `GET /threads/:id/export` writes one for a thread in the database, including
+  a deleted thread whose purge has not started; 409 `thread_being_purged`
+  after that. The export holds the purge until it finishes.
+- `POST /threads/import` takes a file as the multipart `file` field and
+  recreates a deleted thread in its project: the thread row goes in hidden with
+  a purge queued,
+  then its rows, attachments and events, and one transaction unhides it,
+  cancels the purge and restarts an archived thread's archive clock. A
+  recreated thread's storage counts as not yet deleted. Its links to
+  environments and sections that are not on this server are dropped, and so
+  are its links to threads (parent, source, lifecycle owner) that are not on
+  this server or are deleted when it unhides, so a deleted thread's purge never
+  waits on a restored one. An import
+  that fails or is cut off leaves the hidden thread to that purge. It answers
+  `{ threadId, rows }`: 404 when the project is not on this server, 400 for a
+  file that is not a thread file, is damaged, has rows from another thread or
+  project, or uses a newer format version than this bb reads (it reads every
+  version from 1 up to its own), and 409 when the thread still exists, is still being deleted, or
+  another import or export of it is running.
+
+Core callers: `bb thread export` and `bb thread import`. Plugin caller: the
+Storage & retention plugin exports a thread from its `thread.delete_finalize`
+hook and imports it back when someone restores it, restoring the cold-stored
+threads it links to first so its links survive.
+
+Stabilization: decide what a cross-server import does with projects,
+environments and provider sessions (it is refused today), commit to reading
+every shipped format version, then rename project-wide and drop this entry.
+
+Docs: `bb guide thread-lifecycle`, `backend-sdk.md`.
 
 ## `bb.sdk.threads.experimental_regenerateTitle`
 
@@ -2997,6 +3100,66 @@ Docs: `frontend-hooks-and-ui.md`.
 4. **Feedback.** Every caller pairs the result with a toast or a manual-copy
    fallback. Decide whether a shared toast helper belongs in the SDK.
 
+## `app.experimental_showErrorToast` (`@get-bb/plugin-sdk/app`)
+
+A plain function, `({ error, fallbackMessage }) => void`, that shows the error
+toast bb's own actions show when a request fails. The parameter names are
+those of core's `showMutationErrorToast`, which it is. What it shows:
+
+- An `AbortError` (`error.name === "AbortError"`) shows nothing.
+- A lifecycle error from the server (`environment_not_ready`,
+  `thread_environment_unavailable`, `thread_not_writable` and the other codes
+  `apps/app/src/lib/lifecycle-errors.ts` parses) shows bb's own title and body
+  for that code.
+- Otherwise the title is `fallbackMessage` and the description is the
+  failure's message. For an SDK error (`experimental_BbHttpError`) that is the
+  message in the server's response body, else the error's message without its
+  `HTTP <status>:` prefix. A request that never reached the server ("Failed to
+  fetch", "Load failed", "NetworkError") gets "Could not reach the server.
+  Check that it is running and try again." Any other error gives its
+  message, or `fallbackMessage` when it has none.
+- The title and description drop a trailing period. The description is left
+  out when it equals the title. A message of "Request failed" shows the title
+  "Request failed" with "Please try again".
+
+The toast is an ordinary bb toast with no plugin attribution and lands in the
+notification center. The test harness shows nothing and records each call in
+`inspection.experimental_errorToasts` of the most recently rendered slot or
+mounted content scripts.
+
+**Core callers.** The export is `showMutationErrorToast` from
+`apps/app/src/lib/mutation-errors.ts`, which core's mutation hooks and error
+paths call directly. bb's thread actions
+(`apps/app/src/core-contributions/thread-actions.ts`: Mark read/unread, Pin,
+Notify parent, Regenerate title, Unarchive and the bulk forms) reach it
+through this export.
+
+**Callers that can migrate.** Each shows an SDK error today with a hand-written
+message, and migrating changes the visible toast (the fallback becomes the
+title, the server's message the description):
+
+- thread-list: `plugins/thread-list/app/ui/mutation-errors.ts` is a hand copy
+  of core's `getMutationErrorMessage`, used as `toast.error(message)` in
+  `app/list/ProjectList.tsx` and `app/list/ProjectRow.tsx`;
+  `app/rows/moveThreadAction.ts` and `app/dnd/useSectionThreadDnd.ts` drop the
+  server's message.
+- side-chat (`app.tsx`), push-notifications (`notificationsAction.ts`) and
+  drafts (`app.tsx`) show `error.message`, which for an SDK error reads
+  `HTTP <status>: ...`.
+
+Docs: `frontend-hooks-and-ui.md`.
+
+**Audit before stabilizing.**
+
+1. **Lifecycle codes.** The list of codes with their own title and body is
+   core's. Decide whether it is part of the contract or may change freely.
+2. **Toast options.** There is no id, action or duration. Decide whether a
+   caller needs to replace a loading toast or offer Retry, as some core
+   mutation paths do.
+3. **Message without a toast.** Plugins that show errors inline (memory,
+   scheduled-send, concurrency-limit) hand-write `error.message` too. Decide
+   whether the message alone belongs in the SDK.
+
 ## `app.experimental_saveFile` (`@get-bb/plugin-sdk/app`)
 
 `experimental_saveFile({ fileName, url } | { fileName, blob })` starts a
@@ -3225,7 +3388,15 @@ The host-owned new-thread compose surface. It calls `onSubmit` with a
 `NewThreadRequest` carrying every resolved selection (including
 `sessionOptions` when the user changed a provider's agent option), and the plugin then
 creates the thread with `bb.sdk.threads.spawn`, which owns filing and
-attribution.
+attribution. A submission from a plugin's `useComposer().submit({ experimental_data })`,
+such as Drafts' "Save draft" send-menu row, also carries
+`pluginSubmission: { pluginId, data }`, the field `threads.spawn` already
+accepts, so forwarding the request unchanged keeps the row working; the
+server hands it to dispatch hooks as `experimental_submission`. The New thread
+screen submits the same `NewThreadRequest` type (`RootComposeView`), so core
+and plugins share one declared request. Conductor's `NewChatPage` forwards it
+to `spawn`; community embedders that rebuild the request field by field drop
+it and turn "Save draft" into an ordinary send.
 
 **Core callers.** The New thread screen (`RootComposeView`) renders the same
 `apps/app/src/components/promptbox/NewThreadComposer.tsx`;
@@ -3803,6 +3974,16 @@ Docs: `frontend-thread-list.md`.
    actions. Audit empty machine sections, machine removal, rename updates, and
    loading behavior for `experimental_hosts`.
 
+## `experimental_useThread` (`@get-bb/plugin-sdk/app`)
+
+Requires SDK 0.6.190.
+
+- **Surface:** `PluginSdkApp.experimental_useThread(threadId): ExperimentalThreadState`, `ExperimentalThreadState` and `ExperimentalThread`.
+- **Behavior:** one thread by id. `ExperimentalThreadState` is `{ status: "loading" | "notFound" | "error", thread: null }` or `{ status: "ready", thread }`. A thread the sidebar's per-thread entry store holds (`useSidebarThreadEntry`, `apps/app/src/lib/sidebar-thread-entries.ts`) is ready at once with no request, and the component re-renders only when that thread's entry changes. Any other thread (archived, unloaded, or before the sidebar's first load) is read with the thread query behind `useSdk().threads.get` (`useThread`), then kept current by its realtime subscription. A 404 from that read, which covers unknown ids, deleted threads and threads in deleted projects, is `notFound`, also when the query still holds the thread's earlier data, as it does after a watched thread is deleted. Thread data with a non-null `deletedAt` from either source is `notFound` too. Any other failure with no data is `error`. A held thread that leaves the store (archived, for example) keeps its last held value as `ready` until the fetch answers, so the state goes ready to ready rather than through `loading`; that memory lives in the component's own store subscription (`useTrackedSidebarEntry`). An empty id is `notFound` with no request. `ExperimentalThread` is the domain `ThreadWithRuntime`: the fields `threads.get` returns without `activeBackgroundAgentCount`, `canRestoreEnvironment`, `canEditMessages`, `canSpawnChild` and `queuedMessageCount`, which only that request computes. Both sources are projected onto exactly those fields, so a held and a fetched thread have the same shape. The shape follows `threads.get` rather than `PluginSidebarThread`: it carries `deletedAt` and none of the row-only fields (`indicator`, `indicatorLabel`, `activity`, `queuedWork`, `hasPendingInteraction`, `pinSortKey`, the flattened `environment*` fields).
+- **Core callers:** `useThreadState` (`apps/app/src/lib/thread-state.ts`) is the one implementation behind the SDK member. `useParentThreadSection` (`apps/app/src/views/thread-detail/useParentThreadSection.ts`) calls it for the current thread and for its parent or fork source, and has no fetch or fallback of its own. It feeds core's parent-thread segment (`ThreadPromptContextBanner.tsx`: summary, details and `useVisible`, in the writable and read-only banners) and the context card's parent row (`ThreadContextCardCore.tsx`). Tests: `thread-state.test.tsx` (a held thread: no request, re-renders only for itself against a whole-list subscriber; a fetched thread has a held one's shape; 404 against other failures; a fetched thread deleted while watched; data carrying `deletedAt`; a held thread leaving the store stays `ready` until its fetch answers; empty id), and `ThreadPromptContextBanner.test.tsx` (a parent the sidebar lacks shows nothing while it loads and stays hidden once it reads as archived; an archived thread's parent is read through the fetch).
+- **Plugin callers:** none in-repo. Community plugins that run `threads.find((t) => t.id === id)` over `experimental_useSidebarThreads()` for one thread, such as work-map and attention-sidebar, can migrate.
+- **Stabilization:** decide whether `ready` should also carry the five request-only fields, which would mean a request for held threads too; whether boards need a batched form (`ids[]`); and whether `error` should expose the failure. Then rename project-wide and remove this entry.
+
 ## `useSidebarThreadDraft` / `useSidebarThreadDraftIds` / `useSidebarThreadRowStatus` / `useSidebarThreadRowStatuses` / `useSidebarThreadShortcut` (`@get-bb/plugin-sdk/app`)
 
 **Shipped without the `experimental_` prefix.** These hooks became public
@@ -3928,10 +4109,12 @@ Docs: `frontend-registration.md`, `frontend-components.md`.
 A thread pane shows its thread context one of two ways, its
 `ExperimentalThreadContextKind`: `banner`, the context row above the composer,
 or `card`, the thread context card at the pane's upper-right.
-`experimental_useThreadContextKind()` returns the kind of its thread or New
-Thread pane, and `banner` outside these providers. A pane uses `card` while the
-experiment is enabled and the pane is wide enough to fit the card. Compact
-panes use `banner`. Its header button opens the card as a popover. Threads
+`experimental_useThreadContextKind()` returns the kind of the pane the calling
+component renders in, `banner` outside a thread pane. A pane is `card` for a
+thread opened as a page whose pane is wide enough to fit the card beside the transcript (the `card` layout
+`ThreadContextCard` measures), except on phones (a compact
+viewport with a coarse pointer, the rule `MessageActionBar` uses). A narrower
+pane is `banner` and its header button opens the card as a popover. Threads
 shown inside a panel or as a transcript are `banner`: `ThreadScreen` wraps
 those presentations in `WithoutThreadContextCard`.
 
@@ -4004,7 +4187,7 @@ menu is open, and always shows on touch screens. Contract tests:
 
 Docs: `frontend-thread-context-card.md`, `frontend-registration.md`,
 `frontend-hooks-and-ui.md`, `frontend-components.md`, `docs/configuration.md`
-(experiment and preference).
+(pin and collapse preferences).
 
 **Audit before stabilizing.**
 
@@ -4042,9 +4225,9 @@ environment is selected. There is no thread ID. The registration's original
 `component` keeps its required thread props and renders only on thread pages.
 New Thread mounts only sections that provide this opt-in component.
 
-New Thread honors the `threadContextCard` experiment and shares the existing
-pin preference, pane-width layout, empty-section behavior, and compact drawer.
-It does not mount core thread rows or thread-only plugin components.
+New Thread uses the thread pane's rules for phone viewports, pinning, pane
+width, empty sections, and the compact drawer. It mounts opt-in plugin sections
+with the current project and environment selection.
 
 **Core callers.** `RootComposeSurface` passes the current selection to
 `NewThreadContextCardProvider`. `RootComposeSecondaryContent` mounts the card
@@ -4250,9 +4433,10 @@ thread menu, then `inline`, with every selected id retained in `useData`'s
 a row joining or leaving a selection does not remount. The SDK test fake
 takes `threadBulkActions` for the entries it lists.
 
-**Core callers.** bb's own actions are `CORE_THREAD_ACTIONS`
-(`apps/app/src/lib/thread-actions/core-thread-actions.ts`), registered under
-the reserved `bb--core` owner. The header menu (`ThreadDetailView` →
+**Core callers.** bb's own actions are the core contribution
+`apps/app/src/core-contributions/thread-actions.ts`, built only from the
+public SDK and registry items (`bb/core-contribution-imports`) and collected
+as `CORE_THREAD_ACTIONS` under the reserved `bb--core` owner. The header menu (`ThreadDetailView` →
 `ThreadDetailHeader`), `RootComposeMobileRecents`, and
 `PaneThreadActionCommandHandler` read the same registry, and the thread list's
 row menus and quick actions use the SDK exports. The contract table in
@@ -4380,7 +4564,7 @@ Requires SDK 0.6.178.
   `usePluginActionContextBinder` binds every callback context's
   `threadRequests` to it and `useThreadRequests` binds the hook, so core and
   plugins share one path. Core's Archive and Delete thread actions
-  (`core-thread-actions.ts`, `item` and `experimental_bulkItem`) call
+  (`core-contributions/thread-actions.ts`, `item` and `experimental_bulkItem`) call
   `context.threadRequests.requestArchive` / `requestDelete`, which covers every thread
   menu, the thread list's selection menu, row quick actions and the
   `thread.archive` keyboard command. The superseded
@@ -4874,22 +5058,41 @@ Registers a server access provider: `availability` (optionally with a public
 `serverUrl`), `acquire({ key, hostId, signal })` returning a grant
 `{ id, serverUrl, headers? }` or `{ status: "failed", message }`, and
 `release({ key, hostId, grantId })`. Machines attach the grant's headers to
-enrollment and runtime traffic. While a provider reports `available` with a
+enrollment and runtime traffic. The required `routeKind`
+(`"local-network" | "private-overlay" | "relay" | "custom"`) sets the
+provider's default rank among the server's routes. It is required in the types
+only: registration still accepts a declaration without it, from a plugin built
+against an SDK before 0.6.188, and fills in `"custom"` once there;
+providers of one kind rank by the earliest-installed plugin, not load order.
+Every available provider is a route; there is no separate on/off, so a plugin
+stops offering its route by reporting it unavailable or needing setup. Each
+host holds a grant per provider, and the daemon session-open response and
+system configuration advertise the routes in the user's order (advertisement is
+behind the `serverRoutes` experiment; while it is off, routes are empty). Core's
+own Local network and Manual providers use the same ordering and advertisement
+path; Local network is added with `localNetworkEnabled` and Manual by setting
+`machineServerUrl`. With `serverRoutes` on, providers rank by route kind after
+the user's order; while it is off, they rank by the user's order, then the
+earliest-installed plugin, then Manual. New machines install on the first
+working route in that order, with `local-network` last. While a provider reports `available` with a
 `serverUrl`, core's Host and Origin guards admit that URL's origin, as they do
-for `BB_APP_URL`; core refreshes the set when configuration is read, on
-`recheck()`, and when plugins change. Core stores the set and restores it at
-startup, before plugins load, so the first request after a restart passes. A
-failed or timed-out check keeps the provider's address; a definite
-`setup-required` or `unavailable` answer, or disabling or removing the
-plugin, drops it. Without a saved default, core uses the
-provider of the earliest-installed plugin. Callers: the bb connect plugin and
-the Tailscale official plugin (`plugins/tailscale`), whose Serve address is
-admitted this way.
+for `BB_APP_URL` (plugin providers always; core's Local network and Manual
+routes only with `serverRoutes` on); core refreshes the set when configuration
+is read, on `recheck()`, and when plugins change. Core stores the set in
+`app_settings_values` (`serverAccessOrigins`) and restores it at startup,
+before plugins load, so the first request after a restart passes. A failed or
+timed-out check keeps the provider's address; a definite `setup-required` or
+`unavailable` answer, turning the route off, or disabling or removing the
+plugin drops it. Callers: the bb connect plugin (`relay`) and the Tailscale
+official plugin (`plugins/tailscale`, `private-overlay`), whose Serve address
+is admitted this way.
 
 Docs: `backend-machines.md`.
 
 Before stabilization, prove retry-safe acquire/release across process death,
-credential privacy and revocation, explicit and automatic defaults, expired
+credential privacy and revocation, route ordering and per-host grants with a
+second independent provider (such as a Tailscale provider), explicit and automatic
+defaults, expired
 codes, removal while a provider is unavailable, and both enrolment and runtime
 traffic with independent direct and Connect consumers. Prove that admitting
 an available provider's origin cannot be used to admit an attacker-controlled
@@ -5328,6 +5531,39 @@ Audit pinned groups, custom sections, project/machine groups, route
 transitions, draft recovery, and third-party sidebar compatibility before
 stabilizing this option.
 
+**Opening the New thread screen.** `toCompose`'s `split: true` is stable and
+unprefixed, matching `toThread`'s `split`: bb opens the screen in a right split
+beside the caller, replaces the focused pane at the pane cap, and navigates
+plainly on compact viewports or without a split layout. The screen is a single
+pane, so when it is already open bb focuses it and applies the other options
+there. `openNewThread` (`split-layout/openNewThread.ts`) is the only way to
+open the screen for the user, with or without a split: `toCompose`, the
+superseded sidebar actions' `openNewThread`, the sidebar New thread button and
+its Open in split, the `thread.new` command, New thread in environment,
+Create plugin/skill and Edit via chat entry points, Create custom palette, and
+the screen after quick-creating a project. The bundled thread-list plugin's
+`+` buttons pass `split: true` on Cmd/Ctrl-click, like the sidebar New thread
+button.
+Redirects after a deletion or a disabled plugin and route repair only build the
+path. Requested in #8011 (a nav panel opening the composer beside a note) and
+#2795.
+
+**Replacing the draft.** `toCompose({ initialPrompt, experimental_replacePrompt: true })`
+replaces a draft that already has text with `initialPrompt`; without it the
+draft wins and `initialPrompt` is dropped, and without `initialPrompt` the
+option does nothing. It maps to `openNewThread`'s `replaceInitialPrompt`, the
+option bb's own Create skill, Fork skill, Edit skill via chat, Edit plugin
+via chat and Create plugin from a template pass (`SkillsLibrary.tsx`,
+`ToolsView.tsx`, `PluginsOverview.tsx`), so both read the
+same route state in `RootComposeView`. It replaces a hidden branch that gave
+only the Automations plugin `replace` + `replaceInitialPrompt`, and only on
+its edit route, where its one `toCompose` button (Edit with chat) is disabled.
+Callers: Automations' New automation, template Use and Edit with chat
+(`plugins/automations/app.tsx`). Before stabilizing, check the about 45
+community `toCompose({ initialPrompt })` callers for ones that want the
+replacement, and decide whether it should be the default for
+`focusPrompt: true` entry points.
+
 ## Provider discovery metadata
 
 `package.json` → `bb.experimental_providers` statically declares
@@ -5339,6 +5575,29 @@ or `"machine"` only together with a consumer.
 Stabilize after validating first-install discovery, shared-plugin enablement,
 dynamic provider removal, plugin upgrades, and duplicate-ID ownership behavior
 with third-party providers.
+
+## Project folders (`sdk.projects.sources.experimental_folders`, also on `PluginBbSdk`)
+
+`list({ projectId, sourceId })` returns the extra folders of one project
+checkout (`ProjectSourceFolder`: `id`, `projectSourceId`, `path`,
+`createdAt`) in order. `add({ projectId, sourceId, path })` checks that the
+path is absolute, exists on the checkout's machine, is not the checkout,
+inside it or containing it, and is not already listed (409
+`project_source_folder_conflict`; at most 64), then appends it.
+`update({ projectId, sourceId, folderId, path })` repoints a folder in place
+with the same rules. `remove({ projectId, sourceId, folderId })` deletes it.
+Every thread of the project on that machine can read and write the folders
+from its next turn. Routes: `GET|POST /projects/:id/sources/:sourceId/folders`,
+`PATCH|DELETE …/folders/:folderId`.
+
+Core callers: the project settings Folders section
+(`project-source-folders-query.ts`, `project-mutations.ts`) and
+`bb project folder list|add|update|remove`.
+
+Before stabilizing, decide whether folders belong on the checkout (per
+machine) or on the project with per-machine paths, whether environment
+providers should read them (for example to make a worktree of each), and
+whether `list` should report which folders are missing on the machine.
 
 ## Global prompt history (`bb.sdk.experimental_promptHistory`)
 
@@ -5731,6 +5990,21 @@ gtd-sidebar and kitchen-sink, named by the October scan, have migrated.
 Remove the runtime path and the field from `ContractTagDeclarations`
 consumers in the plugin SDK only after those plugins have migrated.
 
+## Retired composer menu-row `run` member `view`
+
+`plusMenu` and `sendMenu` rows' `run` context carries `view: ComposerView`
+besides `ExperimentalComposerActionContext`, for plugins built when `run` got
+`{ composer, view }`. It is declared only on the host
+(`RetiredComposerMenuRunMembers` in
+`apps/app/src/components/plugin/PluginComposerActions.tsx`) and is not in
+`@get-bb/plugin-sdk/app`'s types; `composer.scope`, `composer.isEmpty`,
+`composer.attachmentCount`, `composer.isRunning` and `composer.isSubmitting`
+replace its fields. Callers
+in the November 2026 community scan: patleeman/bb-plugins'
+agent-checklists (`view.scope`), suiramdev/bb-plugin-rephrase and
+MacHatter1/bb-plugin-orchestrator-mode. Remove the member after they migrate
+to `composer`.
+
 ## Retired composer renderer `view` and `key` runtime members
 
 `ExperimentalComposerRendererApi.view`, `.key` and the `ExperimentalComposerView` type are gone from `@get-bb/plugin-sdk/app`, the Plugin Guide and the authoring docs: inside a composer box `useComposer().scope` and `.key` are bound to the box's host and carry the same values, and the bundled composer reads them there. `ComposerBox` still puts `view` and `key` on the renderer object (`RetiredComposerRendererMembers`), and `composer-contract.test.tsx` checks that they match `useComposer()` on every surface. The removal gate is met: the named caller, smsunarto/bb-plugins' t3-composer fork, no longer reads `renderer.key` or `renderer.view`, and the November 2026 scan of 503 community repositories finds no other reader. The runtime members can go.
@@ -5798,10 +6072,10 @@ own value, so plugins built against the old constant keep working.
 
 ## Thread context segments (`app.slots.experimental_threadContextSegment` / `experimental_THREAD_CONTEXT_SEGMENT_GROUPS`)
 
-- **Surface:** `PluginAppSlots.experimental_threadContextSegment`, `PluginSdkApp.experimental_THREAD_CONTEXT_SEGMENT_GROUPS`, `ExperimentalThreadContextSegmentRegistration`, `ExperimentalThreadContextSegmentProps`, `ExperimentalThreadContextSegmentInput`, `ExperimentalThreadContextSegmentReference` and `ExperimentalThreadEnvironment` (also used by `ExperimentalThreadInfoProps.environment`).
-- **Behavior:** a registration is `{ id, title, group, order?, summary, action?, details?, useVisible? }`. Segments share the context row above an existing thread's composer, and the host mounts each component in its own crash boundary: `summary` in the row (wrapped in a group named by `title`), `action` at the row's end after every summary, and `details` below the row. Segments sort like Info rows and thread actions: by `group` (string compare), then `order` within it (unset last), then registration order, core first on a tie. bb's groups are `experimental_THREAD_CONTEXT_SEGMENT_GROUPS`: `thread` (`1_thread`: core's parent thread) and `git` (`3_git`: the Git plugin's changed files). Any other plugin names its own group, placed where its string sorts. Each entry of `segments` is `{ key, pluginId }` with `key` `<pluginId>/<id>`, the key shape thread actions use; core's segments use `bb--core`. `useVisible(input)` runs in plugin scope per thread; false, or a crash, leaves the segment out of the row and of `segments`. Props carry `threadId`, `projectId`, `environment`, the visible `segments` in row order, and the shared disclosure state: one segment of the row is expanded at a time, keyed by `key`. `environment` is `{ id }`, or null when the thread has no environment, its host is not active, or the environment is not a usable checkout. The row is withheld while core's workspace status loads and while a question is pending, and read-only history (archived thread or gone environment) shows core's parent thread only. The banner renders under every composer plugin, because the host draws it above `ComposerBox`.
-- **Core callers:** `ThreadPromptContextBanner` (`apps/app/src/components/promptbox/banner/ThreadPromptContextBanner.tsx`) registers only the parent thread (summary and details, including read-only history) through `definePluginApp` and the same collector, and renders it with plugin registrations through `useThreadContextSegments` and `ThreadContextSegmentMount` (`apps/app/src/components/plugin/PluginThreadContextSegments.tsx`). Core segments read pane-local data from a React context and render without a plugin crash boundary, as core Info rows do. The Git plugin registers the changed files segment (summary, merge-base action, details) in the `git` group (`plugins/git/app.tsx`). The GitHub PR Status plugin registers the pull request segment in its own group `2_pullRequest`, between the parent thread and changed files, with its Mark ready and merge actions. Active child threads are a separate core row above the context row (`ThreadChildThreadsBanner`), not a segment. Contract tests: `ThreadPromptContextBanner.segments.test.tsx`.
-- **Stabilization:** audit per-component mounts and crash recovery across reloads and plugin disable, `segments` stability while visibility settles, focus handoff between a plugin's summary and details, independent panes, and compact widths with several plugin segments. Then rename project-wide and remove this entry.
+- **Surface:** `PluginAppSlots.experimental_threadContextSegment`, `PluginSdkApp.experimental_THREAD_CONTEXT_SEGMENT_GROUPS`, `ExperimentalThreadContextSegmentRegistration`, `ExperimentalThreadContextSegmentProps` (including `toggleRef` and `collapseRef`, SDK 0.6.190), `ExperimentalThreadContextSegmentInput`, `ExperimentalThreadContextSegmentReference` and `ExperimentalThreadEnvironment` (also used by `ExperimentalThreadInfoProps.environment`).
+- **Behavior:** a registration is `{ id, title, group, order?, summary, action?, details?, useVisible? }`. Segments share the context row above an existing thread's composer, and the host mounts each component in its own crash boundary: `summary` in the row (wrapped in a group named by `title`), `action` at the row's end after every summary, and `details` below the row. Segments sort like Info rows and thread actions: by `group` (string compare), then `order` within it (unset last), then registration order, core first on a tie. bb's groups are `experimental_THREAD_CONTEXT_SEGMENT_GROUPS`: `thread` (`1_thread`: core's parent thread) and `git` (`3_git`: the Git plugin's changed files). Any other plugin names its own group, placed where its string sorts. Each entry of `segments` is `{ key, pluginId }` with `key` `<pluginId>/<id>`, the key shape thread actions use; core's segments use `bb--core`. `useVisible(input)` runs in plugin scope per thread; false, or a crash, leaves the segment out of the row and of `segments`. Props carry `threadId`, `projectId`, `environment`, the visible `segments` in row order, and the shared disclosure state: one segment of the row is expanded at a time, keyed by `key`. The host owns focus for that disclosure: `toggleRef` and `collapseRef` are callback refs a segment attaches to its expand control and to the collapse control in `details`. When `onToggle` runs while focus is on one of them, the host focuses the other after the commit that changed `isExpanded` (the collapse control on expand, the toggle on collapse). Focus elsewhere, such as in the composer or in another segment, is left where it is, and a segment that attaches neither ref keeps the browser's behavior. `environment` is `{ id }`, or null when the thread has no environment, its host is not active, or the environment is not a usable checkout. The row is withheld while core's workspace status loads and while a question is pending, and read-only history (archived thread or gone environment) shows core's parent thread only. The banner renders under every composer plugin, because the host draws it above `ComposerBox`.
+- **Core callers:** `ThreadPromptContextBanner` (`apps/app/src/components/promptbox/banner/ThreadPromptContextBanner.tsx`) registers only the parent thread (summary and details, including read-only history) through `definePluginApp` and the same collector, and renders it with plugin registrations through `useThreadContextSegments` and `ThreadContextSegmentMount` (`apps/app/src/components/plugin/PluginThreadContextSegments.tsx`). The parent thread reads its data through `useParentThreadSection`, which calls `useThreadState`, the implementation of `experimental_useThread`, and renders without a plugin crash boundary, as core Info rows do. Both banners hand focus through `useThreadContextSegmentDisclosure` (`PluginThreadContextSegments.tsx`), which supplies `isExpanded`, `onToggle`, `toggleRef` and `collapseRef` to core and plugin segments alike; core's parent thread and the Git plugin's changed files attach both refs and have no focus code of their own. The Git plugin registers the changed files segment (summary, merge-base action, details) in the `git` group (`plugins/git/app.tsx`). The GitHub PR Status plugin registers the pull request segment in its own group `2_pullRequest`, between the parent thread and changed files, with its Mark ready and merge actions. Active child threads are a separate core row above the context row (`ThreadChildThreadsBanner`), not a segment. Contract tests: `ThreadPromptContextBanner.segments.test.tsx`, including one focus-handoff case table run against core's parent thread (writable and read-only), the Git segment and a plugin segment.
+- **Stabilization:** audit per-component mounts and crash recovery across reloads and plugin disable, `segments` stability while visibility settles, focus handoff when the collapse control renders after an asynchronous load, independent panes, and compact widths with several plugin segments. Then rename project-wide and remove this entry.
 
 ## Collapsible stack card (`experimental_CollapsibleStackCard`)
 

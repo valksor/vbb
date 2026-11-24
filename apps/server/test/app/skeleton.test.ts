@@ -193,13 +193,18 @@ describe("server skeleton", () => {
       await expect(readJson(response)).resolves.toEqual({
         ok: true,
         product: "vbb",
+        serverId: expect.stringMatching(/^srv_/u),
         launchId: "launch-123",
       });
     });
     await withTestHarness(async (harness) => {
       await expect(
         readJson(await harness.app.request("/health")),
-      ).resolves.toEqual({ ok: true, product: "vbb" });
+      ).resolves.toEqual({
+        ok: true,
+        product: "vbb",
+        serverId: expect.stringMatching(/^srv_/u),
+      });
     });
   });
 

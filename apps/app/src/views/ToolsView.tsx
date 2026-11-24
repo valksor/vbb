@@ -1,5 +1,6 @@
 import { BRAND_PRODUCT } from "@bb/domain/plugin-cli";
 import { AppPanelTabsPublisher } from "@/lib/app-panel-tabs";
+import { useOpenNewThread } from "@/hooks/useOpenNewThread";
 import { AppNavigationSurfaceProvider } from "@/lib/app-navigation-host";
 import {
   useAppPanelController,
@@ -41,7 +42,8 @@ import {
 import { matchPath, useLocation, useNavigate } from "react-router-dom";
 import "@bb/shared-ui/icon-extended";
 import { useMutation } from "@tanstack/react-query";
-import { buildPluginEditThreadPrompt } from "@bb/shared-ui/resource-edit-prompt";
+import { buildPluginEditThreadPrompt } from "@/lib/resource-edit-prompt";
+import { initialPromptSeedFromComposer } from "@/lib/plugin-composer-handle";
 import { appToast } from "@/components/ui/app-toast";
 import { OverflowFade } from "@bb/shared-ui/overflow-fade";
 import { useScrollOverflowState } from "@/components/thread/timeline/useScrollOverflowState";
@@ -85,7 +87,6 @@ import {
   SKILLS_ROUTE_PATH,
   getPluginDetailRoutePath,
   getPluginsRoutePath,
-  getRootComposeRoutePath,
 } from "@/lib/route-paths";
 import { getToolsOwnedCollectionRoutePath } from "@/components/tools/tools-navigation";
 import { cn } from "@bb/shared-ui/lib/utils";
@@ -178,6 +179,7 @@ function PluginsToolView({
 
 function PluginDetailToolView({ detailKey }: { detailKey: string }) {
   const navigate = useNavigate();
+  const openNewThread = useOpenNewThread();
   const location = useLocation();
   const { pluginId: detailPluginId } = parsePluginDetailKey(detailKey);
   const routeOwnsDetail =
@@ -296,18 +298,19 @@ function PluginDetailToolView({ detailKey }: { detailKey: string }) {
         : null;
   const handleEditPlugin = useCallback(
     (plugin: PluginListItem) => {
-      void navigate(getRootComposeRoutePath(), {
-        state: {
-          focusPrompt: true,
-          initialPrompt: buildPluginEditThreadPrompt({
+      openNewThread({
+        focusPrompt: true,
+        initialPrompt: initialPromptSeedFromComposer(
+          buildPluginEditThreadPrompt({
             name: plugin.name ?? plugin.id,
             path: plugin.rootDir,
           }),
-          replaceInitialPrompt: true,
-        },
+          null,
+        ),
+        replaceInitialPrompt: true,
       });
     },
-    [navigate],
+    [openNewThread],
   );
   const handleOpenPluginSource = useCallback(
     (plugin: PluginListItem) => {

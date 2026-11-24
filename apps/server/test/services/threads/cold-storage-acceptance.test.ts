@@ -40,6 +40,7 @@ import {
   openDataDir,
   readEvents,
   restoreHistory,
+  rewindSchemaAfterColdArchives,
   runColdDataDirCleanups,
   seedThread,
 } from "../../helpers/cold-data-dir.js";
@@ -529,8 +530,9 @@ describe("cold storage across a schema upgrade", () => {
       (entry) => entry.tag === "0161_cold_archive_file_lifecycle",
     );
     expect(firstLaterMigration).toBeDefined();
+    rewindSchemaAfterColdArchives(fixture.db);
     fixture.db.$client.exec(
-      "ALTER TABLE projects DROP COLUMN auto_decide; DROP INDEX threads_space_archived_deleted_idx; ALTER TABLE threads DROP COLUMN space_id; DROP TABLE space_projects; DROP TABLE space_thread_summaries; DROP TABLE spaces; DROP TABLE thread_run_states; DROP TABLE thread_turn_requests; ALTER TABLE hosts DROP COLUMN teardown_blocked_by_environment_id; ALTER TABLE hosts ADD COLUMN suspend_retry_at integer; ALTER TABLE plugin_marketplaces DROP COLUMN enabled; ALTER TABLE environments DROP COLUMN held_by; ALTER TABLE environments DROP COLUMN create_pending; DROP INDEX IF EXISTS queued_thread_messages_recheck_idx; ALTER TABLE queued_thread_messages DROP COLUMN recheck_at; DROP INDEX IF EXISTS threads_fork_history_copy_idx; DROP INDEX IF EXISTS threads_search_order_idx; DROP INDEX IF EXISTS environments_path_idx; DROP TABLE cold_archive_obsolete_files; DROP TABLE cold_thread_archives;",
+      "DROP TABLE cold_archive_obsolete_files; DROP TABLE cold_thread_archives;",
     );
     for (const statement of readFileSync(
       join(drizzleDir, "0160_cold_thread_archives.sql"),

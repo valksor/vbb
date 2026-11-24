@@ -13,6 +13,7 @@ import { stalledTurnDisplay } from "./parse-operation-message.fork.js";
 import {
   THREAD_CONTEXT_CLEAR_OPERATION,
   THREAD_CONTEXT_CLEARED_DETAIL,
+  WORKSPACE_FOLDERS_MISSING_OPERATION,
   isApprovalInteractionLifecycle,
   isTerminalHandoffInteractionLifecycle,
   isPluginInteractionLifecycle,
@@ -214,6 +215,9 @@ function threadOperationTitle(
         meta.status === "completed"
       ) {
         return "Context cleared";
+      }
+      if (meta.rawOperation === WORKSPACE_FOLDERS_MISSING_OPERATION) {
+        return "Folders missing on this machine";
       }
       return `${capitalize(meta.rawOperation.replace(/_/g, " "))} ${
         meta.rawStatus

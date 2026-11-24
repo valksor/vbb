@@ -271,8 +271,8 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     projectSkillsTruncated: false,
     sharedSkills: [],
     folders: [
-      { path: "/work/app", isGitRepo: true },
-      { path: "/data/fixtures", isGitRepo: false },
+      { path: "/work/app", exists: true, isGitRepo: true },
+      { path: "/data/fixtures", exists: false, isGitRepo: false },
     ],
   },
   "host.delete_skill": {
@@ -1182,7 +1182,7 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(287);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(288);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1284,7 +1284,8 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(284)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(285)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(286)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(287)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(287)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(288)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });
@@ -3216,10 +3217,10 @@ describe("host-daemon session schemas", () => {
 
     expect(
       hostDaemonSessionOpenResponseSchema.parse({
+        serverRoutes: { serverId: "srv_test", routes: [] },
         sessionId: "session_123",
         machineEnvironment: { revision: 0, entries: [] },
         idleProviderSessionTimeoutMinutes: 30,
-        agentCpuPriority: false,
         heartbeatIntervalMs: 5_000,
         leaseTimeoutMs: 30_000,
         reconnectGraceMs: 30_000,
@@ -3245,10 +3246,10 @@ describe("host-daemon session schemas", () => {
 
     expect(
       hostDaemonSessionOpenResponseSchema.parse({
+        serverRoutes: { serverId: "srv_test", routes: [] },
         sessionId: "session_default_shares",
         machineEnvironment: { revision: 0, entries: [] },
         idleProviderSessionTimeoutMinutes: 30,
-        agentCpuPriority: false,
         heartbeatIntervalMs: 5_000,
         leaseTimeoutMs: 30_000,
         reconnectGraceMs: 30_000,
@@ -3258,6 +3259,7 @@ describe("host-daemon session schemas", () => {
 
     expect(() =>
       hostDaemonSessionOpenResponseSchema.parse({
+        serverRoutes: { serverId: "srv_test", routes: [] },
         sessionId: "session_123",
         heartbeatIntervalMs: 5_000,
         leaseTimeoutMs: 30_000,

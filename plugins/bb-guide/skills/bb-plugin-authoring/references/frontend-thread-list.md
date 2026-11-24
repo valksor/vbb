@@ -96,6 +96,7 @@ const shortcut = useSidebarThreadShortcut(thread.id); // { label, ariaKeyshortcu
 const draftIds = useSidebarThreadDraftIds(); // ReadonlySet<string>, for group rollups
 const rowStatuses = useSidebarThreadRowStatuses(); // ReadonlyMap, for group rollups
 const splitLayout = useSidebarSplitLayout(); // { panes: [{ paneId, rect, threadId, isFocused }] } | null
+const one = experimental_useThread(thread.id); // { status: loading | ready | notFound | error, thread }
 // projects: PluginSidebarProject[] — { id, name, isPersonal, href, settingsHref }
 
 // Titles can contain @project:, @section:, and @thread: mentions. `displayTitle`
@@ -117,6 +118,7 @@ navigate.toThread(id, { split: true }); // bb's split placement rules
 navigate.toCompose({ projectId, focusPrompt: true });
 navigate.toCompose({ projectId, placement: { sectionId, pinned: false } }); // file it under a section
 navigate.toCompose({ projectId, environmentId }); // reuse an environment
+navigate.toCompose({ projectId, focusPrompt: true, split: true }); // beside the open panes
 await sdk.threads.pin({ threadId: id }); // optimistic in bb's surfaces
 await sdk.threads.markUnread({ threadId: id });
 await sdk.threads.update({ threadId: id, title: "New title" }); // silent; for inline editing

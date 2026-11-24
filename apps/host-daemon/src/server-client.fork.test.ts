@@ -2,6 +2,13 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { Agent } from "undici";
 import { createServerClient, type FetchFn } from "./server-client.js";
 
+const localTarget = { url: "http://localhost", headers: {}, route: null };
+const localRouteOptions = {
+  target: () => localTarget,
+  guardedDownloadTarget: () => localTarget,
+  hasMachineCredential: () => false,
+};
+
 const agentConstructions = vi.hoisted(() =>
   vi.fn<(options: unknown, instance: unknown) => void>(),
 );
@@ -54,7 +61,7 @@ describe("tool-call transport timeout", () => {
       getSessionId: () => "session-1",
       hostKey: "key",
       logger: createLogger(),
-      serverUrl: "http://localhost",
+      ...localRouteOptions,
     });
     const base = {
       requestId: 1,
@@ -95,7 +102,7 @@ describe("tool-call transport timeout", () => {
       getSessionId: () => "session-1",
       hostKey: "key",
       logger: createLogger(),
-      serverUrl: "http://localhost",
+      ...localRouteOptions,
     });
     await expect(client.fetchSkillTreeManifest(treeHash)).resolves.toEqual({
       treeHash,
@@ -120,7 +127,7 @@ describe("tool-call transport timeout", () => {
       getSessionId: () => "session-1",
       hostKey: "key",
       logger: createLogger(),
-      serverUrl: "http://localhost",
+      ...localRouteOptions,
     });
     const request = {
       requestId: 1,

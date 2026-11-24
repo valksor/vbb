@@ -14,10 +14,14 @@ import {
   useRootComposeSpaceId,
   useRootComposeSpaceSelection,
 } from "@/lib/root-compose-space.fork";
-import { useInitialPromptDraft } from "@/components/promptbox/mentions/initial-prompt-draft";
+import {
+  initialPromptSeedSchema,
+  useInitialPromptDraft,
+  type InitialPromptSeed,
+} from "@/components/promptbox/mentions/initial-prompt-draft";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useProviderDirectory, useSystemConfig } from "@/hooks/queries/system-queries";
+import { useProviderDirectory } from "@/hooks/queries/system-queries";
 import {
   findLocalPathProjectSourceForHost,
   type EnvironmentStatus,
@@ -331,11 +335,12 @@ export function hasSingleUseRootComposeTargetState(state: unknown): boolean {
 
 export function readInitialPromptFromLocationState(
   state: unknown,
-): string | null {
-  if (!state || typeof state !== "object") return null;
-  const candidate = (state as { initialPrompt?: unknown }).initialPrompt;
-  if (typeof candidate === "string" && candidate.length > 0) return candidate;
-  return null;
+): InitialPromptSeed | null {
+  if (!state || typeof state !== "object" || !("initialPrompt" in state)) {
+    return null;
+  }
+  const parsed = initialPromptSeedSchema.safeParse(state.initialPrompt);
+  return parsed.success ? parsed.data : null;
 }
 
 export function shouldReplaceInitialPromptFromLocationState(
@@ -583,7 +588,10 @@ function RootComposeSurface({
   const quickRepliesCard = useRootComposeQuickRepliesCard(composerActions);
 
   const searchInitialPrompt = readInitialPromptFromSearch(location.search);
-  const stateInitialPrompt = readInitialPromptFromLocationState(location.state);
+  const stateInitialPrompt = useMemo(
+    () => readInitialPromptFromLocationState(location.state),
+    [location.state],
+  );
   const searchInitialDraft = useInitialPromptDraft(searchInitialPrompt);
   const stateInitialDraft = useInitialPromptDraft(stateInitialPrompt);
   const setPromptDraft = composerActions.restoreDraft;
@@ -665,8 +673,7 @@ function RootComposeSurface({
     stateInitialDraft,
   ]);
   useEffect(() => {
-    const initialPrompt = readInitialPromptFromLocationState(location.state);
-    if (initialPrompt === null || stateInitialDraft === undefined) return;
+    if (stateInitialPrompt === null || stateInitialDraft === undefined) return;
     const nextDraft = stateInitialDraft;
     if (shouldReplaceInitialPromptFromLocationState(location.state)) {
       setPromptDraft(nextDraft);
@@ -684,6 +691,7 @@ function RootComposeSurface({
     seedPromptDraftIfEmpty,
     setPromptDraft,
     stateInitialDraft,
+    stateInitialPrompt,
   ]);
   const shouldFocusPrompt =
     typeof location.state === "object" &&
@@ -701,8 +709,6 @@ function RootComposeSurface({
     [sidebarNavigation],
   );
   const systemProviders = useProviderDirectory().data;
-  const threadContextCardEnabled =
-    useSystemConfig().data?.experiments.threadContextCard === true;
   const mobileRecentProvidersById = useMemo(() => {
     const byId = new Map<string, ProviderInfo>();
     for (const provider of systemProviders ?? []) {
@@ -1484,7 +1490,7 @@ function RootComposeSurface({
 
   return (
     <NewThreadContextCardProvider
-      enabled={threadContextCardEnabled}
+      enabled={!(isCompactViewport && isPointerCoarse)}
       projectId={isProjectless ? null : projectId}
       environment={
         rootPanelEnvironmentId === null ? null : { id: rootPanelEnvironmentId }

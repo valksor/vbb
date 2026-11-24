@@ -55,7 +55,6 @@ describe("spawnLoggedProcess", () => {
     async (logName) => {
       const logDir = join(scratchDir(), "logs");
       const child = spawnLoggedProcess({
-        appScheduling: false,
         command: process.execPath,
         args: [
           "-e",
@@ -84,7 +83,6 @@ describe("spawnLoggedProcess", () => {
 
   it("keeps the spawned pid and IPC channel when the child runs under a scheduling wrapper", async () => {
     const child = spawnLoggedProcess({
-      appScheduling: true,
       command: process.execPath,
       args: [
         "-e",
@@ -110,25 +108,18 @@ describe("spawnLoggedProcess", () => {
   });
 
   it.runIf(process.platform === "darwin")(
-    "wraps the resolved command in app scheduling only when requested",
+    "wraps the resolved command in app scheduling",
     async () => {
-      const launches = await Promise.all(
-        [true, false].map(async (appScheduling) => {
-          const child = spawnLoggedProcess({
-            appScheduling,
-            command: process.execPath,
-            args: ["-e", ""],
-            env: process.env,
-            logDir: scratchDir(),
-            logName: "server",
-          });
-          expect(await waitForExit(child)).toBe(0);
-          return { file: child.spawnfile, args: child.spawnargs };
-        }),
-      );
-      expect(launches[0]?.file).toBe("/usr/sbin/taskpolicy");
-      expect(launches[0]?.args.slice(1, 3)).toEqual(["-a", process.execPath]);
-      expect(launches[1]?.file).toBe(process.execPath);
+      const child = spawnLoggedProcess({
+        command: process.execPath,
+        args: ["-e", ""],
+        env: process.env,
+        logDir: scratchDir(),
+        logName: "server",
+      });
+      expect(await waitForExit(child)).toBe(0);
+      expect(child.spawnfile).toBe("/usr/sbin/taskpolicy");
+      expect(child.spawnargs.slice(1, 3)).toEqual(["-a", process.execPath]);
     },
   );
 
@@ -137,7 +128,6 @@ describe("spawnLoggedProcess", () => {
     async () => {
       const logDir = scratchDir();
       const child = spawnLoggedProcess({
-        appScheduling: true,
         command: process.execPath,
         args: ["--use-env-proxy", "-e", "console.log(process.env.NO_PROXY)"],
         env: {
@@ -160,7 +150,6 @@ describe("spawnLoggedProcess", () => {
     const logDir = scratchDir();
     for (const message of ["first startup", "second startup"]) {
       const child = spawnLoggedProcess({
-        appScheduling: false,
         command: process.execPath,
         args: [
           "-e",
@@ -186,7 +175,6 @@ describe("spawnLoggedProcess", () => {
     truncateSync(logPath, 10 * 1024 * 1024 + 1);
 
     const child = spawnLoggedProcess({
-      appScheduling: false,
       command: process.execPath,
       args: ["-e", `console.error("fresh startup"); process.exit(1);`],
       env: process.env,
@@ -208,7 +196,6 @@ describe("spawnLoggedProcess", () => {
     writeFileSync(blockedPath, "occupied");
     expect(() =>
       spawnLoggedProcess({
-        appScheduling: false,
         command: process.execPath,
         args: ["-e", "process.exit(0)"],
         env: process.env,
@@ -221,7 +208,6 @@ describe("spawnLoggedProcess", () => {
   it("reports executable spawn failures", async () => {
     const logDir = scratchDir();
     const child = spawnLoggedProcess({
-      appScheduling: false,
       command: join(logDir, "missing-executable"),
       args: [],
       env: process.env,

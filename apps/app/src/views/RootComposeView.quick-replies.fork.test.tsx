@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { defaultAppSettings } from "@bb/domain";
+import type { ServerAccessStatus } from "@bb/server-contract";
 import { PERSONAL_WORKSPACE_ENVIRONMENT_PROVIDER_ID } from "@bb/client-core";
 import { makeProjectWithThreadsResponse } from "@/test/fixtures/projects";
 import { resetFixedPanelTabsStateForTest } from "@/lib/fixed-panel-tabs";
@@ -33,7 +34,7 @@ const bannerState = vi.hoisted(() => ({
   hosts: [] as { id: string; type: string }[],
   machineProviders: [] as unknown[],
   plugins: [] as unknown[],
-  serverAccess: undefined as unknown,
+  serverAccess: undefined as ServerAccessStatus | undefined,
 }));
 const appCommandHandlers = vi.hoisted(
   () => new Map<string, () => boolean | void>(),
@@ -398,9 +399,24 @@ describe("new-thread quick replies", () => {
       ];
       bannerState.plugins = [{ id: "plugin_1", status: "needs-configuration" }];
       bannerState.serverAccess = {
-        defaultProviderId: "direct",
         effectiveUrl: "https://bb.example.com",
-        providers: [{ id: "direct" }],
+        urlSource: "setting",
+        localNetwork: {
+          bindHost: "127.0.0.1",
+          addresses: [],
+          listenerError: null,
+        },
+        providers: [
+          {
+            id: "direct",
+            displayName: "Manual",
+            description: "",
+            pluginId: null,
+            routeKind: "custom",
+            availability: { status: "available" },
+            urls: ["https://bb.example.com"],
+          },
+        ],
       };
       bannerState.hosts = [{ id: "host_1", type: "persistent" }];
       renderRootCompose([{ text: "continue" }]);

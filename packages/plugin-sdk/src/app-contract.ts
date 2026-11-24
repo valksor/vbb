@@ -24,6 +24,7 @@ import type {
   ComponentType,
   CSSProperties,
   ReactNode,
+  RefCallback,
   RefObject,
 } from "react";
 import type {
@@ -39,6 +40,7 @@ import type {
   ThreadQueuedWork,
   ThreadRuntimeDisplayStatus,
   ThreadStatus,
+  ThreadWithRuntime,
   WorkspaceGitOperation,
 } from "@bb/domain";
 import type {
@@ -1120,15 +1122,15 @@ export interface PluginNavPanelRegistration {
 }
 
 /**
- * Context handed to a thread action tab's `run`.
+ * Context handed to a thread action tab's `run`: the thread's tab props
+ * (`threadId` and `environment`, as the tab's component gets them) plus the
+ * shared action context.
  *
  * The action is thread-only and is never offered on the root New thread
  * screen, so `threadId` is always present.
  */
-export interface ExperimentalThreadTabActionContext extends ExperimentalPluginActionContext {
-  /** The thread whose panel launcher invoked the action. */
-  threadId: string;
-}
+export interface ExperimentalThreadTabActionContext
+  extends ExperimentalPluginActionContext, ExperimentalThreadTabProps {}
 
 /** Where a plugin tab belongs. Navigation panels are owned by the registering plugin. */
 export type ExperimentalTabContext =
@@ -2057,6 +2059,26 @@ export interface ExperimentalThreadInfoProps {
   environment: ExperimentalThreadEnvironment | null;
 }
 
+/**
+ * A thread as {@link PluginSdkApp.experimental_useThread} reports it: the
+ * fields `useSdk().threads.get` returns, without `activeBackgroundAgentCount`,
+ * `canRestoreEnvironment`, `canEditMessages`, `canSpawnChild` and
+ * `queuedMessageCount`, which only that request computes. Read those from
+ * `threads.get` when you need them.
+ */
+export type ExperimentalThread = ThreadWithRuntime;
+
+/**
+ * What {@link PluginSdkApp.experimental_useThread} knows about one thread.
+ * `notFound` means bb has no such thread: an unknown id, a deleted thread, or
+ * a thread in a deleted project. `error` is any other failed read.
+ */
+export type ExperimentalThreadState =
+  | { status: "loading"; thread: null }
+  | { status: "ready"; thread: ExperimentalThread }
+  | { status: "notFound"; thread: null }
+  | { status: "error"; thread: null };
+
 /** An environment a thread surface hands to plugin components. */
 export interface ExperimentalThreadEnvironment {
   id: string;
@@ -2089,6 +2111,19 @@ export interface ExperimentalThreadContextSegmentProps extends ExperimentalThrea
   /** One segment of a thread's context row is expanded at a time. */
   isExpanded: boolean;
   onToggle(): void;
+  /**
+   * Attach to the control that expands this segment, usually a button in
+   * `summary`. When `onToggle` collapses the segment while focus is on its
+   * collapse control, bb moves focus here.
+   */
+  toggleRef: RefCallback<HTMLElement>;
+  /**
+   * Attach to the control in `details` that collapses this segment. When
+   * `onToggle` expands the segment while focus is on its toggle, bb moves
+   * focus here once `details` has rendered. A segment that attaches neither
+   * ref keeps focus where the browser leaves it.
+   */
+  collapseRef: RefCallback<HTMLElement>;
 }
 
 /**
@@ -3012,6 +3047,7 @@ export interface ExperimentalComposerSubmission {
   label?: string;
   icon?: BbIconName;
   title?: string;
+  /** The thread's agent is running or stopping; `useComposer().isRunning` reads this. */
   isRunning?: boolean;
   onStop?: () => void;
   /** What Enter (and the send button) does. */
@@ -3306,15 +3342,15 @@ export interface ExperimentalComposerDecorationSource {
   effects: readonly NonNullable<ComposerRichTextSpec["effects"]>[number][];
 }
 
-/** Editor state a composer box reports so other plugins' `useComposer()` sees it. */
+/**
+ * Editor state only the composer box knows, reported so other plugins'
+ * `useComposer()` sees it. Run, submit and upload state are bb's own: bb
+ * fills `useComposer().isRunning`, `isSubmitting`, `isSubmittingBlocked` and
+ * `submittingBlockedReason` from what it passes the box in `submission`,
+ * `attachments` and `voice`.
+ */
 export interface ExperimentalComposerEditorState {
   layout: "expanded" | "compact";
-  isRunning: boolean;
-  isSubmitting: boolean;
-  isSubmittingBlocked: boolean;
-  submittingBlockedReason: string | null;
-  isAttaching: boolean;
-  attachmentError: string | null;
 }
 
 /**
@@ -3917,6 +3953,21 @@ export interface ExperimentalComposerCommandRegistration {
   id: string;
   /** The palette row's and keyboard settings' label. */
   title: string;
+  /**
+   * Composer kinds that run the command, as `ComposerCustomization.scopes`
+   * does for a customization; omit for all kinds. The sent-message editor
+   * reports `"thread"`. In other composers the shortcut is left to bb and the
+   * palette does not list the command for them.
+   */
+  scopes?: readonly PluginComposerScope["kind"][];
+  /**
+   * Whether the handling composer can run the command now, e.g. false on an
+   * empty draft. Called with the context `run` would get, before palette
+   * listing and keyboard invocation; keep it cheap and synchronous. While it
+   * returns false or throws, the shortcut is left to bb and the palette hides
+   * the row. Omitted means always available in `scopes`.
+   */
+  isAvailable?(context: ExperimentalComposerActionContext): boolean;
   /**
    * Runs with the handling composer, bound to this plugin like `useComposer()`.
    * Errors (sync or async) are contained and logged.
@@ -4879,8 +4930,9 @@ export interface PluginComposerApi {
    * Insert text and mentions. See {@link ComposerInsertOptions} for placement.
    * Mentions read from `draft` are recreated exactly; the calling plugin's
    * own `{ provider, id, label }` resolves through its mention provider.
-   * Throws for another plugin's mention without `kind`, and for
-   * `at: "cursor"` when the composer is not on screen.
+   * Throws for another plugin's mention without `kind`, for an empty provider
+   * id, one containing `:`, or an empty item id, and for `at: "cursor"` when
+   * the composer is not on screen.
    */
   insert(
     parts: ComposerInsertPart | readonly ComposerInsertPart[],
@@ -5319,6 +5371,15 @@ export interface NewThreadRequest {
    * created `pending` and its first message is queued as a row until then.
    */
   sendAt?: number;
+  /**
+   * The `experimental_data` a plugin passed to `useComposer().submit` from
+   * this composer, such as a send-menu row's (Drafts' "Save draft"), stamped
+   * with that plugin's id. Present only for such a submission. Forward it to
+   * `threads.spawn` unchanged: the server hands it to dispatch hooks on the
+   * first attempt as `experimental_submission`, which is how the row's plugin
+   * acts on the send. Dropping it sends the message as an ordinary one.
+   */
+  pluginSubmission?: { pluginId: string; data: JsonValue };
 }
 
 /**
@@ -5404,13 +5465,22 @@ export interface NewThreadComposerProps {
    */
   defaultEnvironment?: CreateThreadEnvironmentArgs;
   /**
-   * Seeds the draft, only while the draft is still empty. Serialized
-   * `@thread:<id>`, `@project:<id>`, and `@section:<id>` tokens become mention
-   * pills with host-resolved titles/names. Missing projects/sections use their
-   * IDs; unavailable generated thread IDs use "Unavailable thread" ("Thread"
-   * if lookup fails). Other unknown thread IDs use the ID as their label.
+   * Seeds the draft, only while the draft is still empty. In a string,
+   * serialized `@thread:<id>`, `@project:<id>`, and `@section:<id>` tokens
+   * become mention pills with host-resolved titles/names. Missing
+   * projects/sections use their IDs; unavailable generated thread IDs use
+   * "Unavailable thread" ("Thread" if lookup fails). Other unknown thread IDs
+   * use the ID as their label.
+   *
+   * Pass {@link ComposerInsertPart}s instead to seed any mention kind,
+   * exactly as `useComposer().insert()` would: string parts stay plain text,
+   * mentions with a `kind` are recreated as given, and this plugin's own
+   * `{ provider, id, label }` resolves through its mention provider at send
+   * time. Parts that `insert()` would reject (an empty provider id, one
+   * containing `:`, or an empty item id) leave the draft empty and log a
+   * console warning instead of throwing.
    */
-  initialPrompt?: string;
+  initialPrompt?: string | readonly ComposerInsertPart[];
   placeholder?: string;
   /**
    * "contained" (default) fills and scrolls inside a bounded parent;
@@ -5725,24 +5795,34 @@ export interface BbNavigate {
   ): void;
   /**
    * Navigate to the root compose surface (the new-thread screen). Pass
-   * `initialPrompt` to seed the composer draft when it is empty (serialized
-   * thread, project, and section mention tokens become pills) and
+   * `initialPrompt` to seed the composer draft when it is empty, as a string
+   * (serialized thread, project, and section mention tokens become pills) or
+   * as {@link ComposerInsertPart}s with the same meaning as
+   * `useComposer().insert()` (throws for an invalid provider or item id), and
    * `focusPrompt` to focus the composer on arrival — the pairing behind
    * "Create via chat" style entry points that drop the user into chat with a
-   * prefilled prompt. `projectId` makes that project the composer's
+   * prefilled prompt. A draft that already has text keeps it and drops
+   * `initialPrompt`; `experimental_replacePrompt: true` replaces that draft
+   * with `initialPrompt` instead, as bb's own Create skill and Edit via chat
+   * buttons do. It does nothing without `initialPrompt`. `projectId` makes that project the composer's
    * selection; `placement` files the new thread in a section and pin state.
    * Without `placement`, the screen keeps the placement it already shows,
    * unless `environmentId` or `hostId` is set, which resets it to unpinned
    * and outside sections. `environmentId` reuses that environment (falling
    * back to the composer's default when it is missing or destroyed) and
    * `hostId` picks a machine for a new one (`environmentId` wins when both
-   * are set).
+   * are set). `split: true` opens the screen beside the caller with
+   * `toThread`'s split rules: a right split by default, replace at the pane
+   * cap, plain navigation where splits are off. bb has one new-thread screen,
+   * so when it is already open in a pane, bb focuses that pane and applies the
+   * other options to it.
    * `placement.experimental_spaceId` preselects a Space in
    * the composer's Space picker (omitted: no Space; an unknown id selects none);
    */
   toCompose(options?: {
     projectId?: string;
-    initialPrompt?: string;
+    initialPrompt?: string | readonly ComposerInsertPart[];
+    experimental_replacePrompt?: boolean;
     focusPrompt?: boolean;
     placement?: {
       sectionId: string | null;
@@ -5751,6 +5831,7 @@ export interface BbNavigate {
     };
     environmentId?: string;
     hostId?: string;
+    split?: boolean;
   }): void;
   /**
    * Open an HTTP(S) URL using this client's BB browser preference, or request
@@ -6287,6 +6368,17 @@ export interface PluginSdkApp {
     readonly storage: "3_storage";
   };
   /**
+   * One thread by id (see {@link ExperimentalThreadState}). A thread bb's
+   * sidebar already holds is read from it with no request and re-renders the
+   * component only when that thread changes. Any other thread, such as an
+   * archived one, is fetched once and then kept current. A thread that leaves
+   * the sidebar while you watch it (archived, say) stays `ready` with its last
+   * sidebar value until that fetch answers. A thread deleted while you watch
+   * it becomes `notFound`. An empty `threadId` is `notFound` without a
+   * request. Experimental: see docs/api_to_audit.md.
+   */
+  experimental_useThread(threadId: string): ExperimentalThreadState;
+  /**
    * Per-row drag-to-split support (see {@link PluginSidebarThreadSplit}).
    * Call it once per rendered row, like the built-in sidebar does.
    * Experimental: see docs/api_to_audit.md.
@@ -6451,6 +6543,27 @@ export interface PluginSdkApp {
   experimental_copyToClipboard(
     content: ExperimentalClipboardContent,
   ): Promise<boolean>;
+  /**
+   * Shows the error toast bb's own actions show when a request fails. A plain
+   * function, callable from components, action callbacks, and command
+   * callbacks. Nothing shows when `error` is an `AbortError`. When the server
+   * returned a lifecycle error, such as an environment that is not ready or
+   * a thread that cannot be changed, the toast shows bb's own title and body
+   * for it. Otherwise the title is
+   * `fallbackMessage` and the description is the failure's message: for an
+   * SDK error (`experimental_BbHttpError`), the message in the server's
+   * response body, else the error's message without its `HTTP <status>:`
+   * prefix; when the request never reached the server, "Could not reach the
+   * server. Check that it is running and try again."; for any other error,
+   * its message. The title and description drop a trailing period, the
+   * description is left out when it equals the title or there is no message,
+   * and a failure whose message is "Request failed" shows "Request failed"
+   * with "Please try again". Experimental: see docs/api_to_audit.md.
+   */
+  experimental_showErrorToast(options: {
+    error: unknown;
+    fallbackMessage: string;
+  }): void;
   /**
    * Saves a file through bb's own download path, the one bb's file preview
    * and attachment downloads use. Browsers and bb Desktop start an ordinary

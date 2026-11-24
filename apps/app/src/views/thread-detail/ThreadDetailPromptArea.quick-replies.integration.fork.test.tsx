@@ -101,7 +101,6 @@ describe("quick replies", () => {
           environmentGoneStatus={environmentGoneStatus}
           isPrimaryComposer
           modelFallback={null}
-          parentThreadSection={null}
           pendingInteractions={[]}
           pendingTodos={null}
           permissionPolicy="editable"

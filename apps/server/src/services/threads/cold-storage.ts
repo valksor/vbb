@@ -549,6 +549,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
   });
 
   const activeMoves = new Map<string, ActiveColdMove>();
+  const historyExports = new Map<string, number>();
   let heldLeases = 0;
   let disposed = false;
 
@@ -563,6 +564,32 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
       if (released) return;
       released = true;
       heldLeases -= 1;
+    };
+  }
+
+  function holdThreadHistoryForExport(threadId: string) {
+    yieldMoveToAppend(threadId);
+    const archive = getColdArchiveRow(args.db, threadId);
+    const releaseFile =
+      archive !== undefined && archive.state !== "hot"
+        ? acquireColdFileLease()
+        : undefined;
+    historyExports.set(threadId, (historyExports.get(threadId) ?? 0) + 1);
+    return {
+      async readArchivedHistory(sink: (row: ColdStoredEvent) => Promise<void>) {
+        if (archive === undefined || archive.state === "hot") return null;
+        if (archive.relativePath === null)
+          throw new Error("Cold history archive path is missing.");
+        const path = resolveColdArchivePath(args.dataDir, archive.relativePath);
+        await assertColdParentContained(args.dataDir, path);
+        return readColdArchive({ metadata: archive, path, sink });
+      },
+      release() {
+        const remaining = (historyExports.get(threadId) ?? 1) - 1;
+        if (remaining === 0) historyExports.delete(threadId);
+        else historyExports.set(threadId, remaining);
+        releaseFile?.();
+      },
     };
   }
 
@@ -793,7 +820,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
     threadId: string,
     options: ColdMoveOptions = {},
   ): Promise<ColdMoveOutcome> {
-    if (disposed || activeMoves.has(threadId)) {
+    if (disposed || activeMoves.has(threadId) || historyExports.has(threadId)) {
       return { status: "busy" };
     }
     const liveThread = getThreadArchiveMarkers(args.db, threadId);
@@ -956,6 +983,7 @@ export function createColdStorageService(args: CreateColdStorageServiceArgs) {
     acquireColdFileLease,
     archiveThread,
     dispose,
+    holdThreadHistoryForExport,
     prepareThreadDeletion,
     reclaimObsoleteFiles,
     recordHistoryAccess,

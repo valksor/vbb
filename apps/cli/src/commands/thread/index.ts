@@ -12,6 +12,7 @@ import { registerShowCommand } from "./show.js";
 import { registerSpawnCommand } from "./spawn.js";
 import { registerPromotionCommands } from "./promotion.fork.js";
 import { registerForkCommand } from "./fork.js";
+import { registerTransferCommands } from "./transfer.js";
 import { registerWaitCommand } from "./wait.js";
 import { registerBackgroundCommand } from "./background.js";
 import { registerMcpCommands } from "./mcp.js";
@@ -28,6 +29,7 @@ export function registerThreadCommands(
   registerListCommand(thread, getUrl);
   registerCountCommand(thread, getUrl);
   registerContextCommand(thread, getUrl);
+  registerTransferCommands(thread, getUrl);
   registerSessionStateCommands(thread, getUrl);
   registerMcpCommands(thread, getUrl);
   registerShowCommand(thread, getUrl);
